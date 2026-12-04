@@ -157,3 +157,39 @@ export function encode4Cell(values: number[]): string {
   flush();
   return out;
 }
+
+export interface Borders {
+  /** Borders between (r, c) and (r, c + 1), index `r * (cols - 1) + c`. */
+  vertical: boolean[];
+  /** Borders between (r, c) and (r + 1, c), index `r * cols + c`. */
+  horizontal: boolean[];
+}
+
+/** pzprjs `decodeBorder`. Returns the borders and the rest of the body. */
+export function decodeBorder(body: string, cols: number, rows: number): Borders & { rest: string } {
+  const read = (start: number, count: number): { bits: boolean[]; end: number } => {
+    const chars = Math.ceil(count / 5);
+    const bits: boolean[] = [];
+    for (let i = 0; i < chars; i++) {
+      const value = parseInt(body[start + i] ?? "0", 32) || 0;
+      for (let w = 4; w >= 0 && bits.length < count; w--) bits.push((value & (1 << w)) !== 0);
+    }
+    return { bits, end: start + chars };
+  };
+  const vertical = read(0, (cols - 1) * rows);
+  const horizontal = read(vertical.end, cols * (rows - 1));
+  return { vertical: vertical.bits, horizontal: horizontal.bits, rest: body.slice(horizontal.end) };
+}
+
+export function encodeBorder({ vertical, horizontal }: Borders): string {
+  const write = (bits: boolean[]): string => {
+    let out = "";
+    for (let i = 0; i < bits.length; i += 5) {
+      let value = 0;
+      for (let w = 0; w < 5; w++) if (bits[i + w]) value |= 1 << (4 - w);
+      out += value.toString(32);
+    }
+    return out;
+  };
+  return write(vertical) + write(horizontal);
+}

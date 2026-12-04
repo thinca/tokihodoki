@@ -287,6 +287,16 @@ body.trial #board svg {
   fill: var(--line);
 }
 
+.clue.on-shaded {
+  fill: #fff;
+}
+
+.room-border {
+  stroke: var(--line);
+  stroke-width: 3;
+  stroke-linecap: square;
+}
+
 .clue.satisfied {
   fill: #999;
 }

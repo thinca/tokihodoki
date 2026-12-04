@@ -1,4 +1,5 @@
 import type { Problem, PuzzleDefinition } from "../core/types.ts";
+import { heyawake } from "./heyawake/index.ts";
 import { nurikabe } from "./nurikabe/index.ts";
 import { slither } from "./slither/index.ts";
 import { sudoku } from "./sudoku/index.ts";
@@ -7,6 +8,7 @@ export const puzzles: PuzzleDefinition<Problem>[] = [
   slither as unknown as PuzzleDefinition<Problem>,
   nurikabe as unknown as PuzzleDefinition<Problem>,
   sudoku as unknown as PuzzleDefinition<Problem>,
+  heyawake as unknown as PuzzleDefinition<Problem>,
 ];
 
 export function findPuzzleByPzprId(pid: string): PuzzleDefinition<Problem> | undefined {
