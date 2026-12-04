@@ -108,7 +108,7 @@ export const nurikabe: PuzzleDefinition<NurikabeProblem> = {
     "どの島にも数字はちょうど 1 つ入ります。",
     "黒マスはすべてひとつながりになり、2×2 のかたまりを作りません。",
   ],
-  inputHelp: ["クリックで黒マス、右クリックで白マス（・）を置きます。", "ドラッグで連続して塗れます。"],
+  inputHelp: ["クリックで黒マス、右クリックで白マス（薄い緑）を置きます。", "ドラッグで連続して塗れます。"],
 
   decode(url) {
     const grid = new Grid(url.cols, url.rows);
@@ -142,7 +142,7 @@ export const nurikabe: PuzzleDefinition<NurikabeProblem> = {
       for (let c = 0; c < grid.cellCount; c++) {
         const { r, c: col } = grid.cellPosition(c);
         if (state.cells[c] === BLACK) svg.rect(col, r, 1, 1, { class: answerClass("shaded", view, "cells", c) });
-        else if (state.cells[c] === WHITE && !hasClue(problem, c)) svg.circle(col + 0.5, r + 0.5, 0.08, { class: answerClass("white-dot", view, "cells", c) });
+        else if (state.cells[c] === WHITE && !hasClue(problem, c)) svg.rect(col, r, 1, 1, { class: answerClass("white-cell", view, "cells", c) });
       }
     });
     drawGridLines(svg, grid);

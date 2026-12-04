@@ -325,8 +325,8 @@ body.trial #board svg {
   fill: #333;
 }
 
-.white-dot {
-  fill: #2b8a3e;
+.white-cell {
+  fill: rgba(43, 138, 62, 0.2);
 }
 
 .cursor {
@@ -345,8 +345,8 @@ body.trial #board svg {
   fill: var(--trial);
 }
 
-.white-dot.trial {
-  fill: #9cc7a6;
+.white-cell.trial {
+  fill: rgba(160, 160, 160, 0.3);
 }
 
 .answer.trial {

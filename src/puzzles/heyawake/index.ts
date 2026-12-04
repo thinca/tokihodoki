@@ -93,7 +93,7 @@ export const heyawake: PuzzleDefinition<HeyawakeProblem> = {
     "白マスはすべてひとつながりになります。",
     "白マスが縦または横にまっすぐ並んで、3 つ以上の部屋にまたがってはいけません。",
   ],
-  inputHelp: ["クリックで黒マス、右クリックで白マス（・）を置きます。", "ドラッグで連続して塗れます。"],
+  inputHelp: ["クリックで黒マス、右クリックで白マス（薄い緑）を置きます。", "ドラッグで連続して塗れます。"],
 
   decode(url) {
     return decodeHeyawake(new Grid(url.cols, url.rows), url.body);
@@ -119,12 +119,11 @@ export const heyawake: PuzzleDefinition<HeyawakeProblem> = {
   draw(svg, view) {
     const { problem, state } = view;
     const { grid, rooms } = problem;
-    const clueCells = new Set(rooms.filter((room) => room.clue !== -1).map((room) => room.top));
     svg.group("cells", () => {
       for (let c = 0; c < grid.cellCount; c++) {
         const { r, c: col } = grid.cellPosition(c);
         if (state.cells[c] === BLACK) svg.rect(col, r, 1, 1, { class: answerClass("shaded", view, "cells", c) });
-        else if (state.cells[c] === WHITE && !clueCells.has(c)) svg.circle(col + 0.5, r + 0.5, 0.08, { class: answerClass("white-dot", view, "cells", c) });
+        else if (state.cells[c] === WHITE) svg.rect(col, r, 1, 1, { class: answerClass("white-cell", view, "cells", c) });
       }
     });
     drawGridLines(svg, grid);
