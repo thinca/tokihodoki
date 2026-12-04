@@ -156,22 +156,29 @@ export class App {
     container.replaceChildren(svg.root);
     const root = svg.root;
     root.addEventListener("contextmenu", (e) => e.preventDefault());
+    let activePointer: number | null = null;
     root.addEventListener("pointerdown", (e) => {
-      if (!this.session || this.currentHintView()?.hypotheticalState) return;
+      if (!this.session || activePointer !== null || this.currentHintView()?.hypotheticalState) return;
       e.preventDefault();
-      root.setPointerCapture(e.pointerId);
+      activePointer = e.pointerId;
+      try {
+        root.setPointerCapture(e.pointerId);
+      } catch {
+        // Capture only keeps the drag going outside the board; input works without it.
+      }
       this.gestureStarted = false;
       const { x, y } = svg.toBoard(e.clientX, e.clientY);
       this.session.def.input.pointerDown(this.inputContext(), { x, y, button: e.button === 2 ? "secondary" : "primary" });
     });
     root.addEventListener("pointermove", (e) => {
-      if (!this.session || !root.hasPointerCapture(e.pointerId)) return;
+      if (!this.session || e.pointerId !== activePointer) return;
       const { x, y } = svg.toBoard(e.clientX, e.clientY);
       this.session.def.input.pointerMove?.(this.inputContext(), { x, y, button: e.buttons === 2 ? "secondary" : "primary" });
     });
     const end = (e: PointerEvent) => {
-      if (!this.session || !root.hasPointerCapture(e.pointerId)) return;
-      root.releasePointerCapture(e.pointerId);
+      if (!this.session || e.pointerId !== activePointer) return;
+      activePointer = null;
+      if (root.hasPointerCapture(e.pointerId)) root.releasePointerCapture(e.pointerId);
       this.session.def.input.pointerUp?.(this.inputContext());
       this.gestureStarted = false;
     };
