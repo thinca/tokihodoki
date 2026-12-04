@@ -29,6 +29,15 @@
           <button id="btn-check" type="button">答え合わせ</button>
           <button id="btn-mistakes" type="button">ミスチェック</button>
         </div>
+        <div id="trial-toolbar">
+          <button id="btn-trial" type="button" title="以降の入力を仮置きとして記録します">仮置きモード</button>
+          <div id="trial-controls" hidden>
+            <span id="trial-status">仮置き中</span>
+            <button id="btn-trial-accept" type="button" class="accept">仮置き確定</button>
+            <button id="btn-trial-reject" type="button" class="reject" title="現在の段の仮置きを破棄します">仮置き破棄</button>
+            <button id="btn-trial-further" type="button" title="仮置きの中でさらに仮置きします">多重仮置き</button>
+          </div>
+        </div>
         <div id="keypad"></div>
         <button id="btn-hint" type="button" class="hint-button">ヒント</button>
         <div id="hint-panel"></div>

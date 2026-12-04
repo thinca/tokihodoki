@@ -1,7 +1,8 @@
 import { findHint, findMistakes, solve, type Hint } from "../core/engine.ts";
 import { hintLevels, presentHint, type HintView } from "../core/hint-presenter.ts";
+import { PlayHistory, type SavedProgress } from "../core/play-history.ts";
 import { parsePzprUrl, type PzprUrl } from "../core/pzpr-url.ts";
-import { cloneState, statesEqual, type BoardState, type Change, type Highlight, type InputContext, type Problem, type PuzzleDefinition } from "../core/types.ts";
+import { statesEqual, type BoardState, type Change, type Highlight, type Layer, type InputContext, type Problem, type PuzzleDefinition } from "../core/types.ts";
 import { findPuzzleByPzprId, puzzles } from "../puzzles/registry.ts";
 import { samples } from "../samples.ts";
 import { SvgBuilder } from "./svg.ts";
@@ -10,9 +11,7 @@ interface Session {
   def: PuzzleDefinition<Problem>;
   problem: Problem;
   url: PzprUrl;
-  state: BoardState;
-  undo: BoardState[];
-  redo: BoardState[];
+  history: PlayHistory;
   cursor: number | null;
   svg: SvgBuilder;
   solution?: BoardState | null;
@@ -72,6 +71,10 @@ export class App {
     $("btn-check").addEventListener("click", () => this.checkAnswer());
     $("btn-mistakes").addEventListener("click", () => this.checkMistakes());
     $("btn-hint").addEventListener("click", () => this.nextHint());
+    $("btn-trial").addEventListener("click", () => this.trialAction((h) => h.enterTrial()));
+    $("btn-trial-further").addEventListener("click", () => this.trialAction((h) => h.enterTrial()));
+    $("btn-trial-accept").addEventListener("click", () => this.trialAction((h) => h.acceptTrial()));
+    $("btn-trial-reject").addEventListener("click", () => this.trialAction((h) => h.rejectTrial()));
   }
 
   private setupKeyboard(): void {
@@ -114,11 +117,11 @@ export class App {
       return false;
     }
     const svg = new SvgBuilder(problem.grid.cols, problem.grid.rows);
-    const state = this.restoreProgress(url, def, problem) ?? def.createState(problem);
-    this.session = { def, problem, url, state, undo: [], redo: [], cursor: null, svg };
+    const history = this.restoreProgress(url, def, problem) ?? new PlayHistory(def.createState(problem));
+    this.session = { def, problem, url, history, cursor: null, svg };
     this.hint = null;
     this.notice = null;
-    history.replaceState(null, "", `?${url.query}`);
+    window.history.replaceState(null, "", `?${url.query}`);
     this.setupBoard(svg);
     this.renderPanel();
     this.render();
@@ -129,14 +132,16 @@ export class App {
     return `penpa-tutor:progress:${url.query}`;
   }
 
-  private restoreProgress(url: PzprUrl, def: PuzzleDefinition<Problem>, problem: Problem): BoardState | null {
+  private restoreProgress(url: PzprUrl, def: PuzzleDefinition<Problem>, problem: Problem): PlayHistory | null {
     try {
       const saved = localStorage.getItem(this.progressKey(url));
       if (!saved) return null;
-      const state = JSON.parse(saved) as BoardState;
+      const progress = JSON.parse(saved) as SavedProgress;
       const initial = def.createState(problem);
-      if (state.cells?.length !== initial.cells.length || state.edges?.length !== initial.edges.length) return null;
-      return state;
+      const fits = (state: BoardState | undefined) =>
+        state?.cells?.length === initial.cells.length && state?.edges?.length === initial.edges.length;
+      if (!fits(progress.state) || !Array.isArray(progress.trials) || !progress.trials.every((t) => fits(t.base))) return null;
+      return PlayHistory.restore(progress);
     } catch {
       return null;
     }
@@ -145,7 +150,7 @@ export class App {
   private saveProgress(): void {
     if (!this.session) return;
     try {
-      localStorage.setItem(this.progressKey(this.session.url), JSON.stringify(this.session.state));
+      localStorage.setItem(this.progressKey(this.session.url), JSON.stringify(this.session.history.save()));
     } catch {
       // Progress is a convenience; failing to persist it must not break solving.
     }
@@ -199,7 +204,7 @@ export class App {
     const session = this.session!;
     return {
       problem: session.problem,
-      state: session.state,
+      state: session.history.state,
       cursor: session.cursor,
       setCursor: (cell) => {
         session.cursor = cell;
@@ -211,16 +216,9 @@ export class App {
 
   private applyChanges(changes: Change[]): void {
     const session = this.session!;
-    const effective = changes.filter(
-      (ch) => session.def.isEditable(session.problem, ch.layer, ch.index) && session.state[ch.layer][ch.index] !== ch.value,
-    );
-    if (effective.length === 0) return;
-    if (!this.gestureStarted) {
-      session.undo.push(cloneState(session.state));
-      session.redo = [];
-      this.gestureStarted = true;
-    }
-    for (const ch of effective) session.state[ch.layer][ch.index] = ch.value;
+    const editable = changes.filter((ch) => session.def.isEditable(session.problem, ch.layer, ch.index));
+    if (!session.history.apply(editable, !this.gestureStarted)) return;
+    this.gestureStarted = true;
     this.onStateChanged();
   }
 
@@ -232,38 +230,32 @@ export class App {
   }
 
   private undo(): void {
-    const session = this.session;
-    const previous = session?.undo.pop();
-    if (!session || !previous) return;
-    session.redo.push(session.state);
-    session.state = previous;
-    this.onStateChanged();
+    if (this.session?.history.undo()) this.onStateChanged();
   }
 
   private redo(): void {
-    const session = this.session;
-    const next = session?.redo.pop();
-    if (!session || !next) return;
-    session.undo.push(session.state);
-    session.state = next;
+    if (this.session?.history.redo()) this.onStateChanged();
+  }
+
+  private trialAction(action: (history: PlayHistory) => void): void {
+    if (!this.session) return;
+    action(this.session.history);
     this.onStateChanged();
   }
 
   private reset(): void {
     const session = this.session;
-    if (!session) return;
+    if (!session || session.history.trialDepth > 0) return;
     const initial = session.def.createState(session.problem);
-    if (statesEqual(initial, session.state) || !confirm("盤面を最初の状態に戻しますか？")) return;
-    session.undo.push(session.state);
-    session.redo = [];
-    session.state = initial;
+    if (statesEqual(initial, session.history.state) || !confirm("盤面を最初の状態に戻しますか？")) return;
+    session.history.replace(initial);
     this.onStateChanged();
   }
 
   private checkAnswer(): void {
     const session = this.session;
     if (!session) return;
-    const result = session.def.check(session.problem, session.state);
+    const result = session.def.check(session.problem, session.history.state);
     this.hint = null;
     this.notice = result.solved
       ? { message: "正解です！おめでとうございます。", highlights: [] }
@@ -289,7 +281,7 @@ export class App {
       if (!solution) {
         this.notice = { message: "この問題の解を求められなかったため、ミスを確認できませんでした。", highlights: [] };
       } else {
-        const mistakes = findMistakes(session.state, solution);
+        const mistakes = findMistakes(session.history.state, solution);
         this.notice =
           mistakes.length === 0
             ? { message: "今のところ間違いはありません。", highlights: [] }
@@ -311,7 +303,7 @@ export class App {
     }
     if (this.hint) return;
     this.withBusy(() => {
-      this.hint = { hint: findHint(session.def, session.problem, session.state), level: 1 };
+      this.hint = { hint: findHint(session.def, session.problem, session.history.state), level: 1 };
       this.render();
     });
   }
@@ -329,7 +321,7 @@ export class App {
 
   private currentHintView(): HintView | null {
     if (!this.session || !this.hint) return null;
-    return presentHint(this.session.def, this.session.state, this.hint.hint, this.hint.level, this.hint.step);
+    return presentHint(this.session.def, this.session.history.state, this.hint.hint, this.hint.level, this.hint.step);
   }
 
   private renderEmpty(): void {
@@ -377,10 +369,13 @@ export class App {
     const view = this.currentHintView();
     const highlights = view?.highlights ?? this.notice?.highlights ?? [];
     const hypothetical = view?.hypotheticalState;
-    this.drawBoard(session, hypothetical ?? session.state, highlights, hypothetical !== undefined);
+    this.drawBoard(session, hypothetical ?? session.history.state, highlights, hypothetical !== undefined);
     this.renderHintPanel(view);
-    ($("btn-undo") as HTMLButtonElement).disabled = session.undo.length === 0;
-    ($("btn-redo") as HTMLButtonElement).disabled = session.redo.length === 0;
+    const { history } = session;
+    ($("btn-undo") as HTMLButtonElement).disabled = !history.canUndo;
+    ($("btn-redo") as HTMLButtonElement).disabled = !history.canRedo;
+    ($("btn-reset") as HTMLButtonElement).disabled = history.trialDepth > 0;
+    this.renderTrialControls(history);
     ($("btn-hint") as HTMLButtonElement).textContent =
       this.hint && this.hint.level < hintLevels(this.hint.hint) ? "もっとヒント" : "ヒント";
     ($("btn-hint") as HTMLButtonElement).disabled = this.hint !== null && this.hint.level >= hintLevels(this.hint.hint);
@@ -389,12 +384,24 @@ export class App {
     }
   }
 
+  private renderTrialControls(history: PlayHistory): void {
+    const depth = history.trialDepth;
+    document.body.classList.toggle("trial", depth > 0);
+    ($("btn-trial") as HTMLButtonElement).hidden = depth > 0;
+    $("trial-controls").hidden = depth === 0;
+    $("trial-status").textContent = depth > 1 ? `仮置き中（${depth} 段目）` : "仮置き中";
+    ($("btn-trial-further") as HTMLButtonElement).disabled = !history.canEnterTrial;
+  }
+
   private drawBoard(session: Session, state: BoardState, highlights: Highlight[], hypothetical: boolean): void {
-    const { svg, def, problem } = session;
+    const { svg, def, problem, history } = session;
     const { grid } = problem;
     svg.clear();
     svg.root.classList.toggle("hypothetical", hypothetical);
-    def.draw(svg, { problem, state, cursor: session.cursor, hypothetical });
+    const isTrial = (layer: Layer, index: number) =>
+      history.isTrial(layer, index) && state[layer][index] === history.state[layer][index];
+    def.draw(svg, { problem, state, cursor: session.cursor, hypothetical, isTrial });
+    if (!hypothetical) this.drawTrialMarkers(session);
     svg.group("highlight-cells", () => {
       for (const h of highlights) {
         if (h.kind !== "cell") continue;
@@ -411,6 +418,23 @@ export class App {
         } else if (h.kind === "vertex") {
           const { r, c } = grid.vertexPosition(h.index);
           svg.circle(c, r, 0.16, { class: `hl-vertex hl-${h.role}` });
+        }
+      }
+    });
+  }
+
+  private drawTrialMarkers({ svg, problem, history }: Session): void {
+    const { grid } = problem;
+    svg.group("trial-markers", () => {
+      for (const { start } of history.trials) {
+        if (!start) continue;
+        if (start.layer === "cells") {
+          const { r, c } = grid.cellPosition(start.index);
+          svg.rect(c + 0.06, r + 0.06, 0.88, 0.88, { class: "trial-marker" });
+        } else {
+          const { r, c, horizontal } = grid.edgePosition(start.index);
+          if (horizontal) svg.rect(c + 0.1, r - 0.18, 0.8, 0.36, { class: "trial-marker" });
+          else svg.rect(c - 0.18, r + 0.1, 0.36, 0.8, { class: "trial-marker" });
         }
       }
     });

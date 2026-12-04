@@ -13,6 +13,8 @@
   --assume: rgba(249, 115, 22, 0.55);
   --derived: rgba(167, 139, 250, 0.3);
   --error: rgba(239, 68, 68, 0.45);
+  --trial: rgb(160, 160, 160);
+  --trial-marker: rgb(255, 160, 0);
   font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
   color: var(--text);
   background: var(--bg);
@@ -143,6 +145,38 @@ body.empty #side > :not(#puzzle-info) {
 .external {
   margin: 0.25rem 0 0;
   font-size: 0.85rem;
+}
+
+#trial-toolbar,
+#trial-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+#trial-controls[hidden] {
+  display: none;
+}
+
+#trial-status {
+  font-size: 0.85rem;
+  font-weight: bold;
+  color: #b7791f;
+}
+
+button.accept {
+  border-color: #2f855a;
+  color: #2f855a;
+}
+
+button.reject {
+  border-color: #c53030;
+  color: #c53030;
+}
+
+body.trial #board svg {
+  outline: 3px solid rgba(255, 160, 0, 0.6);
 }
 
 #toolbar,
@@ -287,6 +321,34 @@ body.empty #side > :not(#puzzle-info) {
 
 .cursor {
   fill: rgba(43, 108, 176, 0.18);
+}
+
+.line.trial {
+  stroke: var(--trial);
+}
+
+.cross.trial {
+  stroke: #e8a0a0;
+}
+
+.shaded.trial {
+  fill: var(--trial);
+}
+
+.white-dot.trial {
+  fill: #9cc7a6;
+}
+
+.answer.trial {
+  fill: var(--trial);
+}
+
+.trial-marker {
+  fill: none;
+  stroke: var(--trial-marker);
+  stroke-width: 2.5;
+  stroke-dasharray: 4 3;
+  pointer-events: none;
 }
 
 svg.hypothetical .line {

@@ -1,7 +1,7 @@
 import { Grid } from "../../core/grid.ts";
 import { decodeNumber16 } from "../../core/pzpr-url.ts";
 import type { AssumptionCandidate, BoardState, CheckResult, Contradiction, InputHandler, PuzzleDefinition } from "../../core/types.ts";
-import { cellHighlights, drawGridLines } from "../common.ts";
+import { answerClass, cellHighlights, drawGridLines } from "../common.ts";
 import { EMPTY, candidates, createSudokuProblem, houseLabel, type SudokuProblem } from "./model.ts";
 import { sudokuTechniques } from "./techniques.ts";
 
@@ -129,7 +129,8 @@ export const sudoku: PuzzleDefinition<SudokuProblem> = {
     return { cells: state.cells.slice(), edges: state.edges.slice() };
   },
 
-  draw(svg, { problem, state, cursor }) {
+  draw(svg, view) {
+    const { problem, state, cursor } = view;
     const { grid, clues, boxWidth, boxHeight, size } = problem;
     if (cursor !== null) {
       const { r, c } = grid.cellPosition(cursor);
@@ -145,7 +146,7 @@ export const sudoku: PuzzleDefinition<SudokuProblem> = {
         const value = state.cells[cell];
         if (value === EMPTY) continue;
         const { r, c } = grid.cellPosition(cell);
-        svg.text(c + 0.5, r + 0.5, String(value), { class: clues[cell] > 0 ? "clue" : "answer" });
+        svg.text(c + 0.5, r + 0.5, String(value), { class: clues[cell] > 0 ? "clue" : answerClass("answer", view, "cells", cell) });
       }
     });
   },

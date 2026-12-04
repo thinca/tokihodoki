@@ -13,6 +13,7 @@ import {
   vertexHighlight,
   type SlitherProblem,
 } from "./model.ts";
+import { answerClass } from "../common.ts";
 import { slitherTechniques } from "./techniques.ts";
 
 function findContradiction({ grid, clues }: SlitherProblem, state: BoardState): Contradiction | null {
@@ -172,7 +173,8 @@ export const slither: PuzzleDefinition<SlitherProblem> = {
     return { cells: state.cells.slice(), edges: state.edges.map((v) => (v === UNKNOWN ? CROSS : v)) };
   },
 
-  draw(svg, { problem, state }) {
+  draw(svg, view) {
+    const { problem, state } = view;
     const { grid, clues } = problem;
     svg.group("clues", () => {
       for (let c = 0; c < grid.cellCount; c++) {
@@ -190,11 +192,12 @@ export const slither: PuzzleDefinition<SlitherProblem> = {
         const { r, c, horizontal } = grid.edgePosition(e);
         const value = state.edges[e];
         if (value === LINE) {
-          if (horizontal) svg.line(c, r, c + 1, r, { class: "line" });
-          else svg.line(c, r, c, r + 1, { class: "line" });
+          const cls = answerClass("line", view, "edges", e);
+          if (horizontal) svg.line(c, r, c + 1, r, { class: cls });
+          else svg.line(c, r, c, r + 1, { class: cls });
         } else if (value === CROSS) {
           const [x, y] = horizontal ? [c + 0.5, r] : [c, r + 0.5];
-          svg.cross(x, y, 0.1, { class: "cross" });
+          svg.cross(x, y, 0.1, { class: answerClass("cross", view, "edges", e) });
         }
       }
     });

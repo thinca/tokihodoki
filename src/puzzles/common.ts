@@ -1,5 +1,5 @@
 import type { Grid } from "../core/grid.ts";
-import type { Highlight, InputHandler, Problem } from "../core/types.ts";
+import type { Highlight, InputHandler, Layer, Problem, ViewContext } from "../core/types.ts";
 import type { SvgBuilder } from "../ui/svg.ts";
 
 export function drawGridLines(svg: SvgBuilder, grid: Grid): void {
@@ -8,6 +8,11 @@ export function drawGridLines(svg: SvgBuilder, grid: Grid): void {
     for (let c = 1; c < grid.cols; c++) svg.line(c, 0, c, grid.rows, { class: "grid-line" });
     svg.rect(0, 0, grid.cols, grid.rows, { class: "grid-frame" });
   });
+}
+
+/** CSS class for an answer element, marking values entered in trial mode. */
+export function answerClass(base: string, view: ViewContext<Problem>, layer: Layer, index: number): string {
+  return view.isTrial(layer, index) ? `${base} trial` : base;
 }
 
 export function cellHighlights(cells: Iterable<number>, role: Highlight["role"]): Highlight[] {

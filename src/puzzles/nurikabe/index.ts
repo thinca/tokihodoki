@@ -1,7 +1,7 @@
 import { Grid } from "../../core/grid.ts";
 import { decodeNumber16 } from "../../core/pzpr-url.ts";
 import type { AssumptionCandidate, BoardState, CheckResult, Contradiction, PuzzleDefinition } from "../../core/types.ts";
-import { cellHighlights, createCellToggleInput, drawGridLines } from "../common.ts";
+import { answerClass, cellHighlights, createCellToggleInput, drawGridLines } from "../common.ts";
 import {
   BLACK,
   UNKNOWN,
@@ -135,13 +135,14 @@ export const nurikabe: PuzzleDefinition<NurikabeProblem> = {
     return { cells: state.cells.map((v) => (v === UNKNOWN ? WHITE : v)), edges: state.edges.slice() };
   },
 
-  draw(svg, { problem, state }) {
+  draw(svg, view) {
+    const { problem, state } = view;
     const { grid, clues } = problem;
     svg.group("cells", () => {
       for (let c = 0; c < grid.cellCount; c++) {
         const { r, c: col } = grid.cellPosition(c);
-        if (state.cells[c] === BLACK) svg.rect(col, r, 1, 1, { class: "shaded" });
-        else if (state.cells[c] === WHITE && !hasClue(problem, c)) svg.circle(col + 0.5, r + 0.5, 0.08, { class: "white-dot" });
+        if (state.cells[c] === BLACK) svg.rect(col, r, 1, 1, { class: answerClass("shaded", view, "cells", c) });
+        else if (state.cells[c] === WHITE && !hasClue(problem, c)) svg.circle(col + 0.5, r + 0.5, 0.08, { class: answerClass("white-dot", view, "cells", c) });
       }
     });
     drawGridLines(svg, grid);

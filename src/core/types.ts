@@ -83,6 +83,8 @@ export interface ViewContext<P extends Problem> {
   cursor: number | null;
   /** True while showing a hypothetical board. */
   hypothetical: boolean;
+  /** Whether the value of the element was entered in trial mode ("仮置き"). */
+  isTrial(layer: Layer, index: number): boolean;
 }
 
 export interface PointerInfo {

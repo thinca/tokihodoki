@@ -17,6 +17,8 @@ Progress is saved in `localStorage` per puzzle.
 
 Supported puzzles: Slitherlink (`slither`), Nurikabe (`nurikabe`), Sudoku (`sudoku`).
 
+Trial mode (仮置き) works like puzz.link: values entered in trial mode are drawn in gray, the first move of each stage is marked, and stages can be nested, rejected one by one, or accepted at once.
+
 ## Hints
 
 Each hint has up to three levels:
@@ -40,6 +42,7 @@ src/
     pzpr-url.ts        pzprjs URL parser and encoders
     types.ts           PuzzleDefinition, Technique, BoardState, ...
     engine.ts          propagation, hypothesis search, solver
+    play-history.ts    undo / redo and trial mode
     hint-presenter.ts  turns a hint into what to display per level
   puzzles/
     registry.ts        list of supported puzzles
