@@ -1,0 +1,144 @@
+import { highlightsOfChanges, type Hint } from "./engine.ts";
+import { cloneState, type BoardState, type Change, type Highlight, type Layer, type Problem, type PuzzleDefinition } from "./types.ts";
+
+export interface HintView {
+  title: string;
+  paragraphs: string[];
+  highlights: Highlight[];
+  /** Board to display instead of the player's board. */
+  hypotheticalState?: BoardState;
+  /** Changes that can be applied to the player's board at this level. */
+  applicable?: Change[];
+  /** Related technique ids, to show their descriptions. */
+  techniqueIds: string[];
+  /** Step navigation for hypothesis replay. */
+  steps?: { current: number; total: number };
+}
+
+/** How many levels a hint has. Each level reveals more of the answer. */
+export function hintLevels(hint: Hint): number {
+  switch (hint.type) {
+    case "deduction":
+    case "hypothesis":
+      return 3;
+    default:
+      return 1;
+  }
+}
+
+function asFocus(highlights: Highlight[]): Highlight[] {
+  return highlights.map((h) => ({ ...h, role: "focus" }));
+}
+
+function describe(def: PuzzleDefinition<Problem>, layer: Layer, value: number): string {
+  return `「${def.describeValue(layer, value)}」`;
+}
+
+/**
+ * @param level 1-based hint level.
+ * @param step For hypotheses at the last level, number of replayed deductions (defaults to all).
+ */
+export function presentHint(
+  def: PuzzleDefinition<Problem>,
+  state: BoardState,
+  hint: Hint,
+  level: number,
+  step?: number,
+): HintView {
+  switch (hint.type) {
+    case "solved":
+      return { title: "完成しています", paragraphs: ["この盤面はすでに完成しています。おめでとうございます！"], highlights: [], techniqueIds: [] };
+    case "stuck":
+      return {
+        title: "ヒントが見つかりません",
+        paragraphs: ["現在の盤面に使える定石や、すぐに矛盾が見つかる仮定を見つけられませんでした。"],
+        highlights: [],
+        techniqueIds: [],
+      };
+    case "contradiction":
+      return {
+        title: "盤面に矛盾があります",
+        paragraphs: [hint.contradiction.message, "どこかで間違えているかもしれません。元に戻して確認してみましょう。"],
+        highlights: hint.contradiction.highlights,
+        techniqueIds: [],
+      };
+    case "deduction": {
+      const { deduction, technique } = hint;
+      const targets = highlightsOfChanges(deduction.changes, "target");
+      if (level <= 1) {
+        return {
+          title: "ここに注目",
+          paragraphs: ["光っているあたりを見てみましょう。進められるところがあります。"],
+          highlights: asFocus([...deduction.reasons, ...targets]),
+          techniqueIds: [],
+        };
+      }
+      if (level === 2) {
+        return {
+          title: `定石「${technique.name}」`,
+          paragraphs: [technique.description],
+          highlights: [...deduction.reasons, ...asFocus(targets)],
+          techniqueIds: [technique.id],
+        };
+      }
+      const values = [...new Set(deduction.changes.map((ch) => describe(def, ch.layer, ch.value)))].join("・");
+      return {
+        title: `定石「${technique.name}」`,
+        paragraphs: [`${deduction.message}。`, `色の付いた場所は ${values} に決まります。`],
+        highlights: [...deduction.reasons, ...targets],
+        applicable: deduction.changes,
+        techniqueIds: [technique.id],
+      };
+    }
+    case "hypothesis": {
+      const { hypothesis } = hint;
+      const { assumption, steps, contradiction, conclusion } = hypothesis;
+      const assumed = highlightsOfChanges([assumption], "assume");
+      if (level <= 1) {
+        return {
+          title: "仮定を置いてみましょう",
+          paragraphs: [
+            "今の盤面では、定石だけで確定できる場所が見つかりません。",
+            "光っている場所の状態を仮に決めて、その先を考えてみましょう。",
+          ],
+          highlights: asFocus(assumed),
+          techniqueIds: [],
+        };
+      }
+      if (level === 2) {
+        return {
+          title: "この仮定を試してみましょう",
+          paragraphs: [
+            `ここを ${describe(def, assumption.layer, assumption.value)} だと仮定して、定石で進めてみましょう。`,
+            `${steps.length + 1} 手ほどで矛盾が見つかるはずです。`,
+          ],
+          highlights: assumed,
+          techniqueIds: [],
+        };
+      }
+      const shown = Math.min(step ?? steps.length, steps.length);
+      const board = cloneState(state);
+      board[assumption.layer][assumption.index] = assumption.value;
+      for (const s of steps.slice(0, shown)) for (const ch of s.changes) board[ch.layer][ch.index] = ch.value;
+      const last = shown > 0 ? steps[shown - 1] : undefined;
+      const finished = shown === steps.length;
+      const paragraphs = [`ここを ${describe(def, assumption.layer, assumption.value)} と仮定した場合の盤面です。`];
+      if (last) paragraphs.push(`${shown} 手目: ${last.message}。`);
+      if (finished) {
+        paragraphs.push(`矛盾: ${contradiction.message}`);
+        paragraphs.push(`したがって、ここは ${describe(def, conclusion[0].layer, conclusion[0].value)} に決まります。`);
+      }
+      const derived = steps.slice(0, shown).flatMap((s) => highlightsOfChanges(s.changes, "derived"));
+      const lastTargets = last ? highlightsOfChanges(last.changes, "target") : [];
+      return {
+        title: "仮定から矛盾を導く",
+        paragraphs,
+        highlights: [...derived, ...(last && !finished ? last.reasons : []), ...lastTargets, ...assumed, ...(finished ? contradiction.highlights : [])],
+        hypotheticalState: board,
+        applicable: finished ? conclusion : undefined,
+        techniqueIds: [...new Set(steps.slice(0, shown).map((s) => s.techniqueId))],
+        steps: { current: shown, total: steps.length },
+      };
+    }
+  }
+}

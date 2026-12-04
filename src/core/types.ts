@@ -1,0 +1,149 @@
+import type { ElementKind, Grid } from "./grid.ts";
+import type { PzprUrl } from "./pzpr-url.ts";
+import type { SvgBuilder } from "../ui/svg.ts";
+
+export type Layer = "cells" | "edges";
+
+/** Player's progress. Value 0 always means "undecided". Meanings of other values are puzzle-specific. */
+export interface BoardState {
+  cells: number[];
+  edges: number[];
+}
+
+export interface Change {
+  layer: Layer;
+  index: number;
+  value: number;
+}
+
+export type HighlightRole =
+  /** Where the solver should look. */
+  | "focus"
+  /** Elements whose state is the reason for a deduction. */
+  | "reason"
+  /** Elements that will be decided by a deduction. */
+  | "target"
+  /** Element where an assumption is placed. */
+  | "assume"
+  /** Elements decided while following an assumption. */
+  | "derived"
+  | "error";
+
+export interface Highlight {
+  kind: ElementKind;
+  index: number;
+  role: HighlightRole;
+}
+
+export interface Problem {
+  grid: Grid;
+}
+
+/** A single application of a technique. */
+export interface Deduction {
+  techniqueId: string;
+  /** Elements that justify the deduction. */
+  reasons: Highlight[];
+  changes: Change[];
+  /** Concrete explanation for this occurrence. */
+  message: string;
+}
+
+export interface Technique<P extends Problem> {
+  id: string;
+  name: string;
+  /** General explanation of the technique, shown as the "定石" description. */
+  description: string;
+  /** Smaller is easier. Techniques are tried in ascending order. */
+  difficulty: number;
+  /** Yields deductions available on the given state. Every change must target an undecided element. */
+  find(problem: P, state: BoardState): Iterable<Deduction>;
+}
+
+export interface Contradiction {
+  message: string;
+  highlights: Highlight[];
+}
+
+export interface CheckResult {
+  solved: boolean;
+  errors: Contradiction[];
+}
+
+/** Candidate values worth assuming for an undecided element. */
+export interface AssumptionCandidate {
+  layer: Layer;
+  index: number;
+  values: number[];
+}
+
+export interface ViewContext<P extends Problem> {
+  problem: P;
+  state: BoardState;
+  cursor: number | null;
+  /** True while showing a hypothetical board. */
+  hypothetical: boolean;
+}
+
+export interface PointerInfo {
+  /** Position in cell units from the top-left corner of the board. */
+  x: number;
+  y: number;
+  button: "primary" | "secondary";
+}
+
+export interface InputContext<P extends Problem> {
+  problem: P;
+  state: BoardState;
+  cursor: number | null;
+  setCursor(cell: number | null): void;
+  /** Sets values. Changes made during a single gesture are grouped in one undo step. */
+  apply(changes: Change[]): void;
+}
+
+export interface InputHandler<P extends Problem> {
+  pointerDown(ctx: InputContext<P>, pointer: PointerInfo): void;
+  pointerMove?(ctx: InputContext<P>, pointer: PointerInfo): void;
+  pointerUp?(ctx: InputContext<P>): void;
+  /** Returns true if the key was handled. */
+  key?(ctx: InputContext<P>, key: string): boolean;
+  /** Buttons shown in the side panel (e.g. digits for touch devices). */
+  keypad?(problem: P): { label: string; key: string }[];
+}
+
+export interface PuzzleDefinition<P extends Problem = Problem> {
+  id: string;
+  name: string;
+  /** Puzzle ids used in pzprjs URLs (puzz.link, pzplus, pzv.jp). */
+  pzprIds: string[];
+  rules: string[];
+  inputHelp: string[];
+
+  decode(url: PzprUrl): P;
+  createState(problem: P): BoardState;
+  /** Whether the player may change the element. */
+  isEditable(problem: P, layer: Layer, index: number): boolean;
+  describeValue(layer: Layer, value: number): string;
+
+  techniques: Technique<P>[];
+  findContradiction(problem: P, state: BoardState): Contradiction | null;
+  check(problem: P, state: BoardState): CheckResult;
+  assumptionCandidates(problem: P, state: BoardState): AssumptionCandidate[];
+  /** Fills undecided elements of a solved board with their implied values (e.g. "no line"). */
+  completeSolution(problem: P, state: BoardState): BoardState;
+
+  draw(svg: SvgBuilder, view: ViewContext<P>): void;
+  input: InputHandler<P>;
+}
+
+export function cloneState(state: BoardState): BoardState {
+  return { cells: state.cells.slice(), edges: state.edges.slice() };
+}
+
+export function statesEqual(a: BoardState, b: BoardState): boolean {
+  return arraysEqual(a.cells, b.cells) && arraysEqual(a.edges, b.edges);
+}
+
+function arraysEqual(a: number[], b: number[]): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}

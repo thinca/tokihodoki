@@ -1,0 +1,359 @@
+:root {
+  --bg: #f6f5f1;
+  --panel: #ffffff;
+  --text: #222;
+  --muted: #666;
+  --accent: #2b6cb0;
+  --line: #1a1a1a;
+  --answer: #1d4ed8;
+  --hypo: #7c3aed;
+  --focus: rgba(250, 204, 21, 0.45);
+  --reason: rgba(59, 130, 246, 0.28);
+  --target: rgba(34, 197, 94, 0.45);
+  --assume: rgba(249, 115, 22, 0.55);
+  --derived: rgba(167, 139, 250, 0.3);
+  --error: rgba(239, 68, 68, 0.45);
+  font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+
+body {
+  margin: 0;
+}
+
+body.busy {
+  cursor: progress;
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.75rem 1.25rem;
+  background: var(--panel);
+  border-bottom: 1px solid #ddd;
+}
+
+header h1 {
+  font-size: 1.2rem;
+  margin: 0;
+}
+
+#import-form {
+  display: flex;
+  flex: 1;
+  gap: 0.5rem;
+  min-width: 300px;
+}
+
+#import-url {
+  flex: 1;
+  padding: 0.4rem 0.6rem;
+  font-size: 0.95rem;
+}
+
+button,
+select {
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 0.35rem 0.75rem;
+  border: 1px solid #bbb;
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  background: #f0f4fa;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+main {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  padding: 1.25rem;
+  align-items: flex-start;
+}
+
+#board-area {
+  flex: 1 1 480px;
+  display: flex;
+  justify-content: center;
+}
+
+#board svg {
+  max-width: 100%;
+  height: auto;
+  touch-action: none;
+  user-select: none;
+  background: #fff;
+  border-radius: 8px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+}
+
+.placeholder {
+  color: var(--muted);
+  margin-top: 4rem;
+}
+
+#side {
+  flex: 0 1 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+body.empty #side > :not(#puzzle-info) {
+  display: none;
+}
+
+#puzzle-info h2 {
+  margin: 0 0 0.25rem;
+  font-size: 1.15rem;
+}
+
+#puzzle-info .size {
+  color: var(--muted);
+  font-weight: normal;
+  font-size: 0.9rem;
+}
+
+#puzzle-info details {
+  font-size: 0.9rem;
+}
+
+#puzzle-info ul {
+  margin: 0.25rem 0;
+  padding-left: 1.25rem;
+}
+
+.external {
+  margin: 0.25rem 0 0;
+  font-size: 0.85rem;
+}
+
+#toolbar,
+#keypad {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+#keypad button {
+  min-width: 2.4rem;
+}
+
+.hint-button {
+  font-size: 1.05rem;
+  padding: 0.6rem;
+  background: #fff8e1;
+  border-color: #e0b84a;
+}
+
+#hint-panel {
+  display: none;
+  background: var(--panel);
+  border: 1px solid #e0b84a;
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+}
+
+#hint-panel.visible {
+  display: block;
+}
+
+#hint-panel h3 {
+  margin: 0.2rem 0 0.5rem;
+  font-size: 1rem;
+}
+
+#hint-panel p {
+  margin: 0.4rem 0;
+  line-height: 1.55;
+  font-size: 0.92rem;
+}
+
+.hint-level {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.hint-actions,
+.steps {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin-top: 0.6rem;
+}
+
+.steps span {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.notice {
+  font-size: 0.95rem;
+}
+
+#techniques h3 {
+  font-size: 1rem;
+  margin: 0.5rem 0 0.25rem;
+}
+
+#techniques details {
+  border-bottom: 1px solid #e5e5e5;
+  padding: 0.3rem 0;
+  font-size: 0.9rem;
+}
+
+#techniques details.active summary {
+  font-weight: bold;
+  color: var(--accent);
+}
+
+#techniques details p {
+  margin: 0.3rem 0 0.2rem 1rem;
+  line-height: 1.5;
+  color: #444;
+}
+
+/* Board */
+
+.grid-line {
+  stroke: #999;
+  stroke-width: 1;
+}
+
+.grid-frame {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 2;
+}
+
+.box-line {
+  stroke: var(--line);
+  stroke-width: 2;
+}
+
+.clue {
+  font-size: 24px;
+  fill: var(--line);
+}
+
+.clue.satisfied {
+  fill: #999;
+}
+
+.answer {
+  font-size: 24px;
+  fill: var(--answer);
+}
+
+.dot {
+  fill: var(--line);
+}
+
+.line {
+  stroke: var(--line);
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+
+.cross {
+  stroke: #d33;
+  stroke-width: 1.5;
+}
+
+.shaded {
+  fill: #333;
+}
+
+.white-dot {
+  fill: #2b8a3e;
+}
+
+.cursor {
+  fill: rgba(43, 108, 176, 0.18);
+}
+
+svg.hypothetical .line {
+  stroke: var(--hypo);
+}
+
+svg.hypothetical .shaded {
+  fill: #5b4a8a;
+}
+
+svg.hypothetical .answer {
+  fill: var(--hypo);
+}
+
+.hl {
+  stroke: none;
+  mix-blend-mode: multiply;
+}
+
+.hl-edge {
+  stroke-width: 11;
+  stroke-linecap: round;
+}
+
+.hl-vertex {
+  stroke: none;
+}
+
+.hl.hl-focus,
+.hl-vertex.hl-focus {
+  fill: var(--focus);
+}
+.hl-edge.hl-focus {
+  stroke: var(--focus);
+}
+.hl.hl-reason,
+.hl-vertex.hl-reason {
+  fill: var(--reason);
+}
+.hl-edge.hl-reason {
+  stroke: var(--reason);
+}
+.hl.hl-target,
+.hl-vertex.hl-target {
+  fill: var(--target);
+}
+.hl-edge.hl-target {
+  stroke: var(--target);
+}
+.hl.hl-assume,
+.hl-vertex.hl-assume {
+  fill: var(--assume);
+}
+.hl-edge.hl-assume {
+  stroke: var(--assume);
+}
+.hl.hl-derived,
+.hl-vertex.hl-derived {
+  fill: var(--derived);
+}
+.hl-edge.hl-derived {
+  stroke: var(--derived);
+}
+.hl.hl-error,
+.hl-vertex.hl-error {
+  fill: var(--error);
+}
+.hl-edge.hl-error {
+  stroke: var(--error);
+}

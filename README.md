@@ -1,0 +1,58 @@
+# Puzzle Tutor
+
+A static web app for solving pencil puzzles with step-by-step hints.
+Instead of revealing the answer, the hint tells you where to look, which technique (定石) applies, and which assumption leads to a contradiction.
+
+## Usage
+
+```sh
+npm install
+npm run dev      # development server
+npm run build    # static files in dist/
+npm test
+```
+
+Paste a puzzle URL from puzz.link, pzplus or pzv.jp (e.g. `https://puzz.link/p?slither/5/5/cbcbcddad`), or open `index.html?slither/5/5/cbcbcddad` directly.
+Progress is saved in `localStorage` per puzzle.
+
+Supported puzzles: Slitherlink (`slither`), Nurikabe (`nurikabe`), Sudoku (`sudoku`).
+
+## Hints
+
+Each hint has up to three levels:
+
+1. Highlights the area to look at.
+2. Names the technique (or the cell to assume).
+3. Shows the concrete deduction. For assumptions, the hypothetical board can be replayed step by step until the contradiction.
+
+Hints are computed in `src/core/engine.ts`:
+
+- Techniques are tried in ascending `difficulty`. The first one that decides something becomes the hint.
+- If no technique applies, each undecided element is assumed to take each candidate value and propagated with the techniques. The assumption that reaches a contradiction in the fewest steps becomes the hint.
+- "ミスチェック" solves the puzzle from the initial state with the same sound deductions and compares it with the player's board.
+
+## Architecture
+
+```
+src/
+  core/
+    grid.ts            cells / edges / vertices geometry
+    pzpr-url.ts        pzprjs URL parser and encoders
+    types.ts           PuzzleDefinition, Technique, BoardState, ...
+    engine.ts          propagation, hypothesis search, solver
+    hint-presenter.ts  turns a hint into what to display per level
+  puzzles/
+    registry.ts        list of supported puzzles
+    <puzzle>/          model, techniques and definition of each puzzle
+  ui/                  DOM / SVG rendering and input
+scripts/
+  generate-samples.ts  generates uniquely solvable sample puzzles
+```
+
+### Adding a puzzle
+
+1. Create `src/puzzles/<id>/` implementing `PuzzleDefinition` (`src/core/types.ts`): URL decoding, rules check, contradiction detection, drawing and input.
+2. Write techniques as `Technique` objects. `find` yields `Deduction`s; every deduction must be sound, because the solver and the uniqueness guarantee of the samples rely on it.
+3. Register the definition in `src/puzzles/registry.ts` and add samples to `src/samples.ts`.
+
+`test/solve.test.ts` checks that every sample can be completed only by following hints.

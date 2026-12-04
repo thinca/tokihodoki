@@ -1,0 +1,176 @@
+import type { Change, Technique } from "../../core/types.ts";
+import { cellHighlights } from "../common.ts";
+import {
+  BLACK,
+  UNKNOWN,
+  WHITE,
+  blocks2x2,
+  findRegions,
+  reachableCells,
+  requiredSize,
+  type NurikabeProblem,
+} from "./model.ts";
+
+type NurikabeTechnique = Technique<NurikabeProblem>;
+
+function setAll(cells: Iterable<number>, value: number): Change[] {
+  return [...cells].map((index) => ({ layer: "cells", index, value }));
+}
+
+const one: NurikabeTechnique = {
+  id: "nurikabe.one",
+  name: "1 のまわり",
+  description: "1 の島はそのマスだけで完成しています。上下左右のマスはすべて黒マスになります。",
+  difficulty: 1,
+  *find(problem, state) {
+    const { grid, clues } = problem;
+    for (let c = 0; c < grid.cellCount; c++) {
+      if (clues[c] !== 1) continue;
+      const unknown = grid.cellNeighbors[c].filter((n) => state.cells[n] === UNKNOWN);
+      if (unknown.length === 0) continue;
+      yield {
+        techniqueId: this.id,
+        reasons: cellHighlights([c], "reason"),
+        changes: setAll(unknown, BLACK),
+        message: "1 の島はこのマスだけなので、まわりは黒マス",
+      };
+    }
+  },
+};
+
+const separate: NurikabeTechnique = {
+  id: "nurikabe.separate",
+  name: "2 つの島の間",
+  description: "数字を含む 2 つの島の両方に接しているマスを白にすると島がつながってしまいます。そのマスは黒マスです。",
+  difficulty: 2,
+  *find(problem, state) {
+    const { grid } = problem;
+    const whites = findRegions(problem, state, WHITE);
+    for (let c = 0; c < grid.cellCount; c++) {
+      if (state.cells[c] !== UNKNOWN) continue;
+      const islands = new Set<number>();
+      for (const n of grid.cellNeighbors[c]) {
+        const id = whites.of[n];
+        if (id >= 0 && whites.list[id].clues.length > 0) islands.add(id);
+      }
+      if (islands.size < 2) continue;
+      yield {
+        techniqueId: this.id,
+        reasons: cellHighlights([...islands].flatMap((id) => whites.list[id].clues), "reason"),
+        changes: setAll([c], BLACK),
+        message: "このマスは数字を含む 2 つの島に接しているので、黒マス",
+      };
+    }
+  },
+};
+
+const islandComplete: NurikabeTechnique = {
+  id: "nurikabe.island-complete",
+  name: "完成した島を囲む",
+  description: "数字と同じ大きさになった島はもう広がりません。まわりのマスはすべて黒マスです。",
+  difficulty: 2,
+  *find(problem, state) {
+    const whites = findRegions(problem, state, WHITE);
+    for (const region of whites.list) {
+      const size = requiredSize(problem, region);
+      if (size === null || region.cells.length !== size || region.exits.length === 0) continue;
+      yield {
+        techniqueId: this.id,
+        reasons: cellHighlights(region.cells, "reason"),
+        changes: setAll(region.exits, BLACK),
+        message: `この島は ${size} マスで完成しているので、まわりは黒マス`,
+      };
+    }
+  },
+};
+
+const pool: NurikabeTechnique = {
+  id: "nurikabe.pool",
+  name: "2×2 の黒を避ける",
+  description: "黒マスは 2×2 のかたまりになりません。2×2 のうち 3 マスが黒なら、残りの 1 マスは白です。",
+  difficulty: 3,
+  *find(problem, state) {
+    for (const block of blocks2x2(problem)) {
+      const blacks = block.filter((c) => state.cells[c] === BLACK);
+      const unknown = block.filter((c) => state.cells[c] === UNKNOWN);
+      if (blacks.length !== 3 || unknown.length !== 1) continue;
+      yield {
+        techniqueId: this.id,
+        reasons: cellHighlights(blacks, "reason"),
+        changes: setAll(unknown, WHITE),
+        message: "ここを黒にすると 2×2 の黒マスができてしまうので、白マス",
+      };
+    }
+  },
+};
+
+const islandExit: NurikabeTechnique = {
+  id: "nurikabe.island-exit",
+  name: "島の出口が 1 つ",
+  description:
+    "まだ大きさが足りない島（または数字につながっていない白マス）の広がる先が 1 マスしかなければ、そのマスは白です。",
+  difficulty: 4,
+  *find(problem, state) {
+    const whites = findRegions(problem, state, WHITE);
+    for (const region of whites.list) {
+      if (region.exits.length !== 1) continue;
+      const orphan = region.clues.length === 0;
+      const size = requiredSize(problem, region);
+      if (!orphan && !(size !== null && region.cells.length < size)) continue;
+      yield {
+        techniqueId: this.id,
+        reasons: cellHighlights(region.cells, "reason"),
+        changes: setAll(region.exits, WHITE),
+        message:
+          orphan
+            ? "この白マスは数字のある島につながる必要があり、行き先はここしかありません"
+            : `この島はあと ${size! - region.cells.length} マス必要で、広がれるのはここだけです`,
+      };
+    }
+  },
+};
+
+const wallExit: NurikabeTechnique = {
+  id: "nurikabe.wall-exit",
+  name: "黒マスの出口が 1 つ",
+  description: "黒マスはすべてつながります。ほかの黒マスとつながるための出口が 1 マスしかなければ、そのマスは黒です。",
+  difficulty: 4,
+  *find(problem, state) {
+    const blacks = findRegions(problem, state, BLACK);
+    if (blacks.list.length < 2) return;
+    for (const region of blacks.list) {
+      if (region.exits.length !== 1) continue;
+      yield {
+        techniqueId: this.id,
+        reasons: cellHighlights(region.cells, "reason"),
+        changes: setAll(region.exits, BLACK),
+        message: "この黒マスのかたまりがほかの黒マスとつながるには、ここを通るしかありません",
+      };
+    }
+  },
+};
+
+const unreachable: NurikabeTechnique = {
+  id: "nurikabe.unreachable",
+  name: "どの島も届かないマス",
+  description: "どの数字の島からも、大きさの範囲内でたどり着けないマスは白になれません。黒マスです。",
+  difficulty: 5,
+  *find(problem, state) {
+    const whites = findRegions(problem, state, WHITE);
+    const reachable = reachableCells(problem, state, whites);
+    const cells: number[] = [];
+    for (let c = 0; c < problem.grid.cellCount; c++) {
+      if (state.cells[c] === UNKNOWN && !reachable[c]) cells.push(c);
+    }
+    for (const cell of cells) {
+      yield {
+        techniqueId: this.id,
+        reasons: [],
+        changes: setAll([cell], BLACK),
+        message: "このマスにはどの島も届かないので、黒マス",
+      };
+    }
+  },
+};
+
+export const nurikabeTechniques: NurikabeTechnique[] = [one, separate, islandComplete, pool, islandExit, wallExit, unreachable];
