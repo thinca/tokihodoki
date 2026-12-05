@@ -30,6 +30,9 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string,
   return node;
 }
 
+/** Matches the CSS breakpoint where the hint panel becomes a sheet over the bottom of the screen. */
+const NARROW_SCREEN = window.matchMedia("(max-width: 720px)");
+
 type InputMode = "primary" | "secondary" | "cycle";
 
 const INPUT_MODES: InputMode[] = ["cycle", "primary", "secondary"];
@@ -412,7 +415,11 @@ export class App {
     const highlights = view?.highlights ?? this.notice?.highlights ?? [];
     const hypothetical = view?.hypotheticalState;
     this.drawBoard(session, hypothetical ?? session.history.state, highlights, hypothetical !== undefined);
+    const panelWasOpen = $("hint-panel").classList.contains("visible");
     this.renderHintPanel(view);
+    const panelOpen = $("hint-panel").classList.contains("visible");
+    document.body.classList.toggle("panel-open", panelOpen);
+    if (panelOpen && !panelWasOpen && NARROW_SCREEN.matches) $("board").scrollIntoView({ block: "start", behavior: "smooth" });
     const { history } = session;
     ($("btn-undo") as HTMLButtonElement).disabled = !history.canUndo;
     ($("btn-redo") as HTMLButtonElement).disabled = !history.canRedo;
@@ -506,6 +513,11 @@ export class App {
       children.push(el("div", { class: "steps" }, prev, el("span", {}, `${view.steps.current} / ${view.steps.total} 手`), next));
     }
     const actions = el("div", { class: "hint-actions" });
+    if (hint.level < levels) {
+      const more = el("button", { type: "button" }, "もっとヒント");
+      more.addEventListener("click", () => this.nextHint());
+      actions.append(more);
+    }
     if (view.applicable) {
       const apply = el("button", { type: "button", class: "primary" }, "盤面に反映");
       const changes = view.applicable;
