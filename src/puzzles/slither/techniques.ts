@@ -12,6 +12,7 @@ import {
   vertexHighlight,
   type SlitherProblem,
 } from "./model.ts";
+import { shapeTechnique } from "./shapes.ts";
 
 type SlitherTechnique = Technique<SlitherProblem>;
 
@@ -483,8 +484,46 @@ const twoCorners: SlitherTechnique = {
   },
 };
 
+const zeroThree = shapeTechnique({
+  id: "slither.shape-03",
+  name: "0 と 3 の並び",
+  lookFor: "0 と 3 が縦か横に隣り合っているところを探してみましょう。",
+  description:
+    "0 と 3 が隣り合っていると、3 の残りの 3 辺が線になります。" +
+    "0 と 3 の境目をまっすぐ延ばした 2 辺も線になり、3 の向こう側の 2 つの角からは外へ線が出ません。",
+  difficulty: 2,
+  clues: ["03"],
+});
+
+const edgeZeroTwo = shapeTechnique({
+  id: "slither.shape-edge-02",
+  name: "端の 0 と 2",
+  lookFor: "盤面の端に沿って 0 と 2 が並んでいるところを探してみましょう。",
+  description:
+    "盤面の端に沿って 0 と 2 が並んでいると、2 の外周側の辺は × になり、2 の残りの 2 辺が線になります。" +
+    "線は外周に沿って 2 の先へ伸び、0 と 2 の境目の内側の端からも盤面の内側へ伸びます。",
+  difficulty: 3,
+  clues: ["02"],
+  border: ["top"],
+});
+
+const edgeOneOne = shapeTechnique({
+  id: "slither.shape-edge-11",
+  name: "端の 1 と 1",
+  lookFor: "盤面の端に沿って 1 が 2 つ並んでいるところを探してみましょう。",
+  description:
+    "盤面の端に沿って 1 が 2 つ並んでいると、2 つの 1 の間の辺は × になります。" +
+    "間の辺を線にすると、外周の点で曲がるときにどちらかの 1 が 2 本目の線を使ってしまうためです。",
+  difficulty: 4,
+  clues: ["11"],
+  border: ["top"],
+});
+
 export const slitherTechniques: SlitherTechnique[] = [
   zero,
+  zeroThree,
+  edgeZeroTwo,
+  edgeOneOne,
   cellSatisfied,
   cellNeedsAll,
   vertexFull,

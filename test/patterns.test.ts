@@ -44,3 +44,22 @@ describe("sudoku locked candidates", () => {
     expect(changes).toContainEqual({ layer: "cells", index: grid.cell(1, 3), value: 1 });
   });
 });
+
+describe("slither shapes", () => {
+  it("crosses the edge between two 1s along the border", () => {
+    const grid = new Grid(4, 3);
+    const clues = [-1, 1, 1, -1, -1, -1, -1, -1, -1, -1, -1, -1];
+    const problem = { grid, clues };
+    const changes = changesOf(slither.techniques, "slither.shape-edge-11", problem, slither.createState(problem));
+    expect(changes).toEqual([{ layer: "edges", index: grid.vEdge(0, 2), value: 2 }]);
+  });
+
+  it("matches rotated arrangements", () => {
+    const grid = new Grid(3, 4);
+    const clues = [-1, -1, -1, -1, 3, -1, -1, 0, -1, -1, -1, -1];
+    const problem = { grid, clues };
+    const changes = changesOf(slither.techniques, "slither.shape-03", problem, slither.createState(problem));
+    expect(changes).toContainEqual({ layer: "edges", index: grid.hEdge(1, 1), value: LINE });
+    expect(changes).toContainEqual({ layer: "edges", index: grid.hEdge(2, 0), value: LINE });
+  });
+});

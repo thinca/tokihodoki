@@ -66,6 +66,8 @@ scripts/
 2. Write techniques as `Technique` objects. `find` yields `Deduction`s; every deduction must be sound, because the solver and the uniqueness guarantee of the samples rely on it.
    Set `kind` to `"rule"` (基本ルール) when the deduction follows from applying a rule to one place, regardless of particular numbers or shapes.
    Set it to `"pattern"` (定石) for a conclusion worth memorizing for a particular number or shape, such as a 0 in Slitherlink or two adjacent 3s; these are special cases or combinations of the rules.
+   Give each pattern an `example` board; it is shown with the pattern applied in the technique list and in hints.
+   Slitherlink patterns that depend only on an arrangement of clues can be written with `shapeTechnique` (`src/puzzles/slither/shapes.ts`), which derives what they decide.
 3. Register the definition in `src/puzzles/registry.ts` and add samples to `src/samples.ts`.
 
 `test/solve.test.ts` checks that every sample can be completed only by following hints.
