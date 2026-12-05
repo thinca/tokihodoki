@@ -83,4 +83,67 @@ const nakedSingle: SudokuTechnique = {
   },
 };
 
-export const sudokuTechniques: SudokuTechnique[] = [hiddenSingleBox, hiddenSingleLine, nakedSingle];
+/**
+ * When the candidates of a digit in one house all lie where it overlaps another house, the
+ * digit is removed from the rest of the other house. Yields a placement this makes possible.
+ */
+const lockedCandidates: SudokuTechnique = {
+  id: "sudoku.locked-candidates",
+  name: "重なりに閉じ込められた数字",
+  kind: "pattern",
+  lookFor: "ある数字が、ブロックの中で 1 つの行（または列）にしか置けなくなっているところを探してみましょう。",
+  description:
+    "ブロックの中で、ある数字を置ける場所が 1 つの行（または列）に並んでいれば、その数字はその行のどこかに必ず入ります。" +
+    "そのため、その行のブロック外のマスにはその数字は入りません。行（または列）からブロックへの向きでも同じことが言えます。" +
+    "こうして候補を減らすと、唯一の場所やマスに入る数字が 1 つの形が見つかります。",
+  difficulty: 4,
+  *find(problem, state) {
+    const { houses, size } = problem;
+    const cands = Array.from({ length: problem.grid.cellCount }, (_, c) => candidates(problem, state, c));
+    for (const source of houses) {
+      for (const target of houses) {
+        if (source === target || (source.kind === "box") === (target.kind === "box")) continue;
+        const overlap = source.cells.filter((c) => target.cells.includes(c));
+        if (overlap.length === 0) continue;
+        for (let digit = 1; digit <= size; digit++) {
+          const places = source.cells.filter((c) => cands[c].includes(digit));
+          if (places.length < 2 || !places.every((c) => overlap.includes(c))) continue;
+          const removed = target.cells.filter((c) => !overlap.includes(c) && cands[c].includes(digit));
+          if (removed.length === 0) continue;
+          const placement = placementAfterRemoval(problem, state, cands, digit, removed);
+          if (!placement) continue;
+          yield {
+            techniqueId: this.id,
+            reasons: [...cellHighlights(places, "focus"), ...cellHighlights(removed, "reason")],
+            changes: [{ layer: "cells", index: placement.cell, value: placement.digit }],
+            message:
+              `この${houseLabel(source)}の ${digit} は${houseLabel(target)}との重なりにしか置けないので、` +
+              `${houseLabel(target)}のほかのマスには ${digit} が入りません。${placement.message}`,
+          };
+        }
+      }
+    }
+  },
+};
+
+function placementAfterRemoval(
+  problem: SudokuProblem,
+  state: BoardState,
+  cands: number[][],
+  digit: number,
+  removed: number[],
+): { cell: number; digit: number; message: string } | null {
+  for (const cell of removed) {
+    const rest = cands[cell].filter((d) => d !== digit);
+    if (rest.length === 1) return { cell, digit: rest[0], message: `その結果、このマスに入る数字は ${rest[0]} だけ` };
+  }
+  for (const h of new Set(removed.flatMap((c) => problem.housesOf[c]))) {
+    const house = problem.houses[h];
+    if (house.cells.some((c) => state.cells[c] === digit)) continue;
+    const places = house.cells.filter((c) => cands[c].includes(digit) && !removed.includes(c));
+    if (places.length === 1) return { cell: places[0], digit, message: `その結果、この${houseLabel(house)}で ${digit} を置けるのはこのマスだけ` };
+  }
+  return null;
+}
+
+export const sudokuTechniques: SudokuTechnique[] = [hiddenSingleBox, hiddenSingleLine, nakedSingle, lockedCandidates];

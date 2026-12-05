@@ -360,6 +360,108 @@ const cornerEntry: SlitherTechnique = {
   },
 };
 
+type CornerRelation = "same" | "diff";
+
+interface Corner {
+  vertex: number;
+  edges: [number, number];
+}
+
+function cornersOf(grid: SlitherProblem["grid"], cell: number): Corner[] {
+  const [top, bottom, left, right] = grid.cellEdges[cell];
+  const [tl, tr, bl, br] = grid.cellVertices[cell];
+  return [
+    { vertex: tl, edges: [top, left] },
+    { vertex: tr, edges: [top, right] },
+    { vertex: bl, edges: [bottom, left] },
+    { vertex: br, edges: [bottom, right] },
+  ];
+}
+
+/** Whether the two edges of the cell at the corner are both lines or both not ("same"), or exactly one is a line ("diff"). */
+function cornerRelation(grid: SlitherProblem["grid"], state: BoardState, corner: Corner): { relation: CornerRelation; reasons: number[] } | null {
+  const [a, b] = corner.edges;
+  if (state.edges[a] !== UNKNOWN && state.edges[b] !== UNKNOWN) {
+    return { relation: state.edges[a] === state.edges[b] ? "same" : "diff", reasons: [a, b] };
+  }
+  const outside = grid.vertexEdges[corner.vertex].filter((e) => e !== a && e !== b);
+  const { lines, unknowns } = countEdges(state, outside);
+  if (unknowns > 0 || lines > 1) return null;
+  return { relation: lines === 0 ? "same" : "diff", reasons: outside };
+}
+
+/** Changes around a corner whose relation is known. */
+function cornerConsequences(grid: SlitherProblem["grid"], state: BoardState, corner: Corner, relation: CornerRelation): Change[] {
+  const [a, b] = corner.edges;
+  const changes: Change[] = [];
+  const flip = (v: number) => (v === LINE ? CROSS : LINE);
+  if (state.edges[a] !== UNKNOWN && state.edges[b] === UNKNOWN) {
+    changes.push(...setAll([b], relation === "same" ? state.edges[a] : flip(state.edges[a])));
+  } else if (state.edges[b] !== UNKNOWN && state.edges[a] === UNKNOWN) {
+    changes.push(...setAll([a], relation === "same" ? state.edges[b] : flip(state.edges[b])));
+  }
+  const outside = grid.vertexEdges[corner.vertex].filter((e) => e !== a && e !== b);
+  const { lines, unknowns } = countEdges(state, outside);
+  const open = edgesWith(state, outside, UNKNOWN);
+  if (relation === "diff") {
+    if (lines === 0 && unknowns === 1) changes.push(...setAll(open, LINE));
+    if (lines === 1 && unknowns > 0) changes.push(...setAll(open, CROSS));
+  } else if (lines === 1) {
+    changes.push(...setAll(edgesWith(state, [a, b], UNKNOWN), CROSS));
+    if (unknowns === 1) changes.push(...setAll(open, LINE));
+  }
+  return changes;
+}
+
+/**
+ * In a 2, the two corners on a diagonal share their relation, and the two corners on a side
+ * have opposite relations when one of them is "same".
+ */
+const twoCorners: SlitherTechnique = {
+  id: "slither.two-corners",
+  name: "2 の角の連動",
+  kind: "pattern",
+  lookFor: "2 の角のうち、線の通り方が分かっている角を探してみましょう。盤面の隅の 2 も対象です。",
+  description:
+    "2 のマスの角では、2 辺が「両方とも線か両方とも ×」か「どちらか 1 本だけが線」のどちらかです。" +
+    "ある角が「両方とも線か両方とも ×」なら、となりの角は「どちらか 1 本だけ」に、対角の角は同じく「両方とも線か両方とも ×」になります。" +
+    "ある角が「どちらか 1 本だけ」なら、対角の角も「どちらか 1 本だけ」です。「どちらか 1 本だけ」の角では、交点から外へ出る線もちょうど 1 本になります。" +
+    "盤面の隅の 2 では、隅から伸びる外周の 2 辺が線になります。",
+  difficulty: 5,
+  *find({ grid, clues }, state) {
+    const opposite = [3, 2, 1, 0];
+    const sides = [
+      [1, 2],
+      [0, 3],
+      [0, 3],
+      [1, 2],
+    ];
+    for (let c = 0; c < grid.cellCount; c++) {
+      if (clues[c] !== 2) continue;
+      const corners = cornersOf(grid, c);
+      for (let i = 0; i < 4; i++) {
+        const known = cornerRelation(grid, state, corners[i]);
+        if (!known) continue;
+        const targets: [number, CornerRelation][] = [[opposite[i], known.relation]];
+        if (known.relation === "same") targets.push(...sides[i].map((j): [number, CornerRelation] => [j, "diff"]));
+        for (const [j, relation] of targets) {
+          const changes = cornerConsequences(grid, state, corners[j], relation);
+          if (changes.length === 0) continue;
+          yield {
+            techniqueId: this.id,
+            reasons: [cellHighlight(c), vertexHighlight(corners[i].vertex), ...edgeHighlights(known.reasons, "reason"), vertexHighlight(corners[j].vertex)],
+            changes,
+            message:
+              relation === "diff"
+                ? "光っている角どうしの関係から、この角では 2 の辺のうち 1 本だけが線になり、交点を通る線が決まる"
+                : "光っている角どうしの関係から、この角では 2 の辺が両方とも線か両方とも × になり、交点を通る線が決まる",
+          };
+        }
+      }
+    }
+  },
+};
+
 export const slitherTechniques: SlitherTechnique[] = [
   zero,
   cellSatisfied,
@@ -369,6 +471,7 @@ export const slitherTechniques: SlitherTechnique[] = [
   extend,
   corner,
   cornerEntry,
+  twoCorners,
   adjacentThrees,
   diagonalThrees,
   avoidSmallLoop,

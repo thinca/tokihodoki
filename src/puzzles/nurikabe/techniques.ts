@@ -187,4 +187,34 @@ const unreachable: NurikabeTechnique = {
   },
 };
 
-export const nurikabeTechniques: NurikabeTechnique[] = [one, separate, islandComplete, pool, islandExit, wallExit, unreachable];
+const lastCell: NurikabeTechnique = {
+  id: "nurikabe.last-cell",
+  name: "あと 1 マスの島",
+  kind: "pattern",
+  lookFor: "あと 1 マスで完成する島を探してみましょう。2 の数字の斜めのマスが代表例です。",
+  description:
+    "あと 1 マス広がれば完成する島では、広がる先の候補のどれとも隣り合うマスは黒マスです。" +
+    "島がどちらに広がっても、そのマスは完成した島に接するためです。2 の斜めのマスが代表例です。",
+  difficulty: 3,
+  *find(problem, state) {
+    const { grid } = problem;
+    const whites = findRegions(problem, state, WHITE);
+    for (const region of whites.list) {
+      const size = requiredSize(problem, region);
+      if (size === null || region.cells.length !== size - 1 || region.exits.length < 2) continue;
+      const [first, ...rest] = region.exits;
+      const shared = grid.cellNeighbors[first].filter(
+        (c) => state.cells[c] === UNKNOWN && !region.exits.includes(c) && rest.every((e) => grid.cellNeighbors[e].includes(c)),
+      );
+      if (shared.length === 0) continue;
+      yield {
+        techniqueId: this.id,
+        reasons: [...cellHighlights(region.cells, "reason"), ...cellHighlights(region.exits, "focus")],
+        changes: setAll(shared, BLACK),
+        message: `この島はあと 1 マスで完成します。どちらに広がっても、このマスは完成した島に接するので黒マス`,
+      };
+    }
+  },
+};
+
+export const nurikabeTechniques: NurikabeTechnique[] = [one, separate, islandComplete, lastCell, pool, islandExit, wallExit, unreachable];
