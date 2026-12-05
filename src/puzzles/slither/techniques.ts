@@ -170,46 +170,41 @@ const extend: SlitherTechnique = {
  * If the only usable edges at a vertex are the two edges of a single cell,
  * those two edges are either both lines or both crosses.
  */
-const corner: SlitherTechnique = {
-  id: "slither.corner",
-  name: "角の 1 と 3",
-  kind: "pattern",
-  lookFor: "盤面の隅や、× で囲まれた角にある 1 や 3 を探してみましょう。",
-  description:
-    "マスの角で、線を通せる辺がそのマスの 2 辺だけになっている場合、その 2 辺は「両方とも線」か「両方とも ×」のどちらかです。" +
-    "1 なら両方 ×、3 なら両方とも線になります。盤面の四隅にある 1 や 3 が代表例です。",
-  example: () => slitherExample(["3.", ".."], ["bottom", "right"]),
-  difficulty: 4,
-  *find({ grid, clues }, state) {
-    for (let c = 0; c < grid.cellCount; c++) {
-      const clue = clues[c];
-      if (clue !== 1 && clue !== 3) continue;
-      const [top, bottom, left, right] = grid.cellEdges[c];
-      const [tl, tr, bl, br] = grid.cellVertices[c];
-      const corners: [number, number, number][] = [
-        [tl, top, left],
-        [tr, top, right],
-        [bl, bottom, left],
-        [br, bottom, right],
-      ];
-      for (const [v, a, b] of corners) {
-        if (state.edges[a] !== UNKNOWN || state.edges[b] !== UNKNOWN) continue;
-        const others = grid.vertexEdges[v].filter((e) => e !== a && e !== b);
-        if (others.some((e) => state.edges[e] !== CROSS)) continue;
-        const value = clue === 1 ? CROSS : LINE;
-        yield {
-          techniqueId: this.id,
-          reasons: [cellHighlight(c), vertexHighlight(v), ...edgeHighlights(others, "reason")],
-          changes: setAll([a, b], value),
-          message:
-            clue === 1
-              ? "この角を通る線は 1 の 2 辺を両方使ってしまうので、この 2 辺は ×"
-              : "この角の 2 辺がどちらも × だと 3 本引けないので、2 辺とも線",
-        };
+function cornerFor(clue: 1 | 3): SlitherTechnique {
+  return {
+    id: `slither.corner-${clue}`,
+    name: `角の ${clue}`,
+    kind: "pattern",
+    lookFor: `盤面の隅や、× で囲まれた角にある ${clue} を探してみましょう。`,
+    description:
+      "マスの角で、線を通せる辺がそのマスの 2 辺だけになっている場合、その 2 辺は「両方とも線」か「両方とも ×」のどちらかです。" +
+      (clue === 1
+        ? "1 では両方とも線にできないので、両方とも × になります。盤面の四隅にある 1 が代表例です。"
+        : "3 では両方とも × にすると 3 本引けないので、両方とも線になります。盤面の四隅にある 3 が代表例です。"),
+    example: () => slitherExample([`${clue}.`, ".."], ["bottom", "right"]),
+    difficulty: 4,
+    *find({ grid, clues }, state) {
+      for (let c = 0; c < grid.cellCount; c++) {
+        if (clues[c] !== clue) continue;
+        for (const { vertex, edges } of cornersOf(grid, c)) {
+          const [a, b] = edges;
+          if (state.edges[a] !== UNKNOWN || state.edges[b] !== UNKNOWN) continue;
+          const others = grid.vertexEdges[vertex].filter((e) => e !== a && e !== b);
+          if (others.some((e) => state.edges[e] !== CROSS)) continue;
+          yield {
+            techniqueId: this.id,
+            reasons: [cellHighlight(c), vertexHighlight(vertex), ...edgeHighlights(others, "reason")],
+            changes: setAll([a, b], clue === 1 ? CROSS : LINE),
+            message:
+              clue === 1
+                ? "この角を通る線は 1 の 2 辺を両方使ってしまうので、この 2 辺は ×"
+                : "この角の 2 辺がどちらも × だと 3 本引けないので、2 辺とも線",
+          };
+        }
       }
-    }
-  },
-};
+    },
+  };
+}
 
 const adjacentThrees: SlitherTechnique = {
   id: "slither.adjacent-33",
@@ -335,51 +330,55 @@ function wouldSatisfyAllClues(clues: number[], state: BoardState, grid: SlitherP
  * When exactly one line reaches a corner of a cell from outside and nothing else can, the line
  * must go on along exactly one of the two edges of the cell at that corner.
  */
-const cornerEntry: SlitherTechnique = {
-  id: "slither.corner-entry",
-  name: "角から入る線（1 と 3）",
-  kind: "pattern",
-  lookFor: "1 や 3 の角に、外から線が 1 本だけ入ってきているところを探してみましょう。",
-  description:
-    "マスの角に外から線が 1 本だけ来ていて、ほかの方向がすべて × なら、線はそのマスの角の 2 辺のどちらか 1 本へ進みます。" +
-    "3 なら残りの 2 本は角の反対側の 2 辺なので、そこが線になります。1 なら角の反対側の 2 辺は × になります。",
-  example: () => slitherExample(["...", ".3.", "..."], ALL_SIDES, (grid, state) => {
-      state.edges[grid.hEdge(1, 0)] = LINE;
-      state.edges[grid.vEdge(0, 1)] = CROSS;
-    }),
-  difficulty: 4,
-  *find({ grid, clues }, state) {
-    for (let c = 0; c < grid.cellCount; c++) {
-      const clue = clues[c];
-      if (clue !== 1 && clue !== 3) continue;
-      const [top, bottom, left, right] = grid.cellEdges[c];
-      const [tl, tr, bl, br] = grid.cellVertices[c];
-      const corners: [number, number, number, number[]][] = [
-        [tl, top, left, [bottom, right]],
-        [tr, top, right, [bottom, left]],
-        [bl, bottom, left, [top, right]],
-        [br, bottom, right, [top, left]],
-      ];
-      for (const [v, a, b, far] of corners) {
-        if (state.edges[a] !== UNKNOWN || state.edges[b] !== UNKNOWN) continue;
-        const outside = grid.vertexEdges[v].filter((e) => e !== a && e !== b);
-        const { lines, unknowns } = countEdges(state, outside);
-        if (lines !== 1 || unknowns !== 0) continue;
-        const targets = far.filter((e) => state.edges[e] === UNKNOWN);
-        if (targets.length === 0) continue;
-        yield {
-          techniqueId: this.id,
-          reasons: [cellHighlight(c), vertexHighlight(v), ...edgeHighlights(outside, "reason")],
-          changes: setAll(targets, clue === 3 ? LINE : CROSS),
-          message:
-            clue === 3
-              ? "角から入った線は 3 の角の 2 辺のどちらか 1 本しか使わないので、反対側の 2 辺は線"
-              : "角から入った線が 1 の角の 2 辺のどちらかを使うので、反対側の 2 辺は ×",
-        };
+function cornerEntryFor(clue: 1 | 3): SlitherTechnique {
+  return {
+    id: `slither.corner-entry-${clue}`,
+    name: `角から入る線と ${clue}`,
+    kind: "pattern",
+    lookFor: `${clue} の角に、外から線が 1 本だけ入ってきているところを探してみましょう。`,
+    description:
+      "マスの角に外から線が 1 本だけ来ていて、ほかの方向がすべて × なら、線はそのマスの角の 2 辺のどちらか 1 本へ進みます。" +
+      (clue === 3
+        ? "3 では残りの 2 本が角の反対側の 2 辺になるので、そこが線になります。"
+        : "1 ではその 1 本で数字を満たすので、角の反対側の 2 辺は × になります。"),
+    example: () =>
+      slitherExample(["...", `.${clue}.`, "..."], ALL_SIDES, (grid, state) => {
+        state.edges[grid.hEdge(1, 0)] = LINE;
+        state.edges[grid.vEdge(0, 1)] = CROSS;
+      }),
+    difficulty: 4,
+    *find({ grid, clues }, state) {
+      for (let c = 0; c < grid.cellCount; c++) {
+        if (clues[c] !== clue) continue;
+        const [top, bottom, left, right] = grid.cellEdges[c];
+        const far = [
+          [bottom, right],
+          [bottom, left],
+          [top, right],
+          [top, left],
+        ];
+        for (const [i, { vertex, edges }] of cornersOf(grid, c).entries()) {
+          const [a, b] = edges;
+          if (state.edges[a] !== UNKNOWN || state.edges[b] !== UNKNOWN) continue;
+          const outside = grid.vertexEdges[vertex].filter((e) => e !== a && e !== b);
+          const { lines, unknowns } = countEdges(state, outside);
+          if (lines !== 1 || unknowns !== 0) continue;
+          const targets = far[i].filter((e) => state.edges[e] === UNKNOWN);
+          if (targets.length === 0) continue;
+          yield {
+            techniqueId: this.id,
+            reasons: [cellHighlight(c), vertexHighlight(vertex), ...edgeHighlights(outside, "reason")],
+            changes: setAll(targets, clue === 3 ? LINE : CROSS),
+            message:
+              clue === 3
+                ? "角から入った線は 3 の角の 2 辺のどちらか 1 本しか使わないので、反対側の 2 辺は線"
+                : "角から入った線が 1 の角の 2 辺のどちらかを使うので、反対側の 2 辺は ×",
+          };
+        }
       }
-    }
-  },
-};
+    },
+  };
+}
 
 type CornerRelation = "same" | "diff";
 
@@ -529,8 +528,10 @@ export const slitherTechniques: SlitherTechnique[] = [
   vertexFull,
   deadEnd,
   extend,
-  corner,
-  cornerEntry,
+  cornerFor(1),
+  cornerFor(3),
+  cornerEntryFor(1),
+  cornerEntryFor(3),
   twoCorners,
   adjacentThrees,
   diagonalThrees,
