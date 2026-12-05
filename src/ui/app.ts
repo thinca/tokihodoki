@@ -40,6 +40,9 @@ const NARROW_SCREEN = window.matchMedia("(max-width: 720px)");
 
 type InputMode = "primary" | "secondary" | "cycle";
 
+/** "push" adds an entry to the browser history, "replace" overwrites the current one and "keep" leaves it, as when going back. */
+type HistoryMode = "push" | "replace" | "keep";
+
 const INPUT_MODES: InputMode[] = ["cycle", "primary", "secondary"];
 
 /** What a right click does in each mode. */
@@ -61,9 +64,18 @@ export class App {
     this.setupImport();
     this.setupToolbar();
     this.setupKeyboard();
+    window.addEventListener("popstate", () => this.loadFromLocation("keep"));
+    this.loadFromLocation("replace");
+  }
+
+  private loadFromLocation(historyMode: HistoryMode): void {
     const query = location.search.slice(1);
-    if (query) this.load(query);
-    else this.renderEmpty();
+    if (query) {
+      this.load(query, historyMode);
+    } else {
+      this.session = null;
+      this.renderEmpty();
+    }
   }
 
   private setupImport(): void {
@@ -118,7 +130,8 @@ export class App {
     });
   }
 
-  load(text: string): boolean {
+  /** `historyMode` tells how the browser history follows the loaded puzzle. */
+  load(text: string, historyMode: HistoryMode = "push"): boolean {
     const url = parsePzprUrl(text);
     if (!url) {
       alert("URL を読み取れませんでした。");
@@ -142,7 +155,11 @@ export class App {
     this.session = { def, problem, url, history, cursor: null, svg, solved, lastMove: [] };
     this.hint = null;
     this.notice = null;
-    window.history.replaceState(null, "", `?${url.query}`);
+    if (historyMode === "replace" || (historyMode === "push" && location.search === `?${url.query}`)) {
+      window.history.replaceState(null, "", `?${url.query}`);
+    } else if (historyMode === "push") {
+      window.history.pushState(null, "", `?${url.query}`);
+    }
     this.setupBoard(svg);
     this.renderPanel();
     this.render();
@@ -392,6 +409,9 @@ export class App {
     $("hint-panel").replaceChildren();
     $("techniques").replaceChildren();
     $("keypad").replaceChildren();
+    $("input-mode").hidden = true;
+    $("hint-panel").classList.remove("visible");
+    document.body.classList.remove("panel-open", "solved", "trial");
     document.body.classList.add("empty");
   }
 
