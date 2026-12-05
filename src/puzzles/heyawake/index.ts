@@ -1,6 +1,6 @@
 import { Grid } from "../../core/grid.ts";
 import type { AssumptionCandidate, BoardState, Change, CheckResult, Highlight, Contradiction, PuzzleDefinition } from "../../core/types.ts";
-import { answerClass, cellHighlights, createCellToggleInput, drawGridLines, sortByKey } from "../common.ts";
+import { answerClass, cellHighlights, createCellToggleInput, drawGridLines, labeled, sortByKey } from "../common.ts";
 import {
   BLACK,
   UNKNOWN,
@@ -82,12 +82,12 @@ function assumptionInfo(problem: HeyawakeProblem, state: BoardState, cell: numbe
   const need = room.clue - countIn(state, room.cells, BLACK);
   if (room.clue > 0 && need > 0) {
     const count = placements(problem, state, room)?.count;
-    const highlights = cellHighlights(room.cells, "reason");
+    const highlights = labeled("A", cellHighlights(room.cells, "reason"));
     if (count !== undefined) {
       return {
         key: [0, count],
         reason: {
-          message: `このマスの部屋に、黒マスを隣り合わせずにあと ${need} 個置く方法は ${count} 通りです。置き方の少ない部屋は、仮定を試しやすい場所です。`,
+          message: `仮 のマスを含む A の部屋に、黒マスを隣り合わせずにあと ${need} 個置く方法は ${count} 通りです。置き方の少ない部屋は、仮定を試しやすい場所です。`,
           highlights,
         },
       };
@@ -95,7 +95,7 @@ function assumptionInfo(problem: HeyawakeProblem, state: BoardState, cell: numbe
     return {
       key: [0, Infinity],
       reason: {
-        message: `このマスの部屋は、未確定の ${countIn(state, room.cells, UNKNOWN)} マスに黒マスをあと ${need} 個置く必要があります。`,
+        message: `仮 のマスを含む A の部屋は、未確定の ${countIn(state, room.cells, UNKNOWN)} マスに黒マスをあと ${need} 個置く必要があります。`,
         highlights,
       },
     };
@@ -105,7 +105,7 @@ function assumptionInfo(problem: HeyawakeProblem, state: BoardState, cell: numbe
     key: [1, -decided],
     reason:
       decided >= 2
-        ? { message: `まわりの ${decided} マスがすでに決まっています。黒か白かで、白マスのつながり方が大きく変わる場所です。`, highlights: [] }
+        ? { message: `仮 のまわりの ${decided} マスがすでに決まっています。黒か白かで、白マスのつながり方が大きく変わる場所です。`, highlights: [] }
         : null,
   };
 }

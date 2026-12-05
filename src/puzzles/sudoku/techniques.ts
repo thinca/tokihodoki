@@ -1,6 +1,6 @@
 import { Grid } from "../../core/grid.ts";
 import type { BoardState, Technique } from "../../core/types.ts";
-import { cellHighlights } from "../common.ts";
+import { cellHighlights, labeled } from "../common.ts";
 import { EMPTY, candidates, createSudokuProblem, houseLabel, type HouseKind, type SudokuProblem } from "./model.ts";
 
 type SudokuTechnique = Technique<SudokuProblem>;
@@ -34,9 +34,12 @@ function hiddenSingle(id: string, name: string, kinds: HouseKind[], difficulty: 
           const others = empties.filter((c) => c !== places[0]);
           yield {
             techniqueId: this.id,
-            reasons: [...cellHighlights(house.cells, "focus"), ...cellHighlights(blockers(problem, state, others, digit), "reason")],
+            reasons: [
+              ...labeled("A", cellHighlights(house.cells, "reason")),
+              ...labeled("B", cellHighlights(blockers(problem, state, others, digit), "reason")),
+            ],
             changes: [{ layer: "cells", index: places[0], value: digit }],
-            message: `この${houseLabel(house)}で ${digit} を置けるのはこのマスだけ`,
+            message: `A の${houseLabel(house)}のほかのマスは、B の ${digit} と同じ行・列・ブロックにあるので、${digit} を置けるのは ? だけ`,
           };
         }
       }
@@ -73,16 +76,25 @@ const nakedSingle: SudokuTechnique = {
     for (let cell = 0; cell < problem.grid.cellCount; cell++) {
       const cands = candidates(problem, state, cell);
       if (state.cells[cell] !== EMPTY || cands.length !== 1) continue;
-      const seen = problem.peers[cell].filter((p) => state.cells[p] !== EMPTY);
       yield {
         techniqueId: this.id,
-        reasons: cellHighlights(seen, "reason"),
+        reasons: labeled("A", cellHighlights(oneOfEachDigit(problem, state, cell), "reason")),
         changes: [{ layer: "cells", index: cell, value: cands[0] }],
-        message: `このマスの行・列・ブロックには ${cands[0]} 以外の数字がすべてあります`,
+        message: `? の行・列・ブロックには A の数字があり、${cands[0]} 以外の数字がすべてそろっています`,
       };
     }
   },
 };
+
+/** One placed cell for each digit seen from the cell, enough to rule out all but one digit. */
+function oneOfEachDigit(problem: SudokuProblem, state: BoardState, cell: number): number[] {
+  const byDigit = new Map<number, number>();
+  for (const p of problem.peers[cell]) {
+    const digit = state.cells[p];
+    if (digit !== EMPTY && !byDigit.has(digit)) byDigit.set(digit, p);
+  }
+  return [...byDigit.values()];
+}
 
 /**
  * When the candidates of a digit in one house all lie where it overlaps another house, the
@@ -123,11 +135,11 @@ const lockedCandidates: SudokuTechnique = {
           if (!placement) continue;
           yield {
             techniqueId: this.id,
-            reasons: [...cellHighlights(places, "focus"), ...cellHighlights(removed, "reason")],
+            reasons: [...labeled("A", cellHighlights(places, "reason")), ...labeled("B", cellHighlights(removed, "reason"))],
             changes: [{ layer: "cells", index: placement.cell, value: placement.digit }],
             message:
-              `この${houseLabel(source)}の ${digit} は${houseLabel(target)}との重なりにしか置けないので、` +
-              `${houseLabel(target)}のほかのマスには ${digit} が入りません。${placement.message}`,
+              `${houseLabel(source)}の ${digit} は A にしか置けません。A は${houseLabel(target)}にも含まれるので、` +
+              `${houseLabel(target)}の B には ${digit} が入りません。${placement.message}`,
           };
         }
       }
@@ -144,13 +156,13 @@ function placementAfterRemoval(
 ): { cell: number; digit: number; message: string } | null {
   for (const cell of removed) {
     const rest = cands[cell].filter((d) => d !== digit);
-    if (rest.length === 1) return { cell, digit: rest[0], message: `その結果、このマスに入る数字は ${rest[0]} だけ` };
+    if (rest.length === 1) return { cell, digit: rest[0], message: `その結果、? に入る数字は ${rest[0]} だけ` };
   }
   for (const h of new Set(removed.flatMap((c) => problem.housesOf[c]))) {
     const house = problem.houses[h];
     if (house.cells.some((c) => state.cells[c] === digit)) continue;
     const places = house.cells.filter((c) => cands[c].includes(digit) && !removed.includes(c));
-    if (places.length === 1) return { cell: places[0], digit, message: `その結果、この${houseLabel(house)}で ${digit} を置けるのはこのマスだけ` };
+    if (places.length === 1) return { cell: places[0], digit, message: `その結果、? を含む${houseLabel(house)}で ${digit} を置けるのは ? だけ` };
   }
   return null;
 }

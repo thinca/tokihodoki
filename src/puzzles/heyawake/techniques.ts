@@ -1,6 +1,6 @@
 import { Grid } from "../../core/grid.ts";
 import type { BoardState, Change, Side, Technique, TechniqueExample } from "../../core/types.ts";
-import { cellHighlights } from "../common.ts";
+import { cellHighlights, labeled } from "../common.ts";
 import { BLACK, UNKNOWN, WHITE, countIn, createHeyawakeProblem, whiteRun, whitesConnected, type HeyawakeProblem, type Room } from "./model.ts";
 
 type HeyawakeTechnique = Technique<HeyawakeProblem>;
@@ -41,9 +41,9 @@ const zero: HeyawakeTechnique = {
       if (unknown.length === 0) continue;
       yield {
         techniqueId: this.id,
-        reasons: cellHighlights([room.top], "reason"),
+        reasons: labeled("A", cellHighlights(room.cells, "reason")),
         changes: setAll(unknown, WHITE),
-        message: "0 の部屋なので、部屋の中はすべて白マス",
+        message: "A は 0 の部屋なので、部屋の中 ? はすべて白マス",
       };
     }
   },
@@ -64,9 +64,9 @@ const adjacent: HeyawakeTechnique = {
       if (unknown.length === 0) continue;
       yield {
         techniqueId: this.id,
-        reasons: cellHighlights([c], "reason"),
+        reasons: labeled("A", cellHighlights([c], "reason")),
         changes: setAll(unknown, WHITE),
-        message: "黒マスの上下左右は白マス",
+        message: "黒マス A の上下左右 ? は白マス",
       };
     }
   },
@@ -86,9 +86,9 @@ const roomFull: HeyawakeTechnique = {
       if (unknown.length === 0 || countIn(state, room.cells, BLACK) !== room.clue) continue;
       yield {
         techniqueId: this.id,
-        reasons: cellHighlights(room.cells.filter((c) => state.cells[c] === BLACK), "reason"),
+        reasons: labeled("A", cellHighlights(room.cells, "reason")),
         changes: setAll(unknown, WHITE),
-        message: `この部屋にはすでに黒マスが ${room.clue} 個あるので、残りは白マス`,
+        message: `A の部屋にはすでに黒マスが ${room.clue} 個あるので、残り ? は白マス`,
       };
     }
   },
@@ -109,9 +109,9 @@ const roomNeedsAll: HeyawakeTechnique = {
       if (unknown.length === 0 || blacks + unknown.length !== room.clue) continue;
       yield {
         techniqueId: this.id,
-        reasons: cellHighlights([room.top], "reason"),
+        reasons: labeled("A", cellHighlights(room.cells, "reason")),
         changes: setAll(unknown, BLACK),
-        message: `この部屋にはあと ${room.clue - blacks} 個の黒マスが必要で、未確定のマスもちょうど ${unknown.length} 個`,
+        message: `A の部屋にはあと ${room.clue - blacks} 個の黒マスが必要で、未確定のマス ? もちょうど ${unknown.length} 個`,
       };
     }
   },
@@ -134,9 +134,9 @@ const threeRooms: HeyawakeTechnique = {
         if (run.borders < 2) continue;
         yield {
           techniqueId: this.id,
-          reasons: cellHighlights(run.cells.filter((x) => x !== c), "reason"),
+          reasons: labeled("A", cellHighlights(run.cells.filter((x) => x !== c), "reason")),
           changes: setAll([c], BLACK),
-          message: `ここを白にすると、${horizontal ? "横" : "縦"}に並んだ白マスが 3 つの部屋にまたがります`,
+          message: `? を白にすると、A の白マスと${horizontal ? "横" : "縦"}につながって 3 つの部屋にまたがります`,
         };
         break;
       }
@@ -159,7 +159,7 @@ const connectivity: HeyawakeTechnique = {
         techniqueId: this.id,
         reasons: cellHighlights(grid.cellNeighbors[c].filter((n) => state.cells[n] !== BLACK), "reason"),
         changes: setAll([c], WHITE),
-        message: "ここを黒にすると白マスが分断されてしまうので、白マス",
+        message: "? を黒にすると白マスが分断されてしまうので、白マス",
       };
     }
   },
@@ -224,9 +224,9 @@ const roomPlacement: HeyawakeTechnique = {
       if (blacks.length === 0 && whites.length === 0) continue;
       yield {
         techniqueId: this.id,
-        reasons: cellHighlights(room.cells, "focus"),
+        reasons: labeled("A", cellHighlights(room.cells, "reason")),
         changes: [...setAll(blacks, BLACK), ...setAll(whites, WHITE)],
-        message: `この部屋に黒マスを隣り合わせずに置く方法は ${result.count} 通りで、どの置き方でも同じになるマスがあります`,
+        message: `A の部屋に黒マスを隣り合わせずに置く方法は ${result.count} 通りで、どの置き方でも ? は同じになります`,
       };
     }
   },
@@ -283,9 +283,9 @@ const corner22: HeyawakeTechnique = {
         if (!changes || changes.length === 0) break;
         yield {
           techniqueId: this.id,
-          reasons: cellHighlights(room.cells, "focus"),
+          reasons: labeled("A", cellHighlights(room.cells, "reason")),
           changes,
-          message: "隅の 2×2 の部屋の 2 なので、隅のマスとその対角が黒マス",
+          message: "A は隅の 2×2 の部屋の 2 なので、隅のマスとその対角が黒マス、残りが白マス",
         };
         break;
       }
@@ -326,9 +326,9 @@ const edge23: HeyawakeTechnique = {
         if (!changes || changes.length === 0) break;
         yield {
           techniqueId: this.id,
-          reasons: cellHighlights(room.cells, "focus"),
+          reasons: labeled("A", cellHighlights(room.cells, "reason")),
           changes,
-          message: "外周に接する 2×3 の部屋の 3 なので、外周側の中央と内側の両端が黒マス",
+          message: "A は外周に接する 2×3 の部屋の 3 なので、外周側の中央と内側の両端が黒マス、残りが白マス",
         };
         break;
       }

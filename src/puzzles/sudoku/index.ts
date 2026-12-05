@@ -63,7 +63,7 @@ function describeAssumption(problem: SudokuProblem, state: BoardState, assumptio
   const values = candidates(problem, state, assumption.index);
   if (values.length > 3) return null;
   return {
-    message: `このマスに入る候補は ${values.join(" と ")} の ${values.length} つだけです。候補の少ないマスは、仮定を試しやすい場所です。`,
+    message: `仮 のマスに入る候補は ${values.join(" と ")} の ${values.length} つだけです。候補の少ないマスは、仮定を試しやすい場所です。`,
     highlights: [],
   };
 }
