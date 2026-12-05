@@ -184,7 +184,7 @@ const roomPlacement: HeyawakeTechnique = {
   kind: "pattern",
   description:
     "小さな部屋では、黒マスを隣り合わせずに置く方法は限られます。考えられる置き方をすべて比べて、どの置き方でも黒（または白）になるマスを決めましょう。" +
-    "例えば 1×3 の部屋の 2 は両端が黒、2×3 の部屋の 3 は角と中央の互い違いになります。",
+    "例えば 1×3 の部屋の 2 は両端が黒になります。",
   difficulty: 5,
   *find(problem, state) {
     for (const room of problem.rooms) {
@@ -209,4 +209,104 @@ const roomPlacement: HeyawakeTechnique = {
   },
 };
 
-export const heyawakeTechniques: HeyawakeTechnique[] = [zero, adjacent, roomFull, roomNeedsAll, threeRooms, connectivity, roomPlacement];
+/** Cells of a rectangular room as rows of cells, or null if the room is not a rectangle. */
+function roomRows(problem: HeyawakeProblem, room: Room): number[][] | null {
+  const { grid } = problem;
+  const positions = room.cells.map((c) => grid.cellPosition(c));
+  const top = Math.min(...positions.map((p) => p.r));
+  const left = Math.min(...positions.map((p) => p.c));
+  const height = Math.max(...positions.map((p) => p.r)) - top + 1;
+  const width = Math.max(...positions.map((p) => p.c)) - left + 1;
+  if (height * width !== room.cells.length) return null;
+  return Array.from({ length: height }, (_, r) => Array.from({ length: width }, (_, c) => grid.cell(top + r, left + c)));
+}
+
+function transpose(rows: number[][]): number[][] {
+  return rows[0].map((_, c) => rows.map((row) => row[c]));
+}
+
+/** Changes that make `blacks` black and `whites` white, or null if a decided cell disagrees. */
+function fixedPlacement(state: BoardState, blacks: number[], whites: number[]): Change[] | null {
+  const wanted = [...blacks.map((c) => [c, BLACK]), ...whites.map((c) => [c, WHITE])];
+  if (wanted.some(([c, value]) => state.cells[c] !== UNKNOWN && state.cells[c] !== value)) return null;
+  return wanted.filter(([c]) => state.cells[c] === UNKNOWN).map(([index, value]) => ({ layer: "cells", index, value }));
+}
+
+const corner22: HeyawakeTechnique = {
+  id: "heyawake.corner-2x2",
+  name: "隅の 2×2 の 2",
+  kind: "pattern",
+  description:
+    "盤面の隅にある 2×2 の部屋の 2 は、隅のマスとその対角のマスが黒マスになります。" +
+    "もう一方の対角に黒マスを置くと、隅のマスが黒マスに囲まれて白マスが分断されるためです。",
+  difficulty: 3,
+  *find(problem, state) {
+    const { grid } = problem;
+    for (const room of problem.rooms) {
+      if (room.clue !== 2 || room.cells.length !== 4) continue;
+      const rows = roomRows(problem, room);
+      if (!rows || rows.length !== 2) continue;
+      const [[a, b], [c, d]] = rows;
+      for (const [corner, opposite, others] of [
+        [a, d, [b, c]],
+        [d, a, [b, c]],
+        [b, c, [a, d]],
+        [c, b, [a, d]],
+      ] as const) {
+        if (grid.cellNeighbors[corner].length !== 2) continue;
+        const changes = fixedPlacement(state, [corner, opposite], [...others]);
+        if (!changes || changes.length === 0) break;
+        yield {
+          techniqueId: this.id,
+          reasons: cellHighlights(room.cells, "focus"),
+          changes,
+          message: "隅の 2×2 の部屋の 2 なので、隅のマスとその対角が黒マス",
+        };
+        break;
+      }
+    }
+  },
+};
+
+/** Whether the cell beyond `cell`, seen from its neighbor `from`, is outside the board. */
+function onBorder({ grid }: HeyawakeProblem, cell: number, from: number): boolean {
+  const p = grid.cellPosition(cell);
+  const q = grid.cellPosition(from);
+  return grid.cell(2 * p.r - q.r, 2 * p.c - q.c) < 0;
+}
+
+const edge23: HeyawakeTechnique = {
+  id: "heyawake.edge-2x3",
+  name: "外周に接する 2×3 の 3",
+  kind: "pattern",
+  description:
+    "長い辺が盤面の外周に接している 2×3 の部屋の 3 は、外周側の中央と内側の両端が黒マスになります。" +
+    "逆の互い違いに置くと、外周側の中央の白マスが黒マスと外周に囲まれて閉じ込められてしまうためです。",
+  difficulty: 3,
+  *find(problem, state) {
+    for (const room of problem.rooms) {
+      if (room.clue !== 3 || room.cells.length !== 6) continue;
+      const rows = roomRows(problem, room);
+      if (!rows) continue;
+      const [first, second] = rows.length === 2 ? rows : transpose(rows);
+      if (first.length !== 3) continue;
+      for (const [outer, inner] of [
+        [first, second],
+        [second, first],
+      ]) {
+        if (!onBorder(problem, outer[0], inner[0])) continue;
+        const changes = fixedPlacement(state, [outer[1], inner[0], inner[2]], [outer[0], outer[2], inner[1]]);
+        if (!changes || changes.length === 0) break;
+        yield {
+          techniqueId: this.id,
+          reasons: cellHighlights(room.cells, "focus"),
+          changes,
+          message: "外周に接する 2×3 の部屋の 3 なので、外周側の中央と内側の両端が黒マス",
+        };
+        break;
+      }
+    }
+  },
+};
+
+export const heyawakeTechniques: HeyawakeTechnique[] = [zero, adjacent, roomFull, roomNeedsAll, threeRooms, corner22, edge23, connectivity, roomPlacement];

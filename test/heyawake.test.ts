@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Grid } from "../src/core/grid.ts";
-import { decodeHeyawake, encodeHeyawake } from "../src/puzzles/heyawake/model.ts";
+import { BLACK, WHITE, createHeyawakeProblem, decodeHeyawake, encodeHeyawake } from "../src/puzzles/heyawake/model.ts";
+import { heyawakeTechniques } from "../src/puzzles/heyawake/techniques.ts";
 
 describe("heyawake decoding", () => {
   const body = "lll155007rs12222j";
@@ -22,5 +23,43 @@ describe("heyawake decoding", () => {
 
   it("round-trips", () => {
     expect(encodeHeyawake(problem)).toBe(body);
+  });
+});
+
+/** Builds a problem from rows of room letters; rooms are numbered in order of their first cell. */
+function problemOf(rows: string[], clues: number[]) {
+  const grid = new Grid(rows[0].length, rows.length);
+  const label = rows.join("");
+  const borders = new Set<number>();
+  for (let c = 0; c < grid.cellCount; c++) {
+    for (const n of grid.cellNeighbors[c]) if (label[c] !== label[n]) borders.add(grid.edgeBetween(c, n));
+  }
+  return createHeyawakeProblem(grid, borders, clues);
+}
+
+function deduce(id: string, rows: string[], clues: number[]) {
+  const problem = problemOf(rows, clues);
+  const technique = heyawakeTechniques.find((t) => t.id === id)!;
+  const state = { cells: new Array<number>(problem.grid.cellCount).fill(0), edges: [] };
+  const board = rows.map((row) => [...row].map(() => "."));
+  for (const d of technique.find(problem, state)) {
+    for (const ch of d.changes) {
+      const { r, c } = problem.grid.cellPosition(ch.index);
+      board[r][c] = ch.value === BLACK ? "#" : ch.value === WHITE ? "o" : "?";
+    }
+  }
+  return board.map((row) => row.join(""));
+}
+
+describe("heyawake patterns", () => {
+  it("shades the corner of a 2x2 room with 2 in a corner", () => {
+    expect(deduce("heyawake.corner-2x2", ["bbaa", "bbaa", "cccc"], [-1, 2, -1])).toEqual(["..o#", "..#o", "...."]);
+    expect(deduce("heyawake.corner-2x2", ["abbb", "abbb", "cccc"], [2, -1, -1])).toEqual(["....", "....", "...."]);
+  });
+
+  it("shades the border side middle of a 2x3 room with 3 on the border", () => {
+    expect(deduce("heyawake.edge-2x3", ["bbbbb", "baaab", "baaab"], [-1, 3])).toEqual([".....", ".#o#.", ".o#o."]);
+    expect(deduce("heyawake.edge-2x3", ["bbbb", "aabb", "aabb", "aabb", "cccc"], [-1, 3, -1])).toEqual(["....", "o#..", "#o..", "o#..", "...."]);
+    expect(deduce("heyawake.edge-2x3", ["bbbb", "aaab", "aaab", "bbbb"], [-1, 3])).toEqual(["....", "....", "....", "...."]);
   });
 });
