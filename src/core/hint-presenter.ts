@@ -29,6 +29,17 @@ export function hintLevels(hint: Hint): number {
   }
 }
 
+/** Names the assumed element on the board and in the text, which also mention other places. */
+const ASSUMPTION_LABEL = "A";
+
+const CONTRADICTION_LABEL = "!";
+
+/** Labels one place of the contradiction; it may cover a large area. */
+function labelFirstError(highlights: Highlight[]): Highlight[] {
+  const first = highlights.findIndex((h) => h.role === "error");
+  return highlights.map((h, i) => (i === first ? { ...h, label: CONTRADICTION_LABEL } : h));
+}
+
 function asFocus(highlights: Highlight[]): Highlight[] {
   return highlights.map((h) => ({ ...h, role: "focus" }));
 }
@@ -122,7 +133,7 @@ export function presentHint(
     case "hypothesis": {
       const { hypothesis } = hint;
       const { assumption, steps, contradiction, conclusion } = hypothesis;
-      const assumed = highlightsOfChanges([assumption], "assume");
+      const assumed = highlightsOfChanges([assumption], "assume").map((h) => ({ ...h, label: ASSUMPTION_LABEL }));
       const reason = def.describeAssumption?.(problem, state, assumption) ?? null;
       if (level <= 1) {
         return {
@@ -140,7 +151,7 @@ export function presentHint(
         return {
           title: "この仮定を試してみましょう",
           paragraphs: [
-            `ここを ${describe(def, assumption.layer, assumption.value)} だと仮定して、基本ルールや定石で進めてみましょう。`,
+            `${ASSUMPTION_LABEL} を ${describe(def, assumption.layer, assumption.value)} だと仮定して、基本ルールや定石で進めてみましょう。`,
             ...firstStepParagraph(def, steps[0]),
             `${steps.length + 1} 手ほどで矛盾が見つかるはずです。`,
           ],
@@ -154,18 +165,19 @@ export function presentHint(
       for (const s of steps.slice(0, shown)) for (const ch of s.changes) board[ch.layer][ch.index] = ch.value;
       const last = shown > 0 ? steps[shown - 1] : undefined;
       const finished = shown === steps.length;
-      const paragraphs = [`ここを ${describe(def, assumption.layer, assumption.value)} と仮定した場合の盤面です。`];
-      if (last) paragraphs.push(`${shown} 手目: ${last.message}。`);
+      const paragraphs = [`${ASSUMPTION_LABEL} を ${describe(def, assumption.layer, assumption.value)} と仮定した場合の盤面です。`];
+      if (last) paragraphs.push(`${shown} 手目（盤面の ${shown}）: ${last.message}。`);
       if (finished) {
-        paragraphs.push(`矛盾: ${contradiction.message}`);
-        paragraphs.push(`したがって、ここは ${describe(def, conclusion[0].layer, conclusion[0].value)} に決まります。`);
+        const marked = contradiction.highlights.some((h) => h.role === "error");
+        paragraphs.push(`矛盾${marked ? `（盤面の ${CONTRADICTION_LABEL}）` : ""}: ${contradiction.message}`);
+        paragraphs.push(`したがって、${ASSUMPTION_LABEL} は ${describe(def, conclusion[0].layer, conclusion[0].value)} に決まります。`);
       }
       const derived = steps.slice(0, shown).flatMap((s) => highlightsOfChanges(s.changes, "derived"));
-      const lastTargets = last ? highlightsOfChanges(last.changes, "target") : [];
+      const lastTargets = last ? highlightsOfChanges(last.changes, "target").map((h) => ({ ...h, label: String(shown) })) : [];
       return {
         title: "仮定から矛盾を導く",
         paragraphs,
-        highlights: [...derived, ...(last && !finished ? last.reasons : []), ...lastTargets, ...assumed, ...(finished ? contradiction.highlights : [])],
+        highlights: [...derived, ...(last && !finished ? last.reasons : []), ...lastTargets, ...assumed, ...(finished ? labelFirstError(contradiction.highlights) : [])],
         hypotheticalState: board,
         applicable: finished ? conclusion : undefined,
         techniqueIds: [...new Set(steps.slice(0, shown).map((s) => s.techniqueId))],

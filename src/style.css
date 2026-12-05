@@ -583,6 +583,19 @@ svg.hypothetical .answer {
   fill: var(--hypo);
 }
 
+.hl-label {
+  fill: #fff;
+  stroke: var(--text);
+  stroke-width: 1.5;
+}
+
+.hl-label-text {
+  font-size: 18px;
+  font-weight: bold;
+  fill: var(--text);
+  pointer-events: none;
+}
+
 .hl {
   stroke: none;
   mix-blend-mode: multiply;

@@ -22,4 +22,30 @@ export function drawHighlights(svg: SvgBuilder, grid: Grid, highlights: Highligh
       }
     }
   });
+  svg.group("highlight-labels", () => {
+    const drawn = new Set<string>();
+    for (const h of highlights) {
+      if (!h.label) continue;
+      const [x, y] = labelPosition(grid, h);
+      const key = `${x},${y}`;
+      if (drawn.has(key)) continue;
+      drawn.add(key);
+      svg.circle(x, y, 0.2, { class: "hl-label" });
+      svg.text(x, y, h.label, { class: "hl-label-text" });
+    }
+  });
+}
+
+/** Beside the element rather than on it, so that the mark on the element stays visible. */
+function labelPosition(grid: Grid, h: Highlight): [number, number] {
+  if (h.kind === "cell") {
+    const { r, c } = grid.cellPosition(h.index);
+    return [c + 0.22, r + 0.22];
+  }
+  if (h.kind === "edge") {
+    const { r, c, horizontal } = grid.edgePosition(h.index);
+    return horizontal ? [c + 0.5, r - 0.25] : [c - 0.25, r + 0.5];
+  }
+  const { r, c } = grid.vertexPosition(h.index);
+  return [c + 0.25, r - 0.25];
 }

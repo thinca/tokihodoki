@@ -33,6 +33,8 @@ export interface Highlight {
   kind: ElementKind;
   index: number;
   role: HighlightRole;
+  /** Short text drawn next to the element, so that the hint text can name it. */
+  label?: string;
 }
 
 export interface Problem {
