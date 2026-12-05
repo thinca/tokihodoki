@@ -255,6 +255,15 @@ body.trial #board svg {
   color: var(--muted);
 }
 
+.hint-controls {
+  background: var(--panel);
+}
+
+.hint-controls .hint-actions,
+.hint-controls .steps {
+  margin: 0.3rem 0 0.4rem;
+}
+
 .hint-actions,
 .steps {
   display: flex;
@@ -264,6 +273,8 @@ body.trial #board svg {
 }
 
 .steps span {
+  min-width: 5.5em;
+  text-align: center;
   font-size: 0.85rem;
   color: var(--muted);
 }
@@ -430,6 +441,19 @@ svg.technique-example {
     border-width: 2px 0 0;
     border-radius: 12px 12px 0 0;
     box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.15);
+  }
+
+  /* A fixed height keeps the top of the sheet, and the controls on it, in place between levels. */
+  #hint-panel.visible.showing-hint {
+    box-sizing: border-box;
+    height: var(--sheet-height);
+    padding-top: 0;
+  }
+
+  .hint-controls {
+    position: sticky;
+    top: 0;
+    padding-top: 0.75rem;
   }
 
   body.panel-open main {

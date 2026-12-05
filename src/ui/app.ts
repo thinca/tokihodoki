@@ -538,48 +538,42 @@ export class App {
     if (!view) {
       panel.replaceChildren(...(this.notice ? [el("div", { class: this.notice.success ? "notice success" : "notice" }, this.notice.message)] : []));
       panel.classList.toggle("visible", this.notice !== null);
+      panel.classList.remove("showing-hint");
       return;
     }
     const hint = this.hint!;
     const levels = hintLevels(hint.hint);
-    const children: Node[] = [
-      el("div", { class: "hint-level" }, levels > 1 ? `ヒント ${hint.level} / ${levels}` : "ヒント"),
-      el("h3", {}, view.title),
-      ...view.paragraphs.map((p) => el("p", {}, p)),
-    ];
-    const technique = view.example ? this.session!.def.techniques.find((t) => t.id === view.example) : undefined;
-    const example = technique && renderExample(this.session!.def, technique);
-    if (example) children.push(example);
-    if (view.steps) {
-      const prev = el("button", { type: "button" }, "◀ 前の手");
-      const next = el("button", { type: "button" }, "次の手 ▶");
-      (prev as HTMLButtonElement).disabled = view.steps.current === 0;
-      (next as HTMLButtonElement).disabled = view.steps.current === view.steps.total;
-      prev.addEventListener("click", () => this.stepHypothesis(-1));
-      next.addEventListener("click", () => this.stepHypothesis(1));
-      children.push(el("div", { class: "steps" }, prev, el("span", {}, `${view.steps.current} / ${view.steps.total} 手`), next));
-    }
+    // Controls come first and keep their slots, so that they stay in place while stepping through.
     const actions = el("div", { class: "hint-actions" });
-    if (hint.level < levels) {
-      const more = el("button", { type: "button" }, "もっとヒント");
-      more.addEventListener("click", () => this.nextHint());
-      actions.append(more);
-    }
-    if (view.applicable) {
-      const apply = el("button", { type: "button", class: "primary" }, "盤面に反映");
-      const changes = view.applicable;
-      apply.addEventListener("click", () => this.withGesture(() => this.applyChanges(changes)));
-      actions.append(apply);
-    }
+    const more = el("button", { type: "button" }, "もっとヒント") as HTMLButtonElement;
+    more.disabled = hint.level >= levels;
+    more.addEventListener("click", () => this.nextHint());
+    const apply = el("button", { type: "button", class: "primary" }, "盤面に反映") as HTMLButtonElement;
+    const changes = view.applicable;
+    apply.disabled = !changes;
+    if (changes) apply.addEventListener("click", () => this.withGesture(() => this.applyChanges(changes)));
     const close = el("button", { type: "button" }, "閉じる");
     close.addEventListener("click", () => {
       this.hint = null;
       this.render();
     });
-    actions.append(close);
-    children.push(actions);
+    actions.append(more, apply, close);
+    const controls = el("div", { class: "hint-controls" }, el("div", { class: "hint-level" }, levels > 1 ? `ヒント ${hint.level} / ${levels}` : "ヒント"), actions);
+    if (view.steps) {
+      const prev = el("button", { type: "button" }, "◀ 前の手") as HTMLButtonElement;
+      const next = el("button", { type: "button" }, "次の手 ▶") as HTMLButtonElement;
+      prev.disabled = view.steps.current === 0;
+      next.disabled = view.steps.current === view.steps.total;
+      prev.addEventListener("click", () => this.stepHypothesis(-1));
+      next.addEventListener("click", () => this.stepHypothesis(1));
+      controls.append(el("div", { class: "steps" }, prev, el("span", {}, `${view.steps.current} / ${view.steps.total} 手`), next));
+    }
+    const children: Node[] = [controls, el("h3", {}, view.title), ...view.paragraphs.map((p) => el("p", {}, p))];
+    const technique = view.example ? this.session!.def.techniques.find((t) => t.id === view.example) : undefined;
+    const example = technique && renderExample(this.session!.def, technique);
+    if (example) children.push(example);
     panel.replaceChildren(...children);
-    panel.classList.add("visible");
+    panel.classList.add("visible", "showing-hint");
   }
 
   private stepHypothesis(delta: number): void {
