@@ -217,4 +217,35 @@ const lastCell: NurikabeTechnique = {
   },
 };
 
-export const nurikabeTechniques: NurikabeTechnique[] = [one, separate, islandComplete, lastCell, pool, islandExit, wallExit, unreachable];
+const onlyRoute: NurikabeTechnique = {
+  id: "nurikabe.only-route",
+  name: "白マスへ届く唯一の道",
+  kind: "rule",
+  lookFor: "数字につながっていない白マスで、島から届く道が限られているものを探してみましょう。",
+  description:
+    "数字につながっていない白マスは、いずれどこかの島の一部になります。" +
+    "島からその白マスへ届く道がすべて通るマスは、黒にすると届かなくなるので白マスです。",
+  difficulty: 6,
+  *find(problem, state) {
+    const { grid } = problem;
+    const strays = findRegions(problem, state, WHITE).list.filter((r) => r.clues.length === 0);
+    if (strays.length === 0) return;
+    for (let c = 0; c < grid.cellCount; c++) {
+      if (state.cells[c] !== UNKNOWN) continue;
+      const blocked = { cells: state.cells.slice(), edges: state.edges };
+      blocked.cells[c] = BLACK;
+      const whites = findRegions(problem, blocked, WHITE);
+      const reachable = reachableCells(problem, blocked, whites);
+      const cutOff = whites.list.find((r) => r.clues.length === 0 && !r.cells.some((x) => reachable[x]));
+      if (!cutOff) continue;
+      yield {
+        techniqueId: this.id,
+        reasons: cellHighlights(cutOff.cells, "reason"),
+        changes: setAll([c], WHITE),
+        message: "ここを黒にすると、光っている白マスにどの島も届かなくなるので、白マス",
+      };
+    }
+  },
+};
+
+export const nurikabeTechniques: NurikabeTechnique[] = [one, separate, islandComplete, lastCell, pool, islandExit, wallExit, unreachable, onlyRoute];
