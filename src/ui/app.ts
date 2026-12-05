@@ -7,6 +7,7 @@ import { findPuzzleByPzprId, puzzles } from "../puzzles/registry.ts";
 import { samples } from "../samples.ts";
 import { renderExample } from "./example.ts";
 import { drawHighlights } from "./highlights.ts";
+import { PlayTimer, formatDuration, type SavedTime } from "./play-timer.ts";
 import { SvgBuilder } from "./svg.ts";
 
 interface Session {
@@ -20,6 +21,7 @@ interface Session {
   solved: boolean;
   /** Changes of the last gesture, to point out what they made possible. */
   lastMove: Change[];
+  timer: PlayTimer;
 }
 
 interface HintSession {
@@ -73,6 +75,7 @@ export class App {
     this.setupToolbar();
     this.setupKeyboard();
     window.addEventListener("popstate", () => this.loadFromLocation("keep"));
+    this.setupTimer();
     this.loadFromLocation("replace");
   }
 
@@ -81,6 +84,7 @@ export class App {
     if (query) {
       this.load(query, historyMode);
     } else {
+      this.saveTime();
       this.session = null;
       this.renderEmpty();
     }
@@ -160,7 +164,11 @@ export class App {
     const svg = new SvgBuilder(problem.grid.cols, problem.grid.rows);
     const history = this.restoreProgress(url, def, problem) ?? new PlayHistory(def.createState(problem));
     const solved = def.check(problem, history.state).solved;
-    this.session = { def, problem, url, history, cursor: null, svg, solved, lastMove: [] };
+    const timer = new PlayTimer(this.restoreTime(url));
+    if (solved) timer.finish(performance.now());
+    this.saveTime();
+    this.session = { def, problem, url, history, cursor: null, svg, solved, lastMove: [], timer };
+    this.updateTimer();
     this.hint = null;
     this.notice = null;
     if (historyMode === "replace" || (historyMode === "push" && location.search === `?${url.query}`)) {
@@ -191,6 +199,55 @@ export class App {
     } catch {
       return null;
     }
+  }
+
+  private timeKey(url: PzprUrl): string {
+    return `penpa-tutor:time:${url.query}`;
+  }
+
+  private restoreTime(url: PzprUrl): SavedTime | undefined {
+    try {
+      const saved = JSON.parse(localStorage.getItem(this.timeKey(url)) ?? "null") as SavedTime | null;
+      return typeof saved?.elapsedMs === "number" ? { elapsedMs: saved.elapsedMs, finished: saved.finished === true } : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private saveTime(): void {
+    if (!this.session) return;
+    try {
+      localStorage.setItem(this.timeKey(this.session.url), JSON.stringify(this.session.timer.save(performance.now())));
+    } catch {
+      // The time is a convenience; failing to persist it must not break solving.
+    }
+  }
+
+  /** The timer runs only while the page is visible, and is saved whenever it may be left. */
+  private setupTimer(): void {
+    document.addEventListener("visibilitychange", () => {
+      this.updateTimer();
+      this.saveTime();
+    });
+    window.addEventListener("pagehide", () => this.saveTime());
+    window.setInterval(() => this.renderTimer(), 250);
+  }
+
+  private updateTimer(): void {
+    const timer = this.session?.timer;
+    if (!timer) return;
+    if (document.visibilityState === "visible") timer.resume(performance.now());
+    else timer.pause(performance.now());
+    this.renderTimer();
+  }
+
+  private renderTimer(): void {
+    const timer = this.session?.timer;
+    const node = $("timer");
+    node.hidden = !timer;
+    if (!timer) return;
+    node.textContent = `${timer.finished ? "クリアタイム" : "プレイ時間"} ${formatDuration(timer.elapsedMs(performance.now()))}`;
+    node.classList.toggle("finished", timer.finished);
   }
 
   private saveProgress(): void {
@@ -282,8 +339,11 @@ export class App {
     session.solved = session.def.check(session.problem, session.history.state).solved;
     this.hint = null;
     this.hintApplied = false;
+    if (session.solved && !wasSolved) session.timer.finish(performance.now());
     this.notice = session.solved && !wasSolved ? this.solvedNotice() : null;
     this.saveProgress();
+    this.saveTime();
+    this.renderTimer();
     this.render();
   }
 
@@ -310,8 +370,10 @@ export class App {
     const session = this.session;
     if (!session || session.history.trialDepth > 0) return;
     const initial = session.def.createState(session.problem);
-    if (statesEqual(initial, session.history.state) || !confirm("盤面を最初の状態に戻しますか？")) return;
+    if (statesEqual(initial, session.history.state) || !confirm("盤面とプレイ時間を最初の状態に戻しますか？")) return;
     session.history.replace(initial);
+    session.timer.reset();
+    this.updateTimer();
     this.onHistoryMoved();
   }
 
@@ -327,8 +389,11 @@ export class App {
   }
 
   private solvedNotice(): { message: string; highlights: Highlight[]; success: boolean } {
+    const time = formatDuration(this.session!.timer.elapsedMs(performance.now()));
     const message =
-      this.session!.history.trialDepth > 0 ? "正解です！仮置きを確定すると完成です。" : "正解です！おめでとうございます。";
+      this.session!.history.trialDepth > 0
+        ? `正解です！仮置きを確定すると完成です。（${time}）`
+        : `正解です！おめでとうございます。クリアタイムは ${time} です。`;
     return { message, highlights: [], success: true };
   }
 
@@ -415,6 +480,7 @@ export class App {
   private renderEmpty(): void {
     $("board").replaceChildren(el("p", { class: "placeholder" }, "puzz.link などの問題 URL を貼り付けるか、サンプルを選んでください。"));
     $("puzzle-info").replaceChildren();
+    $("timer").hidden = true;
     $("hint-panel").replaceChildren();
     $("techniques").replaceChildren();
     $("keypad").replaceChildren();

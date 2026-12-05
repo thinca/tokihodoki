@@ -151,6 +151,17 @@ body.empty #side > :not(#puzzle-info) {
   padding-left: 1.25rem;
 }
 
+#timer {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+#timer.finished {
+  color: var(--accent);
+  font-weight: bold;
+}
+
 .external {
   margin: 0.25rem 0 0;
   font-size: 0.85rem;

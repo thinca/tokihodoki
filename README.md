@@ -17,6 +17,8 @@ Progress is saved in `localStorage` per puzzle.
 
 Supported puzzles: Slitherlink (`slither`), Nurikabe (`nurikabe`), Sudoku (`sudoku`), Heyawake (`heyawake`).
 
+The play time is measured while the page is visible and stops when the puzzle is solved. It is saved with the progress, and "最初から" resets it.
+
 Trial mode (仮置き) works like puzz.link: values entered in trial mode are drawn in orange, the first move of each stage is marked, and stages can be nested, rejected one by one, or accepted at once.
 
 The page works on phones. Puzzles with two kinds of marks (e.g. shaded / unshaded cells, lines / crosses) have an input switch. With a mouse, a left click toggles the first mark and a right click the second one by default. On touch devices, each tap cycles through none, the first mark and the second mark by default (a right click cycles backwards).
