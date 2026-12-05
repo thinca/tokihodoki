@@ -48,6 +48,7 @@ function $(id: string): HTMLElement {
 export class App {
   private session: Session | null = null;
   private hint: HintSession | null = null;
+  private boardResizeObserver: ResizeObserver | null = null;
   private notice: { message: string; highlights: Highlight[]; success?: boolean } | null = null;
   private gestureStarted = false;
   private inputMode: InputMode = "cycle";
@@ -178,6 +179,11 @@ export class App {
     const root = svg.root;
     const { width, height } = root.viewBox.baseVal;
     root.style.setProperty("--aspect", String(width / height));
+    this.boardResizeObserver?.disconnect();
+    this.boardResizeObserver = new ResizeObserver(() => {
+      document.body.style.setProperty("--board-height", `${root.getBoundingClientRect().height}px`);
+    });
+    this.boardResizeObserver.observe(root);
     root.addEventListener("contextmenu", (e) => e.preventDefault());
     let activePointer: number | null = null;
     root.addEventListener("pointerdown", (e) => {
@@ -433,11 +439,9 @@ export class App {
     const panelWasOpen = $("hint-panel").classList.contains("visible");
     this.renderHintPanel(view);
     const panelOpen = $("hint-panel").classList.contains("visible");
-    const boardInFocus = panelOpen && !this.notice?.success;
     document.body.classList.toggle("panel-open", panelOpen);
-    document.body.classList.toggle("board-in-focus", boardInFocus);
     document.body.classList.toggle("solved", session.solved);
-    if (boardInFocus && !panelWasOpen && NARROW_SCREEN.matches) $("board").scrollIntoView({ block: "start", behavior: "smooth" });
+    if (panelOpen && !this.notice?.success && !panelWasOpen && NARROW_SCREEN.matches) $("board").scrollIntoView({ block: "start", behavior: "smooth" });
     const { history } = session;
     ($("btn-undo") as HTMLButtonElement).disabled = !history.canUndo;
     ($("btn-redo") as HTMLButtonElement).disabled = !history.canRedo;

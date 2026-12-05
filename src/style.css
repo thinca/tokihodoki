@@ -401,14 +401,18 @@ body.solved #board svg {
     width: min(100%, calc(70vh * var(--aspect, 1)));
   }
 
-  /* The panel covers the bottom of the screen so that the board stays in view above it. */
+  /* The panel covers the bottom of the screen and takes the space below the board, so that the board stays in view above it. */
+  body {
+    --sheet-height: min(60dvh, max(30dvh, calc(100dvh - var(--board-height, 0px) - 1rem)));
+  }
+
   #hint-panel.visible {
     position: fixed;
     left: 0;
     right: 0;
     bottom: 0;
     z-index: 10;
-    max-height: 45dvh;
+    max-height: var(--sheet-height);
     overflow-y: auto;
     border-width: 2px 0 0;
     border-radius: 12px 12px 0 0;
@@ -416,11 +420,7 @@ body.solved #board svg {
   }
 
   body.panel-open main {
-    padding-bottom: calc(45dvh + 0.5rem);
-  }
-
-  body.board-in-focus #board svg {
-    width: min(100%, calc(50dvh * var(--aspect, 1)));
+    padding-bottom: calc(var(--sheet-height) + 0.5rem);
   }
 
   /* Controls used while solving come right below the board; reading material goes last. */
