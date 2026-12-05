@@ -30,7 +30,13 @@ export interface Hypothesis {
 export type Hint =
   | { type: "solved" }
   | { type: "contradiction"; contradiction: Contradiction }
-  | { type: "deduction"; deduction: Deduction; technique: Technique<Problem> }
+  | {
+      type: "deduction";
+      deduction: Deduction;
+      technique: Technique<Problem>;
+      /** Whether the deduction became possible through the player's last move. */
+      followsLastMove: boolean;
+    }
   | { type: "hypothesis"; hypothesis: Hypothesis }
   | { type: "stuck" };
 
@@ -94,17 +100,27 @@ export function propagate<P extends Problem>(
   }
 }
 
+/**
+ * The first deduction of the easiest applicable technique. Among its deductions, one that
+ * relies on `lastMove` is preferred, as players look around where they have just played.
+ */
 export function firstDeduction<P extends Problem>(
   def: PuzzleDefinition<P>,
   problem: P,
   state: BoardState,
-): { deduction: Deduction; technique: Technique<P> } | null {
+  lastMove: readonly Change[] = [],
+): { deduction: Deduction; technique: Technique<P>; followsLastMove: boolean } | null {
+  const moved = new Set(lastMove.map((ch) => `${ch.layer === "cells" ? "cell" : "edge"}:${ch.index}`));
+  const followsLastMove = (d: Deduction) => d.reasons.some((h) => moved.has(`${h.kind}:${h.index}`));
   for (const technique of sortedTechniques(def)) {
+    let first: Deduction | null = null;
     for (const deduction of technique.find(problem, state)) {
-      if (deduction.changes.some((ch) => state[ch.layer][ch.index] === 0)) {
-        return { deduction, technique };
-      }
+      if (!deduction.changes.some((ch) => state[ch.layer][ch.index] === 0)) continue;
+      if (followsLastMove(deduction)) return { deduction, technique, followsLastMove: true };
+      first ??= deduction;
+      if (moved.size === 0) break;
     }
+    if (first) return { deduction: first, technique, followsLastMove: false };
   }
   return null;
 }
@@ -165,14 +181,19 @@ export function findHint<P extends Problem>(
   def: PuzzleDefinition<P>,
   problem: P,
   state: BoardState,
-  options: HypothesisOptions = {},
+  options: HypothesisOptions & { lastMove?: readonly Change[] } = {},
 ): Hint {
   const contradiction = def.findContradiction(problem, state);
   if (contradiction) return { type: "contradiction", contradiction };
   if (def.check(problem, state).solved) return { type: "solved" };
-  const found = firstDeduction(def, problem, state);
+  const found = firstDeduction(def, problem, state, options.lastMove);
   if (found) {
-    return { type: "deduction", deduction: found.deduction, technique: found.technique as unknown as Technique<Problem> };
+    return {
+      type: "deduction",
+      deduction: found.deduction,
+      technique: found.technique as unknown as Technique<Problem>,
+      followsLastMove: found.followsLastMove,
+    };
   }
   const hypothesis = findHypothesis(def, problem, state, options);
   if (hypothesis) return { type: "hypothesis", hypothesis };

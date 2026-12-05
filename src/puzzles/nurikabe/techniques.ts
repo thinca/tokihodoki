@@ -21,6 +21,7 @@ const one: NurikabeTechnique = {
   id: "nurikabe.one",
   name: "1 のまわり",
   kind: "pattern",
+  lookFor: "1 が書かれたマスを探してみましょう。",
   description: "1 の島はそのマスだけで完成しています。上下左右のマスはすべて黒マスになります。",
   difficulty: 1,
   *find(problem, state) {
@@ -43,6 +44,7 @@ const separate: NurikabeTechnique = {
   id: "nurikabe.separate",
   name: "2 つの島の間",
   kind: "rule",
+  lookFor: "違う数字の島どうしが、1 マスをはさんで近づいているところを探してみましょう。",
   description: "数字を含む 2 つの島の両方に接しているマスを白にすると島がつながってしまいます。そのマスは黒マスです。",
   difficulty: 2,
   *find(problem, state) {
@@ -70,6 +72,7 @@ const islandComplete: NurikabeTechnique = {
   id: "nurikabe.island-complete",
   name: "完成した島を囲む",
   kind: "rule",
+  lookFor: "数字と同じ大きさになった島を探してみましょう。",
   description: "数字と同じ大きさになった島はもう広がりません。まわりのマスはすべて黒マスです。",
   difficulty: 2,
   *find(problem, state) {
@@ -91,6 +94,7 @@ const pool: NurikabeTechnique = {
   id: "nurikabe.pool",
   name: "2×2 の黒を避ける",
   kind: "rule",
+  lookFor: "黒マスが 2×2 のかたまりになりかけているところを探してみましょう。",
   description: "黒マスは 2×2 のかたまりになりません。2×2 のうち 3 マスが黒なら、残りの 1 マスは白です。",
   difficulty: 3,
   *find(problem, state) {
@@ -112,6 +116,7 @@ const islandExit: NurikabeTechnique = {
   id: "nurikabe.island-exit",
   name: "島の出口が 1 つ",
   kind: "rule",
+  lookFor: "まだ大きさが足りないのに、広がれる方向が限られている島を探してみましょう。",
   description:
     "まだ大きさが足りない島（または数字につながっていない白マス）の広がる先が 1 マスしかなければ、そのマスは白です。",
   difficulty: 4,
@@ -139,6 +144,7 @@ const wallExit: NurikabeTechnique = {
   id: "nurikabe.wall-exit",
   name: "黒マスの出口が 1 つ",
   kind: "rule",
+  lookFor: "ほかの黒マスへつながる道が限られている、黒マスのかたまりを探してみましょう。",
   description: "黒マスはすべてつながります。ほかの黒マスとつながるための出口が 1 マスしかなければ、そのマスは黒です。",
   difficulty: 4,
   *find(problem, state) {
@@ -160,6 +166,7 @@ const unreachable: NurikabeTechnique = {
   id: "nurikabe.unreachable",
   name: "どの島も届かないマス",
   kind: "rule",
+  lookFor: "どの数字からも遠く離れたマスを探してみましょう。",
   description: "どの数字の島からも、大きさの範囲内でたどり着けないマスは白になれません。黒マスです。",
   difficulty: 5,
   *find(problem, state) {

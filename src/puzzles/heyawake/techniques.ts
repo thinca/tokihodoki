@@ -16,6 +16,7 @@ const zero: HeyawakeTechnique = {
   id: "heyawake.zero",
   name: "0 の部屋",
   kind: "pattern",
+  lookFor: "0 が書かれた部屋を探してみましょう。",
   description: "0 の部屋には黒マスが入りません。部屋のマスはすべて白マスです。",
   difficulty: 1,
   *find(problem, state) {
@@ -37,6 +38,7 @@ const adjacent: HeyawakeTechnique = {
   id: "heyawake.adjacent",
   name: "黒マスのとなりは白",
   kind: "rule",
+  lookFor: "黒マスの上下左右に、まだ決まっていないマスがないか見てみましょう。",
   description: "黒マスは縦横に隣り合いません。黒マスの上下左右は白マスになります。",
   difficulty: 1,
   *find(problem, state) {
@@ -59,6 +61,7 @@ const roomFull: HeyawakeTechnique = {
   id: "heyawake.room-full",
   name: "数字を満たした部屋",
   kind: "rule",
+  lookFor: "黒マスの数が、もう数字と同じになっている部屋を探してみましょう。",
   description: "数字と同じ数の黒マスが入った部屋では、残りのマスはすべて白マスです。",
   difficulty: 2,
   *find(problem, state) {
@@ -80,6 +83,7 @@ const roomNeedsAll: HeyawakeTechnique = {
   id: "heyawake.room-needs-all",
   name: "残りのマスすべてが黒",
   kind: "rule",
+  lookFor: "未確定のマスが少なく、黒マスがまだ足りない部屋を探してみましょう。",
   description: "部屋に足りない黒マスの数と、未確定のマスの数が等しければ、未確定のマスはすべて黒マスです。",
   difficulty: 2,
   *find(problem, state) {
@@ -102,6 +106,7 @@ const threeRooms: HeyawakeTechnique = {
   id: "heyawake.three-rooms",
   name: "3 部屋にまたがらない",
   kind: "rule",
+  lookFor: "白マスが縦や横にまっすぐ並んで、部屋の境界線をまたいでいるところを探してみましょう。",
   description:
     "白マスが縦または横にまっすぐ並んで、3 つ以上の部屋にまたがってはいけません。白にすると 2 本の境界線をまたぐ並びができてしまうマスは黒マスです。",
   difficulty: 3,
@@ -128,6 +133,7 @@ const connectivity: HeyawakeTechnique = {
   id: "heyawake.connectivity",
   name: "白マスを分断しない",
   kind: "rule",
+  lookFor: "黒マスに囲まれかけて、白マスの通り道が細くなっているところを探してみましょう。",
   description: "白マスはすべてひとつながりです。黒にすると白マスが分断されてしまうマスは白マスになります。",
   difficulty: 4,
   *find(problem, state) {
@@ -182,6 +188,7 @@ const roomPlacement: HeyawakeTechnique = {
   id: "heyawake.room-placement",
   name: "部屋の中の黒マスの置き方",
   kind: "pattern",
+  lookFor: "マスの数のわりに数字が大きい、小さな部屋を探してみましょう。",
   description:
     "小さな部屋では、黒マスを隣り合わせずに置く方法は限られます。考えられる置き方をすべて比べて、どの置き方でも黒（または白）になるマスを決めましょう。" +
     "例えば 1×3 の部屋の 2 は両端が黒になります。",
@@ -236,6 +243,7 @@ const corner22: HeyawakeTechnique = {
   id: "heyawake.corner-2x2",
   name: "隅の 2×2 の 2",
   kind: "pattern",
+  lookFor: "盤面の隅にある、2 が書かれた 2×2 の部屋を探してみましょう。",
   description:
     "盤面の隅にある 2×2 の部屋の 2 は、隅のマスとその対角のマスが黒マスになります。" +
     "もう一方の対角に黒マスを置くと、隅のマスが黒マスに囲まれて白マスが分断されるためです。",
@@ -279,6 +287,7 @@ const edge23: HeyawakeTechnique = {
   id: "heyawake.edge-2x3",
   name: "外周に接する 2×3 の 3",
   kind: "pattern",
+  lookFor: "長い辺が盤面の外周に接している、3 が書かれた 2×3 の部屋を探してみましょう。",
   description:
     "長い辺が盤面の外周に接している 2×3 の部屋の 3 は、外周側の中央と内側の両端が黒マスになります。" +
     "逆の互い違いに置くと、外周側の中央の白マスが黒マスと外周に囲まれて閉じ込められてしまうためです。",

@@ -19,6 +19,7 @@ export interface HintView {
 export function hintLevels(hint: Hint): number {
   switch (hint.type) {
     case "deduction":
+      return 4;
     case "hypothesis":
       return 3;
     default:
@@ -67,13 +68,25 @@ export function presentHint(
       const targets = highlightsOfChanges(deduction.changes, "target");
       if (level <= 1) {
         return {
-          title: "ここに注目",
-          paragraphs: ["光っているあたりを見てみましょう。進められるところがあります。"],
-          highlights: asFocus([...deduction.reasons, ...targets]),
+          title: "探してみましょう",
+          paragraphs: [technique.lookFor],
+          highlights: [],
           techniqueIds: [],
         };
       }
       if (level === 2) {
+        return {
+          title: "ここに注目",
+          paragraphs: [
+            hint.followsLastMove
+              ? "光っているあたりがそうです。直前の手によって、ここが進められるようになりました。"
+              : "光っているあたりがそうです。",
+          ],
+          highlights: asFocus([...deduction.reasons, ...targets]),
+          techniqueIds: [],
+        };
+      }
+      if (level === 3) {
         return {
           title: `${TECHNIQUE_KIND_LABELS[technique.kind]}「${technique.name}」`,
           paragraphs: [technique.description],

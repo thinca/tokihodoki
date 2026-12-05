@@ -13,11 +13,12 @@ function blockers(problem: SudokuProblem, state: BoardState, cells: number[], di
   return [...result];
 }
 
-function hiddenSingle(id: string, name: string, kinds: HouseKind[], difficulty: number, description: string): SudokuTechnique {
+function hiddenSingle(id: string, name: string, kinds: HouseKind[], difficulty: number, description: string, lookFor: string): SudokuTechnique {
   return {
     id,
     name,
     kind: "rule",
+    lookFor,
     description,
     difficulty,
     *find(problem, state) {
@@ -48,6 +49,7 @@ const hiddenSingleBox = hiddenSingle(
   ["box"],
   1,
   "ある数字に注目して、ブロックの中でその数字を置ける場所を探します。ほかの行・列の同じ数字に邪魔されて 1 マスしか残らなければ、そこに決まります。",
+  "盤面に多く出ている数字に注目して、その数字がまだ入っていないブロックを探してみましょう。",
 );
 
 const hiddenSingleLine = hiddenSingle(
@@ -56,12 +58,14 @@ const hiddenSingleLine = hiddenSingle(
   ["row", "column"],
   2,
   "ある数字に注目して、行（または列）の中でその数字を置ける場所が 1 マスしかなければ、そこに決まります。",
+  "盤面に多く出ている数字に注目して、その数字がまだ入っていない行や列を探してみましょう。",
 );
 
 const nakedSingle: SudokuTechnique = {
   id: "sudoku.naked-single",
   name: "マスに入る数字が 1 つ",
   kind: "rule",
+  lookFor: "同じ行・列・ブロックに数字がたくさん入っているマスを探してみましょう。",
   description: "あるマスに注目して、同じ行・列・ブロックにある数字を除いていき、入れられる数字が 1 つしか残らなければそれに決まります。",
   difficulty: 3,
   *find(problem, state) {

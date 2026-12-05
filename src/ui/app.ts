@@ -16,6 +16,8 @@ interface Session {
   svg: SvgBuilder;
   solution?: BoardState | null;
   solved: boolean;
+  /** Changes of the last gesture, to point out what they made possible. */
+  lastMove: Change[];
 }
 
 interface HintSession {
@@ -135,7 +137,7 @@ export class App {
     const svg = new SvgBuilder(problem.grid.cols, problem.grid.rows);
     const history = this.restoreProgress(url, def, problem) ?? new PlayHistory(def.createState(problem));
     const solved = def.check(problem, history.state).solved;
-    this.session = { def, problem, url, history, cursor: null, svg, solved };
+    this.session = { def, problem, url, history, cursor: null, svg, solved, lastMove: [] };
     this.hint = null;
     this.notice = null;
     window.history.replaceState(null, "", `?${url.query}`);
@@ -242,6 +244,7 @@ export class App {
     const session = this.session!;
     const editable = changes.filter((ch) => session.def.isEditable(session.problem, ch.layer, ch.index));
     if (!session.history.apply(editable, !this.gestureStarted)) return;
+    session.lastMove = this.gestureStarted ? [...session.lastMove, ...editable] : editable;
     this.gestureStarted = true;
     this.onStateChanged();
   }
@@ -257,16 +260,21 @@ export class App {
   }
 
   private undo(): void {
-    if (this.session?.history.undo()) this.onStateChanged();
+    if (this.session?.history.undo()) this.onHistoryMoved();
   }
 
   private redo(): void {
-    if (this.session?.history.redo()) this.onStateChanged();
+    if (this.session?.history.redo()) this.onHistoryMoved();
   }
 
   private trialAction(action: (history: PlayHistory) => void): void {
     if (!this.session) return;
     action(this.session.history);
+    this.onHistoryMoved();
+  }
+
+  private onHistoryMoved(): void {
+    this.session!.lastMove = [];
     this.onStateChanged();
   }
 
@@ -276,7 +284,7 @@ export class App {
     const initial = session.def.createState(session.problem);
     if (statesEqual(initial, session.history.state) || !confirm("盤面を最初の状態に戻しますか？")) return;
     session.history.replace(initial);
-    this.onStateChanged();
+    this.onHistoryMoved();
   }
 
   private checkAnswer(): void {
@@ -336,7 +344,7 @@ export class App {
     }
     if (this.hint) return;
     this.withBusy(() => {
-      this.hint = { hint: findHint(session.def, session.problem, session.history.state), level: 1 };
+      this.hint = { hint: findHint(session.def, session.problem, session.history.state, { lastMove: session.lastMove }), level: 1 };
       this.render();
     });
   }

@@ -61,6 +61,8 @@ export interface Technique<P extends Problem> {
   id: string;
   name: string;
   kind: TechniqueKind;
+  /** What to look for on the board, without telling where. */
+  lookFor: string;
   description: string;
   /** Smaller is easier. Techniques are tried in ascending order. */
   difficulty: number;

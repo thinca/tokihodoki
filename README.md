@@ -23,11 +23,16 @@ The page works on phones. Puzzles with two kinds of marks (e.g. shaded / unshade
 
 ## Hints
 
-Each hint has up to three levels:
+A hint for a rule or pattern has four levels:
 
-1. Highlights the area to look at.
-2. Names the rule or pattern (or the cell to assume).
-3. Shows the concrete deduction. For assumptions, the hypothetical board can be replayed step by step until the contradiction.
+1. Tells what to look for on the board, without telling where.
+2. Highlights the area to look at, mentioning when the player's last move made it possible.
+3. Names the rule or pattern.
+4. Shows the concrete deduction.
+
+A hint for an assumption has three levels: the area, the cell and value to assume, and the hypothetical board, which can be replayed step by step until the contradiction.
+
+When several places can be advanced with the easiest applicable technique, the one that follows the player's last move is chosen, as players look around where they have just played.
 
 Hints are computed in `src/core/engine.ts`:
 
