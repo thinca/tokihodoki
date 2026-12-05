@@ -2,7 +2,7 @@ import { findHint, findMistakes, solve, type Hint } from "../core/engine.ts";
 import { hintLevels, presentHint, type HintView } from "../core/hint-presenter.ts";
 import { PlayHistory, type SavedProgress } from "../core/play-history.ts";
 import { parsePzprUrl, type PzprUrl } from "../core/pzpr-url.ts";
-import { statesEqual, type BoardState, type Change, type Highlight, type Layer, type InputContext, type Problem, type PuzzleDefinition } from "../core/types.ts";
+import { statesEqual, type BoardState, type Change, type Highlight, type Layer, type InputAction, type InputContext, type Problem, type PuzzleDefinition } from "../core/types.ts";
 import { findPuzzleByPzprId, puzzles } from "../puzzles/registry.ts";
 import { samples } from "../samples.ts";
 import { SvgBuilder } from "./svg.ts";
@@ -30,6 +30,13 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string,
   return node;
 }
 
+type InputMode = "primary" | "secondary" | "cycle";
+
+const INPUT_MODES: InputMode[] = ["cycle", "primary", "secondary"];
+
+/** What a right click does in each mode. */
+const ALTERNATE_ACTION: Record<InputMode, InputAction> = { primary: "secondary", secondary: "primary", cycle: "cycleBack" };
+
 function $(id: string): HTMLElement {
   return document.getElementById(id)!;
 }
@@ -39,6 +46,7 @@ export class App {
   private hint: HintSession | null = null;
   private notice: { message: string; highlights: Highlight[] } | null = null;
   private gestureStarted = false;
+  private inputMode: InputMode = "cycle";
 
   start(): void {
     this.setupImport();
@@ -68,6 +76,9 @@ export class App {
     $("btn-undo").addEventListener("click", () => this.undo());
     $("btn-redo").addEventListener("click", () => this.redo());
     $("btn-reset").addEventListener("click", () => this.reset());
+    $("btn-mode-primary").addEventListener("click", () => this.setInputMode("primary"));
+    $("btn-mode-secondary").addEventListener("click", () => this.setInputMode("secondary"));
+    $("btn-mode-cycle").addEventListener("click", () => this.setInputMode("cycle"));
     $("btn-check").addEventListener("click", () => this.checkAnswer());
     $("btn-mistakes").addEventListener("click", () => this.checkMistakes());
     $("btn-hint").addEventListener("click", () => this.nextHint());
@@ -160,6 +171,8 @@ export class App {
     const container = $("board");
     container.replaceChildren(svg.root);
     const root = svg.root;
+    const { width, height } = root.viewBox.baseVal;
+    root.style.setProperty("--aspect", String(width / height));
     root.addEventListener("contextmenu", (e) => e.preventDefault());
     let activePointer: number | null = null;
     root.addEventListener("pointerdown", (e) => {
@@ -173,12 +186,12 @@ export class App {
       }
       this.gestureStarted = false;
       const { x, y } = svg.toBoard(e.clientX, e.clientY);
-      this.session.def.input.pointerDown(this.inputContext(), { x, y, button: e.button === 2 ? "secondary" : "primary" });
+      this.session.def.input.pointerDown(this.inputContext(), { x, y, action: this.pointerAction(e.button === 2) });
     });
     root.addEventListener("pointermove", (e) => {
       if (!this.session || e.pointerId !== activePointer) return;
       const { x, y } = svg.toBoard(e.clientX, e.clientY);
-      this.session.def.input.pointerMove?.(this.inputContext(), { x, y, button: e.buttons === 2 ? "secondary" : "primary" });
+      this.session.def.input.pointerMove?.(this.inputContext(), { x, y, action: this.pointerAction(e.buttons === 2) });
     });
     const end = (e: PointerEvent) => {
       if (!this.session || e.pointerId !== activePointer) return;
@@ -324,6 +337,25 @@ export class App {
     return presentHint(this.session.def, this.session.history.state, this.hint.hint, this.hint.level, this.hint.step);
   }
 
+  private pointerAction(secondaryButton: boolean): InputAction {
+    return secondaryButton ? ALTERNATE_ACTION[this.inputMode] : this.inputMode;
+  }
+
+  private setInputMode(mode: InputMode): void {
+    this.inputMode = mode;
+    this.renderInputMode();
+  }
+
+  private renderInputMode(): void {
+    const modes = this.session?.def.input.modes;
+    $("input-mode").hidden = !modes;
+    if (!modes) return;
+    $("btn-mode-primary").textContent = modes.primary;
+    $("btn-mode-secondary").textContent = modes.secondary;
+    $("btn-mode-cycle").title = `なし→${modes.primary}→${modes.secondary}→なし の順に切り替えます`;
+    for (const mode of INPUT_MODES) $(`btn-mode-${mode}`).setAttribute("aria-pressed", String(this.inputMode === mode));
+  }
+
   private renderEmpty(): void {
     $("board").replaceChildren(el("p", { class: "placeholder" }, "puzz.link などの問題 URL を貼り付けるか、サンプルを選んでください。"));
     $("puzzle-info").replaceChildren();
@@ -338,10 +370,20 @@ export class App {
     const { def, problem, url } = session;
     document.body.classList.remove("empty");
     const external = `https://puzz.link/p?${url.query}`;
+    const { modes } = def.input;
+    const inputHelp = modes
+      ? [
+          ...def.inputHelp,
+          `タップ（クリック）するたびに、なし→${modes.primary}→${modes.secondary}→なし の順に切り替わります。右クリックでは逆順です。`,
+          `「入力」で${modes.primary}や${modes.secondary}を選ぶと、そのマークだけを置き、右クリックではもう一方を置きます。`,
+        ]
+      : def.inputHelp;
+    this.inputMode = "cycle";
+    this.renderInputMode();
     $("puzzle-info").replaceChildren(
       el("h2", {}, `${def.name}`, el("span", { class: "size" }, ` ${problem.grid.cols}×${problem.grid.rows}`)),
       el("details", {}, el("summary", {}, "ルール"), el("ul", {}, ...def.rules.map((r) => el("li", {}, r)))),
-      el("details", {}, el("summary", {}, "操作方法"), el("ul", {}, ...def.inputHelp.map((r) => el("li", {}, r)))),
+      el("details", {}, el("summary", {}, "操作方法"), el("ul", {}, ...inputHelp.map((r) => el("li", {}, r)))),
       el("p", { class: "external" }, el("a", { href: external, target: "_blank", rel: "noopener" }, "puzz.link で開く")),
     );
 

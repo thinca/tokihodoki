@@ -19,6 +19,8 @@ Supported puzzles: Slitherlink (`slither`), Nurikabe (`nurikabe`), Sudoku (`sudo
 
 Trial mode (仮置き) works like puzz.link: values entered in trial mode are drawn in orange, the first move of each stage is marked, and stages can be nested, rejected one by one, or accepted at once.
 
+The page works on phones. Puzzles with two kinds of marks (e.g. shaded / unshaded cells, lines / crosses) cycle through none, the first mark and the second mark on each tap or click (a right click cycles backwards). An input switch can restrict input to one of the marks, with a right click entering the other one.
+
 ## Hints
 
 Each hint has up to three levels:

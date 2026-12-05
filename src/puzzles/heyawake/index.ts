@@ -93,7 +93,7 @@ export const heyawake: PuzzleDefinition<HeyawakeProblem> = {
     "白マスはすべてひとつながりになります。",
     "白マスが縦または横にまっすぐ並んで、3 つ以上の部屋にまたがってはいけません。",
   ],
-  inputHelp: ["クリックで黒マス、右クリックで白マス（薄い緑）を置きます。", "ドラッグで連続して塗れます。"],
+  inputHelp: ["白マスは薄い緑で表示されます。", "ドラッグすると、最初のマスと同じものを続けて塗れます。"],
 
   decode(url) {
     return decodeHeyawake(new Grid(url.cols, url.rows), url.body);
@@ -144,5 +144,5 @@ export const heyawake: PuzzleDefinition<HeyawakeProblem> = {
       }
     });
   },
-  input: createCellToggleInput<HeyawakeProblem>(BLACK, WHITE, () => true),
+  input: createCellToggleInput<HeyawakeProblem>(BLACK, WHITE, () => true, { primary: "黒マス", secondary: "白マス" }),
 };

@@ -108,7 +108,7 @@ export const nurikabe: PuzzleDefinition<NurikabeProblem> = {
     "どの島にも数字はちょうど 1 つ入ります。",
     "黒マスはすべてひとつながりになり、2×2 のかたまりを作りません。",
   ],
-  inputHelp: ["クリックで黒マス、右クリックで白マス（薄い緑）を置きます。", "ドラッグで連続して塗れます。"],
+  inputHelp: ["白マスは薄い緑で表示されます。", "ドラッグすると、最初のマスと同じものを続けて塗れます。"],
 
   decode(url) {
     const grid = new Grid(url.cols, url.rows);
@@ -154,5 +154,5 @@ export const nurikabe: PuzzleDefinition<NurikabeProblem> = {
       }
     });
   },
-  input: createCellToggleInput<NurikabeProblem>(BLACK, WHITE, (problem, cell) => !hasClue(problem, cell)),
+  input: createCellToggleInput<NurikabeProblem>(BLACK, WHITE, (problem, cell) => !hasClue(problem, cell), { primary: "黒マス", secondary: "白マス" }),
 };

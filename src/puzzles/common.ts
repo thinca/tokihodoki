@@ -1,5 +1,5 @@
 import type { Grid } from "../core/grid.ts";
-import type { Highlight, InputHandler, Layer, Problem, ViewContext } from "../core/types.ts";
+import type { Highlight, InputAction, InputHandler, Layer, Problem, ViewContext } from "../core/types.ts";
 import type { SvgBuilder } from "../ui/svg.ts";
 
 export function drawGridLines(svg: SvgBuilder, grid: Grid): void {
@@ -19,15 +19,29 @@ export function cellHighlights(cells: Iterable<number>, role: Highlight["role"])
   return [...cells].map((index) => ({ kind: "cell", index, role }));
 }
 
+/** The value an action turns `current` into, for elements taking one of two marks (0 means none). */
+export function nextMarkValue(action: InputAction, current: number, primaryValue: number, secondaryValue: number): number {
+  switch (action) {
+    case "primary":
+      return current === primaryValue ? 0 : primaryValue;
+    case "secondary":
+      return current === secondaryValue ? 0 : secondaryValue;
+    case "cycle":
+      return current === 0 ? primaryValue : current === primaryValue ? secondaryValue : 0;
+    case "cycleBack":
+      return current === 0 ? secondaryValue : current === secondaryValue ? primaryValue : 0;
+  }
+}
+
 /**
  * Input for puzzles where each cell takes one of two marks.
- * The primary button toggles `primaryValue`, the secondary one toggles `secondaryValue`.
  * Dragging paints the value decided at the first cell.
  */
 export function createCellToggleInput<P extends Problem>(
   primaryValue: number,
   secondaryValue: number,
   isEditable: (problem: P, cell: number) => boolean,
+  modes: InputHandler<P>["modes"],
 ): InputHandler<P> {
   let paint: { value: number; last: number } | null = null;
 
@@ -40,12 +54,11 @@ export function createCellToggleInput<P extends Problem>(
   };
 
   return {
+    modes,
     pointerDown(ctx, pointer) {
       const cell = ctx.problem.grid.cellAt(pointer.x, pointer.y);
       if (cell < 0 || !isEditable(ctx.problem, cell)) return;
-      const target = pointer.button === "primary" ? primaryValue : secondaryValue;
-      const value = ctx.state.cells[cell] === target ? 0 : target;
-      paint = { value, last: -1 };
+      paint = { value: nextMarkValue(pointer.action, ctx.state.cells[cell], primaryValue, secondaryValue), last: -1 };
       paintAt(ctx, pointer.x, pointer.y);
     },
     pointerMove(ctx, pointer) {

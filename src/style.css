@@ -188,6 +188,27 @@ body.trial #board svg {
   outline: 3px solid rgba(255, 160, 0, 0.6);
 }
 
+#input-mode {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+}
+
+#input-mode[hidden] {
+  display: none;
+}
+
+#input-mode button {
+  min-width: 4.5rem;
+}
+
+#input-mode button[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
 #toolbar,
 #keypad {
   display: flex;

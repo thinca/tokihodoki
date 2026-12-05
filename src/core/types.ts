@@ -87,11 +87,17 @@ export interface ViewContext<P extends Problem> {
   isTrial(layer: Layer, index: number): boolean;
 }
 
+/**
+ * What a pointer gesture enters. `primary` / `secondary` toggle one of two marks;
+ * `cycle` steps through none, primary, secondary, and `cycleBack` goes the other way.
+ */
+export type InputAction = "primary" | "secondary" | "cycle" | "cycleBack";
+
 export interface PointerInfo {
   /** Position in cell units from the top-left corner of the board. */
   x: number;
   y: number;
-  button: "primary" | "secondary";
+  action: InputAction;
 }
 
 export interface InputContext<P extends Problem> {
@@ -109,6 +115,11 @@ export interface InputHandler<P extends Problem> {
   pointerUp?(ctx: InputContext<P>): void;
   /** Returns true if the key was handled. */
   key?(ctx: InputContext<P>, key: string): boolean;
+  /**
+   * Names of the two marks entered by the primary and secondary actions.
+   * When given, the UI lets the player choose the action for touch and left clicks.
+   */
+  modes?: { primary: string; secondary: string };
   /** Buttons shown in the side panel (e.g. digits for touch devices). */
   keypad?(problem: P): { label: string; key: string }[];
 }

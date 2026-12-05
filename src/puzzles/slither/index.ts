@@ -1,6 +1,6 @@
 import { Grid } from "../../core/grid.ts";
 import { decode4Cell } from "../../core/pzpr-url.ts";
-import type { AssumptionCandidate, BoardState, CheckResult, Contradiction, InputHandler, PuzzleDefinition } from "../../core/types.ts";
+import type { AssumptionCandidate, BoardState, CheckResult, Contradiction, InputAction, InputHandler, PuzzleDefinition } from "../../core/types.ts";
 import {
   CROSS,
   LINE,
@@ -13,7 +13,7 @@ import {
   vertexHighlight,
   type SlitherProblem,
 } from "./model.ts";
-import { answerClass } from "../common.ts";
+import { answerClass, nextMarkValue } from "../common.ts";
 import { slitherTechniques } from "./techniques.ts";
 
 function findContradiction({ grid, clues }: SlitherProblem, state: BoardState): Contradiction | null {
@@ -92,15 +92,16 @@ function assumptionCandidates({ grid, clues }: SlitherProblem, state: BoardState
 }
 
 function createInput(): InputHandler<SlitherProblem> {
-  let drag: { vertex: number; mode: "line" | "erase" | null; button: "primary" | "secondary"; moved: boolean; startEdge: number } | null = null;
+  let drag: { vertex: number; mode: "line" | "erase" | null; action: InputAction; moved: boolean; startEdge: number } | null = null;
 
   return {
+    modes: { primary: "線", secondary: "×" },
     pointerDown(ctx, pointer) {
       const { grid } = ctx.problem;
       drag = {
         vertex: grid.nearestVertex(pointer.x, pointer.y).vertex,
         mode: null,
-        button: pointer.button,
+        action: pointer.action,
         moved: false,
         startEdge: grid.nearestEdge(pointer.x, pointer.y).edge,
       };
@@ -108,7 +109,7 @@ function createInput(): InputHandler<SlitherProblem> {
     pointerMove(ctx, pointer) {
       if (!drag) return;
       const { grid } = ctx.problem;
-      if (drag.button === "secondary") {
+      if (drag.action === "secondary" || drag.action === "cycleBack") {
         const { edge, distance } = grid.nearestEdge(pointer.x, pointer.y);
         if (edge < 0 || distance > 0.3 || edge === drag.startEdge) return;
         drag.moved = true;
@@ -129,8 +130,7 @@ function createInput(): InputHandler<SlitherProblem> {
     pointerUp(ctx) {
       if (drag && !drag.moved && drag.startEdge >= 0) {
         const current = ctx.state.edges[drag.startEdge];
-        const next = drag.button === "primary" ? (current === LINE ? UNKNOWN : LINE) : current === CROSS ? UNKNOWN : CROSS;
-        ctx.apply([{ layer: "edges", index: drag.startEdge, value: next }]);
+        ctx.apply([{ layer: "edges", index: drag.startEdge, value: nextMarkValue(drag.action, current, LINE, CROSS) }]);
       }
       drag = null;
     },
@@ -147,8 +147,8 @@ export const slither: PuzzleDefinition<SlitherProblem> = {
     "数字はそのマスのまわりに引かれる線の本数を表します。",
   ],
   inputHelp: [
-    "点から点へドラッグ、または辺をクリックで線を引きます。",
-    "右クリック（右ドラッグ）で × を付けます。",
+    "点から点へドラッグすると線を引きます。右ドラッグでは × を付けます。",
+    "辺をタップ（クリック）すると、線や × を置きます。",
   ],
 
   decode(url) {
