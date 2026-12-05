@@ -168,6 +168,12 @@ export interface PuzzleDefinition<P extends Problem = Problem> {
   findContradiction(problem: P, state: BoardState): Contradiction | null;
   check(problem: P, state: BoardState): CheckResult;
   assumptionCandidates(problem: P, state: BoardState): AssumptionCandidate[];
+  /**
+   * Why the element is worth assuming, told from what the player can see around it
+   * (e.g. a cell with only two candidates), with the elements it refers to.
+   * Null when nothing particular can be said.
+   */
+  describeAssumption?(problem: P, state: BoardState, assumption: Change): { message: string; highlights: Highlight[] } | null;
   /** Fills undecided elements of a solved board with their implied values (e.g. "no line"). */
   completeSolution(problem: P, state: BoardState): BoardState;
 

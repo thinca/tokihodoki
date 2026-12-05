@@ -1,6 +1,6 @@
 import { Grid } from "../../core/grid.ts";
 import { decode4Cell } from "../../core/pzpr-url.ts";
-import type { AssumptionCandidate, BoardState, CheckResult, Contradiction, InputAction, InputHandler, PuzzleDefinition } from "../../core/types.ts";
+import type { AssumptionCandidate, BoardState, Change, CheckResult, Highlight, Contradiction, InputAction, InputHandler, PuzzleDefinition } from "../../core/types.ts";
 import {
   CROSS,
   LINE,
@@ -91,6 +91,26 @@ function assumptionCandidates({ grid, clues }: SlitherProblem, state: BoardState
   return scored.map(({ edge }) => ({ layer: "edges", index: edge, values: [LINE, CROSS] }));
 }
 
+function describeAssumption({ grid, clues }: SlitherProblem, state: BoardState, assumption: Change): { message: string; highlights: Highlight[] } | null {
+  const components = new LineComponents(grid, state);
+  const end = grid.edgeVertices[assumption.index].find((v) => components.degree[v] === 1);
+  if (end !== undefined) {
+    return {
+      message: "線の端につながる辺です。線の端はどこかへ伸びるしかないので、行き先を仮定すると矛盾が見つかりやすくなります。",
+      highlights: [vertexHighlight(end)],
+    };
+  }
+  for (const c of grid.edgeCells[assumption.index]) {
+    if (clues[c] < 0) continue;
+    const { lines, unknowns } = countEdges(state, grid.cellEdges[c]);
+    return {
+      message: `この ${clues[c]} は、未確定の ${unknowns} 辺から線をあと ${clues[c] - lines} 本選ぶ必要があります。選び方が少ない数字のまわりは、仮定を試しやすい場所です。`,
+      highlights: [cellHighlight(c)],
+    };
+  }
+  return null;
+}
+
 function createInput(): InputHandler<SlitherProblem> {
   let drag: { vertex: number; mode: "line" | "erase" | null; action: InputAction; moved: boolean; startEdge: number } | null = null;
 
@@ -170,6 +190,7 @@ export const slither: PuzzleDefinition<SlitherProblem> = {
   findContradiction,
   check,
   assumptionCandidates,
+  describeAssumption,
   completeSolution(_problem, state) {
     return { cells: state.cells.slice(), edges: state.edges.map((v) => (v === UNKNOWN ? CROSS : v)) };
   },

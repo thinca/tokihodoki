@@ -40,6 +40,11 @@ function leadsToParagraph(def: PuzzleDefinition<Problem>, next: Deduction | unde
   return [steps <= 1 ? `これで、次に ${value} が決まる場所ができます。` : `あと ${steps - 1} 手進めると、${value} が決まる場所ができます。`];
 }
 
+function firstStepParagraph(def: PuzzleDefinition<Problem>, first: Deduction | undefined): string[] {
+  const technique = first && def.techniques.find((t) => t.id === first.techniqueId);
+  return technique ? [`仮定するとすぐに、${TECHNIQUE_KIND_LABELS[technique.kind]}「${technique.name}」が使えます。`] : [];
+}
+
 function describe(def: PuzzleDefinition<Problem>, layer: Layer, value: number): string {
   return `「${def.describeValue(layer, value)}」`;
 }
@@ -50,6 +55,7 @@ function describe(def: PuzzleDefinition<Problem>, layer: Layer, value: number): 
  */
 export function presentHint(
   def: PuzzleDefinition<Problem>,
+  problem: Problem,
   state: BoardState,
   hint: Hint,
   level: number,
@@ -117,14 +123,16 @@ export function presentHint(
       const { hypothesis } = hint;
       const { assumption, steps, contradiction, conclusion } = hypothesis;
       const assumed = highlightsOfChanges([assumption], "assume");
+      const reason = def.describeAssumption?.(problem, state, assumption) ?? null;
       if (level <= 1) {
         return {
           title: "仮定を置いてみましょう",
           paragraphs: [
             "今の盤面では、基本ルールや定石だけで確定できる場所が見つかりません。",
             "光っている場所の状態を仮に決めて、その先を考えてみましょう。",
+            ...(reason ? [reason.message] : []),
           ],
-          highlights: asFocus(assumed),
+          highlights: [...(reason?.highlights ?? []), ...asFocus(assumed)],
           techniqueIds: [],
         };
       }
@@ -133,6 +141,7 @@ export function presentHint(
           title: "この仮定を試してみましょう",
           paragraphs: [
             `ここを ${describe(def, assumption.layer, assumption.value)} だと仮定して、基本ルールや定石で進めてみましょう。`,
+            ...firstStepParagraph(def, steps[0]),
             `${steps.length + 1} 手ほどで矛盾が見つかるはずです。`,
           ],
           highlights: assumed,

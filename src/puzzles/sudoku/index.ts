@@ -1,6 +1,6 @@
 import { Grid } from "../../core/grid.ts";
 import { decodeNumber16 } from "../../core/pzpr-url.ts";
-import type { AssumptionCandidate, BoardState, CheckResult, Contradiction, InputHandler, PuzzleDefinition } from "../../core/types.ts";
+import type { AssumptionCandidate, BoardState, Change, CheckResult, Highlight, Contradiction, InputHandler, PuzzleDefinition } from "../../core/types.ts";
 import { answerClass, cellHighlights, drawGridLines } from "../common.ts";
 import { EMPTY, candidates, createSudokuProblem, houseLabel, type SudokuProblem } from "./model.ts";
 import { sudokuTechniques } from "./techniques.ts";
@@ -57,6 +57,15 @@ function assumptionCandidates(problem: SudokuProblem, state: BoardState): Assump
     if (values.length >= 2) result.push({ layer: "cells", index: cell, values });
   }
   return result.sort((a, b) => a.values.length - b.values.length);
+}
+
+function describeAssumption(problem: SudokuProblem, state: BoardState, assumption: Change): { message: string; highlights: Highlight[] } | null {
+  const values = candidates(problem, state, assumption.index);
+  if (values.length > 3) return null;
+  return {
+    message: `このマスに入る候補は ${values.join(" と ")} の ${values.length} つだけです。候補の少ないマスは、仮定を試しやすい場所です。`,
+    highlights: [],
+  };
 }
 
 const DIGIT_KEYS = "123456789abcdefg";
@@ -125,6 +134,7 @@ export const sudoku: PuzzleDefinition<SudokuProblem> = {
   findContradiction,
   check,
   assumptionCandidates,
+  describeAssumption,
   completeSolution(_problem, state) {
     return { cells: state.cells.slice(), edges: state.edges.slice() };
   },

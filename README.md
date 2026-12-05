@@ -30,7 +30,8 @@ A hint for a rule or pattern has four levels:
 3. Names the rule or pattern.
 4. Shows the concrete deduction.
 
-A hint for an assumption has three levels: the area, the cell and value to assume, and the hypothetical board, which can be replayed step by step until the contradiction.
+A hint for an assumption has three levels: the area, with why it is worth assuming (`describeAssumption`, e.g. a room with few ways to place its black cells); the value to assume, with the first rule or pattern it enables; and the hypothetical board, which can be replayed step by step until the contradiction.
+The assumption itself is still chosen by trying every candidate and taking the one that reaches a contradiction soonest, so the reason is told afterwards from what the player can see.
 
 When several places can be advanced with the easiest applicable technique, the one that follows the player's last move is chosen, as players look around where they have just played.
 A puzzle can mark some changes as key changes (`isKeyChange`, e.g. lines rather than crosses in Slitherlink). Then a deduction making a key change is shown first. Otherwise the hint is a step on the way to the nearest key change, found by propagating and tracing the reasons back.

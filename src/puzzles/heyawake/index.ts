@@ -1,5 +1,5 @@
 import { Grid } from "../../core/grid.ts";
-import type { AssumptionCandidate, BoardState, CheckResult, Contradiction, PuzzleDefinition } from "../../core/types.ts";
+import type { AssumptionCandidate, BoardState, Change, CheckResult, Highlight, Contradiction, PuzzleDefinition } from "../../core/types.ts";
 import { answerClass, cellHighlights, createCellToggleInput, drawGridLines } from "../common.ts";
 import {
   BLACK,
@@ -82,6 +82,29 @@ function assumptionCandidates(problem: HeyawakeProblem, state: BoardState): Assu
   return scored.map(({ cell }) => ({ layer: "cells", index: cell, values: [BLACK, WHITE] }));
 }
 
+function describeAssumption(problem: HeyawakeProblem, state: BoardState, assumption: Change): { message: string; highlights: Highlight[] } | null {
+  const { grid } = problem;
+  const room = problem.rooms[problem.roomOf[assumption.index]];
+  if (room.clue > 0) {
+    const need = room.clue - countIn(state, room.cells, BLACK);
+    const open = countIn(state, room.cells, UNKNOWN);
+    if (need > 0) {
+      return {
+        message: `このマスの部屋は、未確定の ${open} マスに黒マスをあと ${need} 個置く必要があります。置き方の選択肢が少ない部屋は、仮定を試しやすい場所です。`,
+        highlights: cellHighlights(room.cells, "reason"),
+      };
+    }
+  }
+  const decided = grid.cellNeighbors[assumption.index].filter((n) => state.cells[n] !== UNKNOWN).length;
+  if (decided >= 2) {
+    return {
+      message: `まわりの ${decided} マスがすでに決まっています。黒か白かで、白マスのつながり方が大きく変わる場所です。`,
+      highlights: [],
+    };
+  }
+  return null;
+}
+
 export const heyawake: PuzzleDefinition<HeyawakeProblem> = {
   id: "heyawake",
   name: "へやわけ",
@@ -112,6 +135,7 @@ export const heyawake: PuzzleDefinition<HeyawakeProblem> = {
   findContradiction,
   check,
   assumptionCandidates,
+  describeAssumption,
   completeSolution(_problem, state) {
     return { cells: state.cells.map((v) => (v === UNKNOWN ? WHITE : v)), edges: state.edges.slice() };
   },

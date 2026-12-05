@@ -1,6 +1,6 @@
 import { Grid } from "../../core/grid.ts";
 import { decodeNumber16 } from "../../core/pzpr-url.ts";
-import type { AssumptionCandidate, BoardState, CheckResult, Contradiction, PuzzleDefinition } from "../../core/types.ts";
+import type { AssumptionCandidate, BoardState, Change, CheckResult, Highlight, Contradiction, PuzzleDefinition } from "../../core/types.ts";
 import { answerClass, cellHighlights, createCellToggleInput, drawGridLines } from "../common.ts";
 import {
   BLACK,
@@ -98,6 +98,32 @@ function assumptionCandidates(problem: NurikabeProblem, state: BoardState): Assu
   return scored.map(({ cell }) => ({ layer: "cells", index: cell, values: [BLACK, WHITE] }));
 }
 
+function describeAssumption(problem: NurikabeProblem, state: BoardState, assumption: Change): { message: string; highlights: Highlight[] } | null {
+  const { grid } = problem;
+  const whites = findRegions(problem, state, WHITE);
+  const adjacent = [...new Set(grid.cellNeighbors[assumption.index].map((n) => whites.of[n]).filter((id) => id >= 0))].map((id) => whites.list[id]);
+  for (const region of adjacent) {
+    const size = requiredSize(problem, region);
+    if (size !== null && size > region.cells.length) {
+      return {
+        message: `隣の島はあと ${size - region.cells.length} マス必要で、広がれる先は ${region.exits.length} か所です。島の広がり方が限られている場所は、仮定を試しやすい場所です。`,
+        highlights: cellHighlights(region.cells, "reason"),
+      };
+    }
+  }
+  const stray = adjacent.find((region) => region.clues.length === 0);
+  if (stray) {
+    return {
+      message: "数字につながっていない白マスに隣り合っています。この白マスがどの島とつながるかが決め手になる場所です。",
+      highlights: cellHighlights(stray.cells, "reason"),
+    };
+  }
+  if (grid.cellNeighbors[assumption.index].some((n) => state.cells[n] === BLACK)) {
+    return { message: "黒マスのかたまりに接しています。黒マスのつながり方や 2×2 のかたまりに関わる場所です。", highlights: [] };
+  }
+  return null;
+}
+
 export const nurikabe: PuzzleDefinition<NurikabeProblem> = {
   id: "nurikabe",
   name: "ぬりかべ",
@@ -131,6 +157,7 @@ export const nurikabe: PuzzleDefinition<NurikabeProblem> = {
   findContradiction,
   check,
   assumptionCandidates,
+  describeAssumption,
   completeSolution(_problem, state) {
     return { cells: state.cells.map((v) => (v === UNKNOWN ? WHITE : v)), edges: state.edges.slice() };
   },
