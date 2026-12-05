@@ -45,6 +45,12 @@ type HistoryMode = "push" | "replace" | "keep";
 
 const INPUT_MODES: InputMode[] = ["cycle", "primary", "secondary"];
 
+/**
+ * With a mouse, the two buttons can enter the two marks directly; touch has a single action,
+ * so it cycles through the marks.
+ */
+const DEFAULT_INPUT_MODE: InputMode = window.matchMedia("(pointer: coarse)").matches ? "cycle" : "primary";
+
 /** What a right click does in each mode. */
 const ALTERNATE_ACTION: Record<InputMode, InputAction> = { primary: "secondary", secondary: "primary", cycle: "cycleBack" };
 
@@ -58,7 +64,7 @@ export class App {
   private boardResizeObserver: ResizeObserver | null = null;
   private notice: { message: string; highlights: Highlight[]; success?: boolean } | null = null;
   private gestureStarted = false;
-  private inputMode: InputMode = "cycle";
+  private inputMode: InputMode = DEFAULT_INPUT_MODE;
 
   start(): void {
     this.setupImport();
@@ -424,11 +430,12 @@ export class App {
     const inputHelp = modes
       ? [
           ...def.inputHelp,
-          `タップ（クリック）するたびに、なし→${modes.primary}→${modes.secondary}→なし の順に切り替わります。右クリックでは逆順です。`,
-          `「入力」で${modes.primary}や${modes.secondary}を選ぶと、そのマークだけを置き、右クリックではもう一方を置きます。`,
+          `「${modes.primary}」では、左クリック（タップ）で${modes.primary}を、右クリックで${modes.secondary}を付け外しします。「${modes.secondary}」ではその逆です。`,
+          `「切り替え」では、タップ（クリック）するたびに なし→${modes.primary}→${modes.secondary}→なし の順に切り替わります。右クリックでは逆順です。`,
+          `最初は、マウスでは「${modes.primary}」、タッチでは「切り替え」が選ばれています。`,
         ]
       : def.inputHelp;
-    this.inputMode = "cycle";
+    this.inputMode = DEFAULT_INPUT_MODE;
     this.renderInputMode();
     $("puzzle-info").replaceChildren(
       el("h2", {}, `${def.name}`, el("span", { class: "size" }, ` ${problem.grid.cols}×${problem.grid.rows}`)),
