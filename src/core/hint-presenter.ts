@@ -29,8 +29,11 @@ export function hintLevels(hint: Hint): number {
   }
 }
 
-/** Names the assumed element on the board and in the text, which also mention other places. */
-const ASSUMPTION_LABEL = "A";
+/** Names the assumed element. Not a letter, which deductions use for their reasons. */
+const ASSUMPTION_LABEL = "仮";
+
+/** Marks the elements a deduction decides; deduction messages refer to them by it. */
+const TARGET_LABEL = "?";
 
 const CONTRADICTION_LABEL = "!";
 
@@ -38,6 +41,10 @@ const CONTRADICTION_LABEL = "!";
 function labelFirstError(highlights: Highlight[]): Highlight[] {
   const first = highlights.findIndex((h) => h.role === "error");
   return highlights.map((h, i) => (i === first ? { ...h, label: CONTRADICTION_LABEL } : h));
+}
+
+function labelAll(highlights: Highlight[], label: string): Highlight[] {
+  return highlights.map((h) => ({ ...h, label }));
 }
 
 function asFocus(highlights: Highlight[]): Highlight[] {
@@ -91,7 +98,7 @@ export function presentHint(
       };
     case "deduction": {
       const { deduction, technique } = hint;
-      const targets = highlightsOfChanges(deduction.changes, "target");
+      const targets = labelAll(highlightsOfChanges(deduction.changes, "target"), TARGET_LABEL);
       if (level <= 1) {
         return {
           title: "探してみましょう",
@@ -105,8 +112,8 @@ export function presentHint(
           title: "ここに注目",
           paragraphs: [
             hint.followsLastMove
-              ? "光っているあたりがそうです。直前の手によって、ここが進められるようになりました。"
-              : "光っているあたりがそうです。",
+              ? "枠で囲んだあたりがそうです。直前の手によって、ここが進められるようになりました。"
+              : "枠で囲んだあたりがそうです。",
           ],
           highlights: asFocus([...deduction.reasons, ...targets]),
           techniqueIds: [],
@@ -116,7 +123,7 @@ export function presentHint(
         return {
           title: `${TECHNIQUE_KIND_LABELS[technique.kind]}「${technique.name}」`,
           paragraphs: [technique.description],
-          highlights: [...deduction.reasons, ...asFocus(targets)],
+          highlights: [...deduction.reasons, ...targets],
           example: technique.id,
           techniqueIds: [technique.id],
         };
@@ -124,7 +131,7 @@ export function presentHint(
       const values = [...new Set(deduction.changes.map((ch) => describe(def, ch.layer, ch.value)))].join("・");
       return {
         title: `${TECHNIQUE_KIND_LABELS[technique.kind]}「${technique.name}」`,
-        paragraphs: [`${deduction.message}。`, `色の付いた場所は ${values} に決まります。`, ...leadsToParagraph(def, hint.leadsTo, hint.stepsToKey)],
+        paragraphs: [`${deduction.message}。`, `${TARGET_LABEL} は ${values} に決まります。`, ...leadsToParagraph(def, hint.leadsTo, hint.stepsToKey)],
         highlights: [...deduction.reasons, ...targets],
         applicable: deduction.changes,
         techniqueIds: [technique.id],
@@ -133,17 +140,17 @@ export function presentHint(
     case "hypothesis": {
       const { hypothesis } = hint;
       const { assumption, steps, contradiction, conclusion } = hypothesis;
-      const assumed = highlightsOfChanges([assumption], "assume").map((h) => ({ ...h, label: ASSUMPTION_LABEL }));
+      const assumed = labelAll(highlightsOfChanges([assumption], "assume"), ASSUMPTION_LABEL);
       const reason = def.describeAssumption?.(problem, state, assumption) ?? null;
       if (level <= 1) {
         return {
           title: "仮定を置いてみましょう",
           paragraphs: [
             "今の盤面では、基本ルールや定石だけで確定できる場所が見つかりません。",
-            "光っている場所の状態を仮に決めて、その先を考えてみましょう。",
+            `${ASSUMPTION_LABEL} の印の場所を仮に決めて、その先を考えてみましょう。`,
             ...(reason ? [reason.message] : []),
           ],
-          highlights: [...(reason?.highlights ?? []), ...asFocus(assumed)],
+          highlights: [...(reason?.highlights ?? []), ...assumed],
           techniqueIds: [],
         };
       }
@@ -166,18 +173,17 @@ export function presentHint(
       const last = shown > 0 ? steps[shown - 1] : undefined;
       const finished = shown === steps.length;
       const paragraphs = [`${ASSUMPTION_LABEL} を ${describe(def, assumption.layer, assumption.value)} と仮定した場合の盤面です。`];
-      if (last) paragraphs.push(`${shown} 手目（盤面の ${shown}）: ${last.message}。`);
+      if (last) paragraphs.push(`${shown} 手目: ${last.message}。`);
       if (finished) {
         const marked = contradiction.highlights.some((h) => h.role === "error");
         paragraphs.push(`矛盾${marked ? `（盤面の ${CONTRADICTION_LABEL}）` : ""}: ${contradiction.message}`);
         paragraphs.push(`したがって、${ASSUMPTION_LABEL} は ${describe(def, conclusion[0].layer, conclusion[0].value)} に決まります。`);
       }
-      const derived = steps.slice(0, shown).flatMap((s) => highlightsOfChanges(s.changes, "derived"));
-      const lastTargets = last ? highlightsOfChanges(last.changes, "target").map((h) => ({ ...h, label: String(shown) })) : [];
+      const lastTargets = last ? labelAll(highlightsOfChanges(last.changes, "target"), TARGET_LABEL) : [];
       return {
         title: "仮定から矛盾を導く",
         paragraphs,
-        highlights: [...derived, ...(last && !finished ? last.reasons : []), ...lastTargets, ...assumed, ...(finished ? labelFirstError(contradiction.highlights) : [])],
+        highlights: [...(last?.reasons ?? []), ...lastTargets, ...assumed, ...(finished ? labelFirstError(contradiction.highlights) : [])],
         hypotheticalState: board,
         applicable: finished ? conclusion : undefined,
         techniqueIds: [...new Set(steps.slice(0, shown).map((s) => s.techniqueId))],

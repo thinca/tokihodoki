@@ -1,6 +1,6 @@
 import { Grid } from "../../core/grid.ts";
 import type { BoardState, Change, Side, Technique, TechniqueExample } from "../../core/types.ts";
-import { cellHighlights } from "../common.ts";
+import { cellHighlights, labeled } from "../common.ts";
 import { CROSS, LINE, UNKNOWN, type SlitherProblem } from "./model.ts";
 
 /**
@@ -208,12 +208,15 @@ export function shapeTechnique(spec: ShapeSpec): Technique<SlitherProblem> {
             if (changes.length === 0) continue;
             yield {
               techniqueId: spec.id,
-              reasons: cellHighlights(
-                variant.clues.map(([[y, x]]) => grid.cell(r0 + (y - 1) / 2, c0 + (x - 1) / 2)),
-                "reason",
+              reasons: labeled(
+                "A",
+                cellHighlights(
+                  variant.clues.map(([[y, x]]) => grid.cell(r0 + (y - 1) / 2, c0 + (x - 1) / 2)),
+                  "reason",
+                ),
               ),
               changes,
-              message: `${spec.name}の形なので、まわりの辺が決まる`,
+              message: `A が${spec.name}の形なので、まわりの辺 ? が決まる`,
             };
           }
         }

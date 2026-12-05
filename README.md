@@ -26,12 +26,15 @@ The page works on phones. Puzzles with two kinds of marks (e.g. shaded / unshade
 A hint for a rule or pattern has four levels:
 
 1. Tells what to look for on the board, without telling where.
-2. Highlights the area to look at, mentioning when the player's last move made it possible.
+2. Frames the area to look at, mentioning when the player's last move made it possible.
 3. Names the rule or pattern.
 4. Shows the concrete deduction.
 
 A hint for an assumption has three levels: the area, with why it is worth assuming (`describeAssumption`, e.g. a room with few ways to place its black cells); the value to assume, with the first rule or pattern it enables; and the hypothetical board, which can be replayed step by step until the contradiction.
 Candidates for assumptions are tried in the order a player would consider them (`assumptionCandidates`, e.g. rooms with few placements or line ends with few ways to go on first), and the first one reaching a contradiction within a few steps is taken; otherwise the one reaching it soonest.
+
+Hints mark the board with frames and labels rather than colors, which the board already uses for its own states (shaded, decided or trial values).
+The text refers to places by their labels: `?` for what the deduction decides, letters for the reasons the message names (`labeled` in `src/puzzles/common.ts`), `仮` for an assumption and `!` for a contradiction.
 
 When several places can be advanced with the easiest applicable technique, the one that follows the player's last move is chosen, as players look around where they have just played.
 A puzzle can mark some changes as key changes (`isKeyChange`, e.g. lines rather than crosses in Slitherlink). Then a deduction making a key change is shown first. Otherwise the hint is a step on the way to the nearest key change, found by propagating and tracing the reasons back.
@@ -67,6 +70,7 @@ scripts/
 2. Write techniques as `Technique` objects. `find` yields `Deduction`s; every deduction must be sound, because the solver and the uniqueness guarantee of the samples rely on it.
    Set `kind` to `"rule"` (基本ルール) when the deduction follows from applying a rule to one place, regardless of particular numbers or shapes.
    Set it to `"pattern"` (定石) for a conclusion worth memorizing for a particular number or shape, such as a 0 in Slitherlink or two adjacent 3s; these are special cases or combinations of the rules.
+   Label the reasons a deduction message names, and refer to them and to `?` (the decided elements) in the message instead of "this" or "here".
    Give each pattern an `example` board; it is shown with the pattern applied in the technique list and in hints.
    Slitherlink patterns that depend only on an arrangement of clues can be written with `shapeTechnique` (`src/puzzles/slither/shapes.ts`), which derives what they decide.
 3. Register the definition in `src/puzzles/registry.ts` and add samples to `src/samples.ts`.

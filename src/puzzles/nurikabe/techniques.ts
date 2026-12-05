@@ -1,6 +1,6 @@
 import { Grid } from "../../core/grid.ts";
 import type { Change, Highlight, Side, Technique, TechniqueExample } from "../../core/types.ts";
-import { cellHighlights } from "../common.ts";
+import { cellHighlights, labeled } from "../common.ts";
 import {
   BLACK,
   UNKNOWN,
@@ -44,9 +44,9 @@ const one: NurikabeTechnique = {
       if (unknown.length === 0) continue;
       yield {
         techniqueId: this.id,
-        reasons: cellHighlights([c], "reason"),
+        reasons: labeled("A", cellHighlights([c], "reason")),
         changes: setAll(unknown, BLACK),
-        message: "1 の島はこのマスだけなので、まわりは黒マス",
+        message: "A の 1 の島は A の 1 マスだけなので、まわり ? は黒マス",
       };
     }
   },
@@ -72,9 +72,9 @@ const separate: NurikabeTechnique = {
       if (islands.size < 2) continue;
       yield {
         techniqueId: this.id,
-        reasons: cellHighlights([...islands].flatMap((id) => whites.list[id].clues), "reason"),
+        reasons: [...islands].flatMap((id, i) => labeled(String.fromCharCode(65 + i), cellHighlights(whites.list[id].cells, "reason"))),
         changes: setAll([c], BLACK),
-        message: "このマスは数字を含む 2 つの島に接しているので、黒マス",
+        message: `? は ${[...islands].map((_, i) => String.fromCharCode(65 + i)).join(" と ")} の島に接しているので、黒マス`,
       };
     }
   },
@@ -94,9 +94,9 @@ const islandComplete: NurikabeTechnique = {
       if (size === null || region.cells.length !== size || region.exits.length === 0) continue;
       yield {
         techniqueId: this.id,
-        reasons: cellHighlights(region.cells, "reason"),
+        reasons: labeled("A", cellHighlights(region.cells, "reason")),
         changes: setAll(region.exits, BLACK),
-        message: `この島は ${size} マスで完成しているので、まわりは黒マス`,
+        message: `A の島は ${size} マスで完成しているので、まわり ? は黒マス`,
       };
     }
   },
@@ -116,9 +116,9 @@ const pool: NurikabeTechnique = {
       if (blacks.length !== 3 || unknown.length !== 1) continue;
       yield {
         techniqueId: this.id,
-        reasons: cellHighlights(blacks, "reason"),
+        reasons: labeled("A", cellHighlights(blacks, "reason")),
         changes: setAll(unknown, WHITE),
-        message: "ここを黒にすると 2×2 の黒マスができてしまうので、白マス",
+        message: "? を黒にすると A と合わせて 2×2 の黒マスができてしまうので、白マス",
       };
     }
   },
@@ -141,12 +141,12 @@ const islandExit: NurikabeTechnique = {
       if (!orphan && !(size !== null && region.cells.length < size)) continue;
       yield {
         techniqueId: this.id,
-        reasons: cellHighlights(region.cells, "reason"),
+        reasons: labeled("A", cellHighlights(region.cells, "reason")),
         changes: setAll(region.exits, WHITE),
         message:
           orphan
-            ? "この白マスは数字のある島につながる必要があり、行き先はここしかありません"
-            : `この島はあと ${size! - region.cells.length} マス必要で、広がれるのはここだけです`,
+            ? "A の白マスは数字のある島につながる必要があり、行き先は ? しかありません"
+            : `A の島はあと ${size! - region.cells.length} マス必要で、広がれるのは ? だけです`,
       };
     }
   },
@@ -166,9 +166,9 @@ const wallExit: NurikabeTechnique = {
       if (region.exits.length !== 1) continue;
       yield {
         techniqueId: this.id,
-        reasons: cellHighlights(region.cells, "reason"),
+        reasons: labeled("A", cellHighlights(region.cells, "reason")),
         changes: setAll(region.exits, BLACK),
-        message: "この黒マスのかたまりがほかの黒マスとつながるには、ここを通るしかありません",
+        message: "A の黒マスのかたまりがほかの黒マスとつながるには、? を通るしかありません",
       };
     }
   },
@@ -219,17 +219,17 @@ function unreachableReason(islands: IslandReach[], cell: number): { reasons: Hig
   const blocked = islands.filter((i) => i.ignoring.has(cell));
   if (blocked.length > 0) {
     return {
-      reasons: cellHighlights(blocked.flatMap((i) => i.region.cells), "reason"),
-      message: "光っている島は距離では届きますが、途中でほかの数字の島に接してしまうので届きません。ほかの島も届かないので、黒マス",
+      reasons: labeled("A", cellHighlights(blocked.flatMap((i) => i.region.cells), "reason")),
+      message: "A の島は距離では届きますが、途中でほかの数字の島に接してしまうので届きません。ほかの島も届かないので、? は黒マス",
     };
   }
   const shortfall = (i: IslandReach) => i.avoiding.get(cell)! - i.budget;
   const nearest = islands.filter((i) => i.avoiding.has(cell)).sort((a, b) => shortfall(a) - shortfall(b))[0];
-  if (!nearest) return { reasons: [], message: "このマスへ通じる道がどの島にもないので、黒マス" };
+  if (!nearest) return { reasons: [], message: "? へ通じる道がどの島にもないので、黒マス" };
   return {
-    reasons: cellHighlights(nearest.region.cells, "reason"),
+    reasons: labeled("A", cellHighlights(nearest.region.cells, "reason")),
     message:
-      `光っている島はあと ${nearest.budget} マスしか広げられませんが、このマスまで届くには ${nearest.avoiding.get(cell)} マス必要です。` +
+      `A の島はあと ${nearest.budget} マスしか広げられませんが、? まで届くには ${nearest.avoiding.get(cell)} マス必要です。` +
       "ほかの島も届かないので、黒マス",
   };
 }
@@ -257,9 +257,9 @@ const lastCell: NurikabeTechnique = {
       if (shared.length === 0) continue;
       yield {
         techniqueId: this.id,
-        reasons: [...cellHighlights(region.cells, "reason"), ...cellHighlights(region.exits, "focus")],
+        reasons: [...labeled("A", cellHighlights(region.cells, "reason")), ...labeled("B", cellHighlights(region.exits, "reason"))],
         changes: setAll(shared, BLACK),
-        message: `この島はあと 1 マスで完成します。どちらに広がっても、このマスは完成した島に接するので黒マス`,
+        message: "A の島はあと 1 マスで完成します。B のどちらに広がっても、? は完成した島に接するので黒マス",
       };
     }
   },
@@ -288,9 +288,9 @@ const onlyRoute: NurikabeTechnique = {
       if (!cutOff) continue;
       yield {
         techniqueId: this.id,
-        reasons: cellHighlights(cutOff.cells, "reason"),
+        reasons: labeled("A", cellHighlights(cutOff.cells, "reason")),
         changes: setAll([c], WHITE),
-        message: "ここを黒にすると、光っている白マスにどの島も届かなくなるので、白マス",
+        message: "? を黒にすると、A の白マスにどの島も届かなくなるので、白マス",
       };
     }
   },

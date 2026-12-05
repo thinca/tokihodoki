@@ -13,7 +13,7 @@ import {
   vertexHighlight,
   type SlitherProblem,
 } from "./model.ts";
-import { answerClass, nextMarkValue, sortByKey } from "../common.ts";
+import { answerClass, nextMarkValue, labeled, sortByKey } from "../common.ts";
 import { slitherTechniques } from "./techniques.ts";
 
 function findContradiction({ grid, clues }: SlitherProblem, state: BoardState): Contradiction | null {
@@ -101,8 +101,8 @@ function assumptionInfo({ grid, clues }: SlitherProblem, state: BoardState, comp
     return {
       key: [0, ways],
       reason: {
-        message: `線の端につながる辺です。この線の端から進める方向は ${ways} つしかないので、行き先を仮定すると矛盾が見つかりやすくなります。`,
-        highlights: [vertexHighlight(v)],
+        message: `線の端 A につながる辺です。A から進める方向は ${ways} つしかないので、行き先を仮定すると矛盾が見つかりやすくなります。`,
+        highlights: labeled("A", [vertexHighlight(v)]),
       },
     };
   }
@@ -119,8 +119,8 @@ function assumptionInfo({ grid, clues }: SlitherProblem, state: BoardState, comp
     return {
       key: [1, ways],
       reason: {
-        message: `この ${clues[c]} は、未確定の ${unknowns} 辺から線をあと ${need} 本選ぶ必要があり、選び方は ${ways} 通りです。選び方が少ない数字のまわりは、仮定を試しやすい場所です。`,
-        highlights: [cellHighlight(c)],
+        message: `A の ${clues[c]} は、未確定の ${unknowns} 辺から線をあと ${need} 本選ぶ必要があり、選び方は ${ways} 通りです。選び方が少ない数字のまわりは、仮定を試しやすい場所です。`,
+        highlights: labeled("A", [cellHighlight(c)]),
       },
     };
   }

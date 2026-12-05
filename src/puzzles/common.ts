@@ -19,6 +19,11 @@ export function cellHighlights(cells: Iterable<number>, role: Highlight["role"])
   return [...cells].map((index) => ({ kind: "cell", index, role }));
 }
 
+/** Names the highlights on the board, so that the message can refer to them. */
+export function labeled(label: string, highlights: Highlight[]): Highlight[] {
+  return highlights.map((h) => ({ ...h, label }));
+}
+
 /** The value an action turns `current` into, for elements taking one of two marks (0 means none). */
 export function nextMarkValue(action: InputAction, current: number, primaryValue: number, secondaryValue: number): number {
   switch (action) {

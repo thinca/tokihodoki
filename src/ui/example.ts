@@ -40,7 +40,8 @@ export function renderExample(def: PuzzleDefinition<Problem>, technique: Techniq
   const { grid } = problem;
   const svg = new SvgBuilder(grid.cols, grid.rows, 48, MARGIN);
   def.draw(svg, { problem, state: after, cursor: null, hypothetical: false, isTrial: () => false });
-  const highlights = [...deduction.reasons, ...highlightsOfChanges(deduction.changes, "target")];
+  // The description does not refer to the labels, which name places for the hint text.
+  const highlights = [...deduction.reasons, ...highlightsOfChanges(deduction.changes, "target")].map(({ label: _, ...h }) => h);
   drawHighlights(svg, grid, highlights);
 
   // A frame on a side cut out of a larger board would read as the border of the board.

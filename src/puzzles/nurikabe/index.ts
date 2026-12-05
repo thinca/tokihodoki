@@ -1,7 +1,7 @@
 import { Grid } from "../../core/grid.ts";
 import { decodeNumber16 } from "../../core/pzpr-url.ts";
 import type { AssumptionCandidate, BoardState, Change, CheckResult, Highlight, Contradiction, PuzzleDefinition } from "../../core/types.ts";
-import { answerClass, cellHighlights, createCellToggleInput, drawGridLines, sortByKey } from "../common.ts";
+import { answerClass, cellHighlights, createCellToggleInput, drawGridLines, labeled, sortByKey } from "../common.ts";
 import {
   BLACK,
   UNKNOWN,
@@ -102,8 +102,8 @@ function assumptionInfo(problem: NurikabeProblem, state: BoardState, whites: Reg
     return {
       key: [0, region.exits.length, need],
       reason: {
-        message: `隣の島はあと ${need} マス必要で、広がれる先は ${region.exits.length} か所です。島の広がり方が限られている場所は、仮定を試しやすい場所です。`,
-        highlights: cellHighlights(region.cells, "reason"),
+        message: `隣の島 A はあと ${need} マス必要で、広がれる先は ${region.exits.length} か所です。島の広がり方が限られている場所は、仮定を試しやすい場所です。`,
+        highlights: labeled("A", cellHighlights(region.cells, "reason")),
       },
     };
   }
@@ -112,8 +112,8 @@ function assumptionInfo(problem: NurikabeProblem, state: BoardState, whites: Reg
     return {
       key: [1, stray.exits.length],
       reason: {
-        message: "数字につながっていない白マスに隣り合っています。この白マスがどの島とつながるかが決め手になる場所です。",
-        highlights: cellHighlights(stray.cells, "reason"),
+        message: "数字につながっていない白マス A に隣り合っています。A がどの島とつながるかが決め手になる場所です。",
+        highlights: labeled("A", cellHighlights(stray.cells, "reason")),
       },
     };
   }

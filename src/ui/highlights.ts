@@ -2,50 +2,190 @@ import type { Grid } from "../core/grid.ts";
 import type { Highlight } from "../core/types.ts";
 import type { SvgBuilder } from "./svg.ts";
 
+/**
+ * Hints mark the board with frames and labels rather than fills, so that they do not mix with
+ * the colors of the board itself (shaded, decided or trial cells). Errors keep their fill.
+ */
 export function drawHighlights(svg: SvgBuilder, grid: Grid, highlights: Highlight[]): void {
-  svg.group("highlight-cells", () => {
-    for (const h of highlights) {
-      if (h.kind !== "cell") continue;
-      const { r, c } = grid.cellPosition(h.index);
-      svg.rect(c, r, 1, 1, { class: `hl hl-${h.role}` });
+  const errors = highlights.filter((h) => h.role === "error");
+  const focus = highlights.filter((h) => h.role === "focus");
+  const marks = highlights.filter((h) => h.role !== "error" && h.role !== "focus" && h.role !== "derived");
+  drawErrors(svg, grid, errors);
+  if (focus.length > 0) drawFocusFrame(svg, grid, focus);
+  const labels: [Highlight, string][] = [];
+  svg.group("highlight-marks", () => {
+    for (const cells of cellGroups(grid, marks)) {
+      drawOutline(svg, grid, cells.map((h) => h.index));
+      const label = cells.find((h) => h.label)?.label;
+      if (label) labels.push([cells[0], label]);
     }
-  });
-  svg.group("highlight-edges", () => {
-    for (const h of highlights) {
+    // Lines and points that are reasons are already visible on the board; unless the text names
+    // them, marking them only adds clutter.
+    for (const h of marks) {
+      if (h.kind === "cell" || (h.role === "reason" && !h.label)) continue;
       if (h.kind === "edge") {
         const { r, c, horizontal } = grid.edgePosition(h.index);
-        if (horizontal) svg.line(c, r, c + 1, r, { class: `hl-edge hl-${h.role}` });
-        else svg.line(c, r, c, r + 1, { class: `hl-edge hl-${h.role}` });
+        if (horizontal) svg.line(c, r, c + 1, r, { class: "hl-mark-edge" });
+        else svg.line(c, r, c, r + 1, { class: "hl-mark-edge" });
       } else if (h.kind === "vertex") {
         const { r, c } = grid.vertexPosition(h.index);
-        svg.circle(c, r, 0.16, { class: `hl-vertex hl-${h.role}` });
+        svg.circle(c, r, 0.14, { class: "hl-mark-vertex" });
       }
+      if (h.label) labels.push([h, h.label]);
     }
   });
   svg.group("highlight-labels", () => {
-    const drawn = new Set<string>();
-    for (const h of highlights) {
-      if (!h.label) continue;
-      const [x, y] = labelPosition(grid, h);
-      const key = `${x},${y}`;
-      if (drawn.has(key)) continue;
-      drawn.add(key);
-      svg.circle(x, y, 0.2, { class: "hl-label" });
-      svg.text(x, y, h.label, { class: "hl-label-text" });
+    for (const h of errors) if (h.label) labels.push([h, h.label]);
+    const placed: [number, number][] = [];
+    for (const [h, label] of labels) {
+      const candidates = labelCandidates(grid, h);
+      const free = candidates.find(([x, y]) => placed.every(([px, py]) => Math.hypot(x - px, y - py) >= 0.42)) ?? candidates[0];
+      placed.push(free);
+      svg.circle(free[0], free[1], 0.2, { class: "hl-label" });
+      svg.text(free[0], free[1], label, { class: "hl-label-text" });
     }
   });
 }
 
-/** Beside the element rather than on it, so that the mark on the element stays visible. */
-function labelPosition(grid: Grid, h: Highlight): [number, number] {
+function drawErrors(svg: SvgBuilder, grid: Grid, highlights: Highlight[]): void {
+  svg.group("highlight-errors", () => {
+    for (const h of highlights) {
+      if (h.kind === "cell") {
+        const { r, c } = grid.cellPosition(h.index);
+        svg.rect(c, r, 1, 1, { class: "hl hl-error" });
+      } else if (h.kind === "edge") {
+        const { r, c, horizontal } = grid.edgePosition(h.index);
+        if (horizontal) svg.line(c, r, c + 1, r, { class: "hl-edge hl-error" });
+        else svg.line(c, r, c, r + 1, { class: "hl-edge hl-error" });
+      } else {
+        const { r, c } = grid.vertexPosition(h.index);
+        svg.circle(c, r, 0.16, { class: "hl-vertex hl-error" });
+      }
+    }
+  });
+}
+
+/** One frame around everything to look at, without telling which element plays which part. */
+function drawFocusFrame(svg: SvgBuilder, grid: Grid, highlights: Highlight[]): void {
+  const extents = highlights.map((h) => extentOf(grid, h));
+  const margin = 0.15;
+  const left = Math.min(...extents.map((e) => e[0])) - margin;
+  const top = Math.min(...extents.map((e) => e[1])) - margin;
+  const right = Math.max(...extents.map((e) => e[2])) + margin;
+  const bottom = Math.max(...extents.map((e) => e[3])) + margin;
+  svg.group("highlight-focus", () => {
+    svg.rect(left, top, right - left, bottom - top, { class: "hl-focus-frame", rx: 6 });
+  });
+}
+
+/** [left, top, right, bottom] in cell units. */
+function extentOf(grid: Grid, h: Highlight): [number, number, number, number] {
   if (h.kind === "cell") {
     const { r, c } = grid.cellPosition(h.index);
-    return [c + 0.22, r + 0.22];
+    return [c, r, c + 1, r + 1];
   }
   if (h.kind === "edge") {
     const { r, c, horizontal } = grid.edgePosition(h.index);
-    return horizontal ? [c + 0.5, r - 0.25] : [c - 0.25, r + 0.5];
+    return horizontal ? [c, r, c + 1, r] : [c, r, c, r + 1];
   }
   const { r, c } = grid.vertexPosition(h.index);
-  return [c + 0.25, r - 0.25];
+  return [c, r, c, r];
+}
+
+/** Connected cells sharing role and label, each group sorted from the top-left. */
+function cellGroups(grid: Grid, highlights: Highlight[]): Highlight[][] {
+  const byKey = new Map<string, Map<number, Highlight>>();
+  for (const h of highlights) {
+    if (h.kind !== "cell") continue;
+    const key = `${h.role}|${h.label ?? ""}`;
+    if (!byKey.has(key)) byKey.set(key, new Map());
+    byKey.get(key)!.set(h.index, h);
+  }
+  const groups: Highlight[][] = [];
+  for (const cells of byKey.values()) {
+    const seen = new Set<number>();
+    for (const start of [...cells.keys()].sort((a, b) => a - b)) {
+      if (seen.has(start)) continue;
+      const group: Highlight[] = [];
+      const stack = [start];
+      seen.add(start);
+      while (stack.length > 0) {
+        const cell = stack.pop()!;
+        group.push(cells.get(cell)!);
+        for (const n of grid.cellNeighbors[cell]) {
+          if (cells.has(n) && !seen.has(n)) {
+            seen.add(n);
+            stack.push(n);
+          }
+        }
+      }
+      groups.push(group.sort((a, b) => a.index - b.index));
+    }
+  }
+  return groups;
+}
+
+/** Draws the boundary of the cells, slightly inside so that adjacent groups stay apart. */
+function drawOutline(svg: SvgBuilder, grid: Grid, cells: number[]): void {
+  const inside = new Set(cells);
+  const inset = 0.08;
+  const has = (r: number, c: number) => r >= 0 && r < grid.rows && c >= 0 && c < grid.cols && inside.has(grid.cell(r, c));
+  for (const cell of cells) {
+    const { r, c } = grid.cellPosition(cell);
+    const top = !has(r - 1, c);
+    const bottom = !has(r + 1, c);
+    const left = !has(r, c - 1);
+    const right = !has(r, c + 1);
+    const x0 = c + (left ? inset : 0);
+    const x1 = c + 1 - (right ? inset : 0);
+    const y0 = r + (top ? inset : 0);
+    const y1 = r + 1 - (bottom ? inset : 0);
+    // At an inner corner, the inset lines of the two cells would otherwise leave a gap.
+    const reach = (dr: number, dc: number) => (has(r, c + dc) && has(r + dr, c + dc) ? inset : 0);
+    const reachV = (dr: number, dc: number) => (has(r + dr, c) && has(r + dr, c + dc) ? inset : 0);
+    if (top) svg.line(x0 - reach(-1, -1), y0, x1 + reach(-1, 1), y0, { class: "hl-outline" });
+    if (bottom) svg.line(x0 - reach(1, -1), y1, x1 + reach(1, 1), y1, { class: "hl-outline" });
+    if (left) svg.line(x0, y0 - reachV(-1, -1), x0, y1 + reachV(1, -1), { class: "hl-outline" });
+    if (right) svg.line(x1, y0 - reachV(-1, 1), x1, y1 + reachV(1, 1), { class: "hl-outline" });
+  }
+}
+
+/**
+ * Places beside the element rather than on it, so that the mark on the element stays visible,
+ * and off the centers of cells, where clues are drawn.
+ */
+function labelCandidates(grid: Grid, h: Highlight): [number, number][] {
+  const d = 0.22;
+  if (h.kind === "cell") {
+    const { r, c } = grid.cellPosition(h.index);
+    return [
+      [c + d, r + d],
+      [c + 1 - d, r + d],
+      [c + d, r + 1 - d],
+      [c + 1 - d, r + 1 - d],
+    ];
+  }
+  if (h.kind === "edge") {
+    const { r, c, horizontal } = grid.edgePosition(h.index);
+    return horizontal
+      ? [
+          [c + 0.27, r - d],
+          [c + 0.73, r - d],
+          [c + 0.27, r + d],
+          [c + 0.73, r + d],
+        ]
+      : [
+          [c - d, r + 0.27],
+          [c - d, r + 0.73],
+          [c + d, r + 0.27],
+          [c + d, r + 0.73],
+        ];
+  }
+  const { r, c } = grid.vertexPosition(h.index);
+  return [
+    [c + d, r - d],
+    [c - d, r - d],
+    [c + d, r + d],
+    [c - d, r + d],
+  ];
 }

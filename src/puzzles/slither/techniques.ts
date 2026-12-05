@@ -12,6 +12,7 @@ import {
   vertexHighlight,
   type SlitherProblem,
 } from "./model.ts";
+import { labeled } from "../common.ts";
 import { shapeTechnique } from "./shapes.ts";
 
 type SlitherTechnique = Technique<SlitherProblem>;
@@ -46,9 +47,9 @@ const zero: SlitherTechnique = {
       if (unknown.length === 0) continue;
       yield {
         techniqueId: this.id,
-        reasons: [cellHighlight(c)],
+        reasons: labeled("A", [cellHighlight(c)]),
         changes: setAll(unknown, CROSS),
-        message: "0 のまわりには線を引けません",
+        message: "A の 0 のまわりには線を引けません",
       };
     }
   },
@@ -69,9 +70,9 @@ const cellSatisfied: SlitherTechnique = {
       if (unknowns === 0 || lines !== clues[c]) continue;
       yield {
         techniqueId: this.id,
-        reasons: [cellHighlight(c), ...edgeHighlights(edgesWith(state, edges, LINE), "reason")],
+        reasons: [...labeled("A", [cellHighlight(c)]), ...edgeHighlights(edgesWith(state, edges, LINE), "reason")],
         changes: setAll(edgesWith(state, edges, UNKNOWN), CROSS),
-        message: `この ${clues[c]} のまわりにはすでに線が ${lines} 本あるので、残りの辺は ×`,
+        message: `A の ${clues[c]} のまわりにはすでに線が ${lines} 本あるので、残りの辺 ? は ×`,
       };
     }
   },
@@ -92,9 +93,9 @@ const cellNeedsAll: SlitherTechnique = {
       if (unknowns === 0 || lines + unknowns !== clues[c]) continue;
       yield {
         techniqueId: this.id,
-        reasons: [cellHighlight(c), ...edgeHighlights(edgesWith(state, edges, CROSS), "reason")],
+        reasons: [...labeled("A", [cellHighlight(c)]), ...edgeHighlights(edgesWith(state, edges, CROSS), "reason")],
         changes: setAll(edgesWith(state, edges, UNKNOWN), LINE),
-        message: `この ${clues[c]} にはあと ${clues[c] - lines} 本の線が必要で、引ける辺もちょうど ${unknowns} 本`,
+        message: `A の ${clues[c]} にはあと ${clues[c] - lines} 本の線が必要で、引ける辺 ? もちょうど ${unknowns} 本`,
       };
     }
   },
@@ -114,9 +115,9 @@ const vertexFull: SlitherTechnique = {
       if (lines !== 2 || unknowns === 0) continue;
       yield {
         techniqueId: this.id,
-        reasons: [vertexHighlight(v), ...edgeHighlights(edgesWith(state, edges, LINE), "reason")],
+        reasons: [...labeled("A", [vertexHighlight(v)]), ...edgeHighlights(edgesWith(state, edges, LINE), "reason")],
         changes: setAll(edgesWith(state, edges, UNKNOWN), CROSS),
-        message: "この点にはすでに線が 2 本来ているので、ほかの方向には線を出せません",
+        message: "点 A にはすでに線が 2 本来ているので、ほかの方向 ? には線を出せません",
       };
     }
   },
@@ -136,9 +137,9 @@ const deadEnd: SlitherTechnique = {
       if (lines !== 0 || unknowns !== 1) continue;
       yield {
         techniqueId: this.id,
-        reasons: [vertexHighlight(v), ...edgeHighlights(edgesWith(state, edges, CROSS), "reason")],
+        reasons: [...labeled("A", [vertexHighlight(v)]), ...edgeHighlights(edgesWith(state, edges, CROSS), "reason")],
         changes: setAll(edgesWith(state, edges, UNKNOWN), CROSS),
-        message: "この点から出られる方向は 1 つだけなので、ここに線を引くと行き止まりになります",
+        message: "点 A から出られる方向は ? の 1 つだけなので、? に線を引くと行き止まりになります",
       };
     }
   },
@@ -158,9 +159,9 @@ const extend: SlitherTechnique = {
       if (lines !== 1 || unknowns !== 1) continue;
       yield {
         techniqueId: this.id,
-        reasons: [vertexHighlight(v), ...edgeHighlights(edges.filter((e) => state.edges[e] !== UNKNOWN), "reason")],
+        reasons: [...labeled("A", [vertexHighlight(v)]), ...edgeHighlights(edges.filter((e) => state.edges[e] !== UNKNOWN), "reason")],
         changes: setAll(edgesWith(state, edges, UNKNOWN), LINE),
-        message: "線の端から進める方向は 1 つしかありません",
+        message: "線の端 A から進める方向は ? の 1 つしかありません",
       };
     }
   },
@@ -193,12 +194,12 @@ function cornerFor(clue: 1 | 3): SlitherTechnique {
           if (others.some((e) => state.edges[e] !== CROSS)) continue;
           yield {
             techniqueId: this.id,
-            reasons: [cellHighlight(c), vertexHighlight(vertex), ...edgeHighlights(others, "reason")],
+            reasons: [...labeled("A", [cellHighlight(c)]), ...labeled("B", [vertexHighlight(vertex)]), ...edgeHighlights(others, "reason")],
             changes: setAll([a, b], clue === 1 ? CROSS : LINE),
             message:
               clue === 1
-                ? "この角を通る線は 1 の 2 辺を両方使ってしまうので、この 2 辺は ×"
-                : "この角の 2 辺がどちらも × だと 3 本引けないので、2 辺とも線",
+                ? "角 B を通る線は A の 1 の 2 辺 ? を両方使ってしまうので、2 辺とも ×"
+                : "角 B の 2 辺 ? がどちらも × だと A の 3 に 3 本引けないので、2 辺とも線",
           };
         }
       }
@@ -231,9 +232,9 @@ const adjacentThrees: SlitherTechnique = {
         if (unknown.length === 0) continue;
         yield {
           techniqueId: this.id,
-          reasons: [cellHighlight(a), cellHighlight(b)],
+          reasons: labeled("A", [cellHighlight(a), cellHighlight(b)]),
           changes: setAll(unknown, LINE),
-          message: "隣り合う 3 の間の辺と、外側の平行な辺は線になります",
+          message: "A で隣り合う 3 の間の辺と、外側の平行な辺 ? は線になります",
         };
       }
     }
@@ -275,9 +276,9 @@ const diagonalThrees: SlitherTechnique = {
         if (unknown.length === 0) continue;
         yield {
           techniqueId: this.id,
-          reasons: [cellHighlight(a), cellHighlight(b)],
+          reasons: [...labeled("A", [cellHighlight(a)]), ...labeled("B", [cellHighlight(b)])],
           changes: setAll(unknown, LINE),
-          message: "斜めに並ぶ 3 の外側の角は、2 辺とも線になります",
+          message: "斜めに並ぶ 3 の A と B の外側の角は、2 辺 ? とも線になります",
         };
       }
     }
@@ -306,11 +307,11 @@ const avoidSmallLoop: SlitherTechnique = {
       if (!otherLines && wouldSatisfyAllClues(clues, state, grid, e)) continue;
       yield {
         techniqueId: this.id,
-        reasons: edgeHighlights(group.edges, "reason"),
+        reasons: [...labeled("A", edgeHighlights([group.edges[0]], "reason")), ...edgeHighlights(group.edges.slice(1), "reason")],
         changes: setAll([e], CROSS),
         message: otherLines
-          ? "ここをつなぐと輪が閉じ、ほかの線が取り残されます"
-          : "ここをつなぐと輪が閉じますが、まだ満たされていない数字があります",
+          ? "? をつなぐと A の線が輪になって閉じ、ほかの線が取り残されます"
+          : "? をつなぐと A の線が輪になって閉じますが、まだ満たされていない数字があります",
       };
     }
   },
@@ -367,12 +368,12 @@ function cornerEntryFor(clue: 1 | 3): SlitherTechnique {
           if (targets.length === 0) continue;
           yield {
             techniqueId: this.id,
-            reasons: [cellHighlight(c), vertexHighlight(vertex), ...edgeHighlights(outside, "reason")],
+            reasons: [...labeled("A", [cellHighlight(c)]), ...labeled("B", [vertexHighlight(vertex)]), ...edgeHighlights(outside, "reason")],
             changes: setAll(targets, clue === 3 ? LINE : CROSS),
             message:
               clue === 3
-                ? "角から入った線は 3 の角の 2 辺のどちらか 1 本しか使わないので、反対側の 2 辺は線"
-                : "角から入った線が 1 の角の 2 辺のどちらかを使うので、反対側の 2 辺は ×",
+                ? "角 B から入った線は A の 3 の角の 2 辺のどちらか 1 本しか使わないので、反対側の 2 辺 ? は線"
+                : "角 B から入った線が A の 1 の角の 2 辺のどちらかを使うので、反対側の 2 辺 ? は ×",
           };
         }
       }
@@ -470,12 +471,17 @@ const twoCorners: SlitherTechnique = {
           if (changes.length === 0) continue;
           yield {
             techniqueId: this.id,
-            reasons: [cellHighlight(c), vertexHighlight(corners[i].vertex), ...edgeHighlights(known.reasons, "reason"), vertexHighlight(corners[j].vertex)],
+            reasons: [
+              ...labeled("A", [cellHighlight(c)]),
+              ...labeled("B", [vertexHighlight(corners[i].vertex)]),
+              ...edgeHighlights(known.reasons, "reason"),
+              ...labeled("C", [vertexHighlight(corners[j].vertex)]),
+            ],
             changes,
             message:
               relation === "diff"
-                ? "光っている角どうしの関係から、この角では 2 の辺のうち 1 本だけが線になり、交点を通る線が決まる"
-                : "光っている角どうしの関係から、この角では 2 の辺が両方とも線か両方とも × になり、交点を通る線が決まる",
+                ? "A の 2 の角 B と角 C の関係から、角 C では 2 の辺のうち 1 本だけが線になり、C を通る線 ? が決まる"
+                : "A の 2 の角 B と角 C の関係から、角 C では 2 の辺が両方とも線か両方とも × になり、C を通る線 ? が決まる",
           };
         }
       }
