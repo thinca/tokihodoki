@@ -1,6 +1,6 @@
 import { Grid } from "../../core/grid.ts";
 import type { AssumptionCandidate, BoardState, Change, CheckResult, Highlight, Contradiction, PuzzleDefinition } from "../../core/types.ts";
-import { answerClass, cellHighlights, createCellToggleInput, drawGridLines } from "../common.ts";
+import { answerClass, cellHighlights, createCellToggleInput, drawGridLines, sortByKey } from "../common.ts";
 import {
   BLACK,
   UNKNOWN,
@@ -11,7 +11,7 @@ import {
   whitesConnected,
   type HeyawakeProblem,
 } from "./model.ts";
-import { heyawakeTechniques } from "./techniques.ts";
+import { heyawakeTechniques, placements } from "./techniques.ts";
 
 function adjacentBlacks(problem: HeyawakeProblem, state: BoardState): number[] | null {
   const { grid } = problem;
@@ -69,40 +69,56 @@ function check(problem: HeyawakeProblem, state: BoardState): CheckResult {
   return { solved: errors.length === 0, errors };
 }
 
-function assumptionCandidates(problem: HeyawakeProblem, state: BoardState): AssumptionCandidate[] {
-  const { grid } = problem;
-  const scored: { cell: number; score: number }[] = [];
-  for (let c = 0; c < grid.cellCount; c++) {
-    if (state.cells[c] !== UNKNOWN) continue;
-    let score = problem.rooms[problem.roomOf[c]].clue >= 0 ? 1 : 0;
-    for (const n of grid.cellNeighbors[c]) if (state.cells[n] !== UNKNOWN) score += 1;
-    scored.push({ cell: c, score });
-  }
-  scored.sort((a, b) => b.score - a.score);
-  return scored.map(({ cell }) => ({ layer: "cells", index: cell, values: [BLACK, WHITE] }));
+interface AssumptionInfo {
+  /** Smaller comes first. */
+  key: number[];
+  reason: { message: string; highlights: Highlight[] } | null;
 }
 
-function describeAssumption(problem: HeyawakeProblem, state: BoardState, assumption: Change): { message: string; highlights: Highlight[] } | null {
+/** How promising a cell is to assume, as a player would see it: rooms with few placements first. */
+function assumptionInfo(problem: HeyawakeProblem, state: BoardState, cell: number): AssumptionInfo {
   const { grid } = problem;
-  const room = problem.rooms[problem.roomOf[assumption.index]];
-  if (room.clue > 0) {
-    const need = room.clue - countIn(state, room.cells, BLACK);
-    const open = countIn(state, room.cells, UNKNOWN);
-    if (need > 0) {
+  const room = problem.rooms[problem.roomOf[cell]];
+  const need = room.clue - countIn(state, room.cells, BLACK);
+  if (room.clue > 0 && need > 0) {
+    const count = placements(problem, state, room)?.count;
+    const highlights = cellHighlights(room.cells, "reason");
+    if (count !== undefined) {
       return {
-        message: `このマスの部屋は、未確定の ${open} マスに黒マスをあと ${need} 個置く必要があります。置き方の選択肢が少ない部屋は、仮定を試しやすい場所です。`,
-        highlights: cellHighlights(room.cells, "reason"),
+        key: [0, count],
+        reason: {
+          message: `このマスの部屋に、黒マスを隣り合わせずにあと ${need} 個置く方法は ${count} 通りです。置き方の少ない部屋は、仮定を試しやすい場所です。`,
+          highlights,
+        },
       };
     }
-  }
-  const decided = grid.cellNeighbors[assumption.index].filter((n) => state.cells[n] !== UNKNOWN).length;
-  if (decided >= 2) {
     return {
-      message: `まわりの ${decided} マスがすでに決まっています。黒か白かで、白マスのつながり方が大きく変わる場所です。`,
-      highlights: [],
+      key: [0, Infinity],
+      reason: {
+        message: `このマスの部屋は、未確定の ${countIn(state, room.cells, UNKNOWN)} マスに黒マスをあと ${need} 個置く必要があります。`,
+        highlights,
+      },
     };
   }
-  return null;
+  const decided = grid.cellNeighbors[cell].filter((n) => state.cells[n] !== UNKNOWN).length;
+  return {
+    key: [1, -decided],
+    reason:
+      decided >= 2
+        ? { message: `まわりの ${decided} マスがすでに決まっています。黒か白かで、白マスのつながり方が大きく変わる場所です。`, highlights: [] }
+        : null,
+  };
+}
+
+function assumptionCandidates(problem: HeyawakeProblem, state: BoardState): AssumptionCandidate[] {
+  return sortByKey(
+    Array.from({ length: problem.grid.cellCount }, (_, c) => c).filter((c) => state.cells[c] === UNKNOWN),
+    (c) => assumptionInfo(problem, state, c).key,
+  ).map((cell) => ({ layer: "cells", index: cell, values: [BLACK, WHITE] }));
+}
+
+function describeAssumption(problem: HeyawakeProblem, state: BoardState, assumption: Change) {
+  return assumptionInfo(problem, state, assumption.index).reason;
 }
 
 export const heyawake: PuzzleDefinition<HeyawakeProblem> = {

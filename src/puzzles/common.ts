@@ -69,3 +69,16 @@ export function createCellToggleInput<P extends Problem>(
     },
   };
 }
+
+/** Sorts items by keys compared element by element, keeping the order of equal ones. */
+export function sortByKey<T>(items: T[], keyOf: (item: T) => number[]): T[] {
+  const keyed = items.map((item) => ({ item, key: keyOf(item) }));
+  keyed.sort((a, b) => {
+    for (let i = 0; i < Math.max(a.key.length, b.key.length); i++) {
+      const d = (a.key[i] ?? 0) - (b.key[i] ?? 0);
+      if (d !== 0) return d;
+    }
+    return 0;
+  });
+  return keyed.map(({ item }) => item);
+}

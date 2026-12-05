@@ -201,7 +201,10 @@ export function chooseDeduction<P extends Problem>(
 export interface HypothesisOptions {
   /** Upper bound of deductions followed after an assumption. */
   maxSteps?: number;
-  /** Stops searching once a hypothesis this short is found. */
+  /**
+   * Stops searching once a hypothesis this short is found. Candidates come in the order a
+   * player would try them, so a larger value prefers natural places over the shortest chain.
+   */
   goodEnough?: number;
   timeLimitMs?: number;
 }
@@ -214,7 +217,7 @@ export function findHypothesis<P extends Problem>(
   options: HypothesisOptions = {},
 ): Hypothesis | null {
   const maxSteps = options.maxSteps ?? 300;
-  const goodEnough = options.goodEnough ?? 4;
+  const goodEnough = options.goodEnough ?? 8;
   const deadline = performance.now() + (options.timeLimitMs ?? 3000);
   let best: Hypothesis | null = null;
 

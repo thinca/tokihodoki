@@ -174,7 +174,7 @@ function binomial(n: number, k: number): number {
 }
 
 /** Enumerates placements of the missing black cells in a room that keep black cells apart. */
-function placements(problem: HeyawakeProblem, state: BoardState, room: Room): { count: number; blackIn: number[]; cells: number[] } | null {
+export function placements(problem: HeyawakeProblem, state: BoardState, room: Room): { count: number; blackIn: number[]; cells: number[] } | null {
   const { grid } = problem;
   const cells = unknownCells(state, room.cells).filter((c) => grid.cellNeighbors[c].every((n) => state.cells[n] !== BLACK));
   const need = room.clue - countIn(state, room.cells, BLACK);

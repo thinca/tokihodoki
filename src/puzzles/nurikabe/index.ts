@@ -1,7 +1,7 @@
 import { Grid } from "../../core/grid.ts";
 import { decodeNumber16 } from "../../core/pzpr-url.ts";
 import type { AssumptionCandidate, BoardState, Change, CheckResult, Highlight, Contradiction, PuzzleDefinition } from "../../core/types.ts";
-import { answerClass, cellHighlights, createCellToggleInput, drawGridLines } from "../common.ts";
+import { answerClass, cellHighlights, createCellToggleInput, drawGridLines, sortByKey } from "../common.ts";
 import {
   BLACK,
   UNKNOWN,
@@ -12,6 +12,7 @@ import {
   reachableCells,
   requiredSize,
   type NurikabeProblem,
+  type Regions,
 } from "./model.ts";
 import { nurikabeTechniques } from "./techniques.ts";
 
@@ -82,46 +83,57 @@ function check(problem: NurikabeProblem, state: BoardState): CheckResult {
   return { solved: errors.length === 0, errors };
 }
 
-function assumptionCandidates(problem: NurikabeProblem, state: BoardState): AssumptionCandidate[] {
-  const { grid } = problem;
-  const scored: { cell: number; score: number }[] = [];
-  for (let c = 0; c < grid.cellCount; c++) {
-    if (state.cells[c] !== UNKNOWN) continue;
-    let score = 0;
-    for (const n of grid.cellNeighbors[c]) {
-      if (state.cells[n] === WHITE) score += 2;
-      else if (state.cells[n] === BLACK) score += 1;
-    }
-    scored.push({ cell: c, score });
-  }
-  scored.sort((a, b) => b.score - a.score);
-  return scored.map(({ cell }) => ({ layer: "cells", index: cell, values: [BLACK, WHITE] }));
+interface AssumptionInfo {
+  /** Smaller comes first. */
+  key: number[];
+  reason: { message: string; highlights: Highlight[] } | null;
 }
 
-function describeAssumption(problem: NurikabeProblem, state: BoardState, assumption: Change): { message: string; highlights: Highlight[] } | null {
+/** How promising a cell is to assume, as a player would see it: next to islands with few ways to grow first. */
+function assumptionInfo(problem: NurikabeProblem, state: BoardState, whites: Regions, cell: number): AssumptionInfo {
   const { grid } = problem;
-  const whites = findRegions(problem, state, WHITE);
-  const adjacent = [...new Set(grid.cellNeighbors[assumption.index].map((n) => whites.of[n]).filter((id) => id >= 0))].map((id) => whites.list[id]);
-  for (const region of adjacent) {
-    const size = requiredSize(problem, region);
-    if (size !== null && size > region.cells.length) {
-      return {
-        message: `隣の島はあと ${size - region.cells.length} マス必要で、広がれる先は ${region.exits.length} か所です。島の広がり方が限られている場所は、仮定を試しやすい場所です。`,
+  const adjacent = [...new Set(grid.cellNeighbors[cell].map((n) => whites.of[n]).filter((id) => id >= 0))].map((id) => whites.list[id]);
+  const growing = adjacent
+    .map((region) => ({ region, need: (requiredSize(problem, region) ?? 0) - region.cells.length }))
+    .filter(({ need }) => need > 0)
+    .sort((a, b) => a.region.exits.length - b.region.exits.length || a.need - b.need)[0];
+  if (growing) {
+    const { region, need } = growing;
+    return {
+      key: [0, region.exits.length, need],
+      reason: {
+        message: `隣の島はあと ${need} マス必要で、広がれる先は ${region.exits.length} か所です。島の広がり方が限られている場所は、仮定を試しやすい場所です。`,
         highlights: cellHighlights(region.cells, "reason"),
-      };
-    }
+      },
+    };
   }
   const stray = adjacent.find((region) => region.clues.length === 0);
   if (stray) {
     return {
-      message: "数字につながっていない白マスに隣り合っています。この白マスがどの島とつながるかが決め手になる場所です。",
-      highlights: cellHighlights(stray.cells, "reason"),
+      key: [1, stray.exits.length],
+      reason: {
+        message: "数字につながっていない白マスに隣り合っています。この白マスがどの島とつながるかが決め手になる場所です。",
+        highlights: cellHighlights(stray.cells, "reason"),
+      },
     };
   }
-  if (grid.cellNeighbors[assumption.index].some((n) => state.cells[n] === BLACK)) {
-    return { message: "黒マスのかたまりに接しています。黒マスのつながり方や 2×2 のかたまりに関わる場所です。", highlights: [] };
-  }
-  return null;
+  const blacks = grid.cellNeighbors[cell].filter((n) => state.cells[n] === BLACK).length;
+  return {
+    key: [2, -blacks],
+    reason: blacks > 0 ? { message: "黒マスのかたまりに接しています。黒マスのつながり方や 2×2 のかたまりに関わる場所です。", highlights: [] } : null,
+  };
+}
+
+function assumptionCandidates(problem: NurikabeProblem, state: BoardState): AssumptionCandidate[] {
+  const whites = findRegions(problem, state, WHITE);
+  return sortByKey(
+    Array.from({ length: problem.grid.cellCount }, (_, c) => c).filter((c) => state.cells[c] === UNKNOWN),
+    (c) => assumptionInfo(problem, state, whites, c).key,
+  ).map((cell) => ({ layer: "cells", index: cell, values: [BLACK, WHITE] }));
+}
+
+function describeAssumption(problem: NurikabeProblem, state: BoardState, assumption: Change) {
+  return assumptionInfo(problem, state, findRegions(problem, state, WHITE), assumption.index).reason;
 }
 
 export const nurikabe: PuzzleDefinition<NurikabeProblem> = {

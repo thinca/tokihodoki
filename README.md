@@ -31,7 +31,7 @@ A hint for a rule or pattern has four levels:
 4. Shows the concrete deduction.
 
 A hint for an assumption has three levels: the area, with why it is worth assuming (`describeAssumption`, e.g. a room with few ways to place its black cells); the value to assume, with the first rule or pattern it enables; and the hypothetical board, which can be replayed step by step until the contradiction.
-The assumption itself is still chosen by trying every candidate and taking the one that reaches a contradiction soonest, so the reason is told afterwards from what the player can see.
+Candidates for assumptions are tried in the order a player would consider them (`assumptionCandidates`, e.g. rooms with few placements or line ends with few ways to go on first), and the first one reaching a contradiction within a few steps is taken; otherwise the one reaching it soonest.
 
 When several places can be advanced with the easiest applicable technique, the one that follows the player's last move is chosen, as players look around where they have just played.
 A puzzle can mark some changes as key changes (`isKeyChange`, e.g. lines rather than crosses in Slitherlink). Then a deduction making a key change is shown first. Otherwise the hint is a step on the way to the nearest key change, found by propagating and tracing the reasons back.
@@ -39,7 +39,7 @@ A puzzle can mark some changes as key changes (`isKeyChange`, e.g. lines rather 
 Hints are computed in `src/core/engine.ts`:
 
 - Techniques are tried in ascending `difficulty`. The first one that decides something becomes the hint.
-- If no technique applies, each undecided element is assumed to take each candidate value and propagated with the techniques. The assumption that reaches a contradiction in the fewest steps becomes the hint.
+- If no technique applies, undecided elements are assumed to take each candidate value and propagated with the techniques, in the order a player would try them. The first assumption reaching a contradiction within a few steps becomes the hint, or the one reaching it soonest if there is none.
 - "ミスチェック" solves the puzzle from the initial state with the same sound deductions and compares it with the player's board.
 
 ## Architecture

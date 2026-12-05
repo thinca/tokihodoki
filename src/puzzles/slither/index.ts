@@ -13,7 +13,7 @@ import {
   vertexHighlight,
   type SlitherProblem,
 } from "./model.ts";
-import { answerClass, nextMarkValue } from "../common.ts";
+import { answerClass, nextMarkValue, sortByKey } from "../common.ts";
 import { slitherTechniques } from "./techniques.ts";
 
 function findContradiction({ grid, clues }: SlitherProblem, state: BoardState): Contradiction | null {
@@ -77,38 +77,68 @@ function check({ grid, clues }: SlitherProblem, state: BoardState): CheckResult 
   return { solved: errors.length === 0, errors };
 }
 
-function assumptionCandidates({ grid, clues }: SlitherProblem, state: BoardState): AssumptionCandidate[] {
-  const scored: { edge: number; score: number }[] = [];
-  const components = new LineComponents(grid, state);
-  for (let e = 0; e < grid.edgeCount; e++) {
-    if (state.edges[e] !== UNKNOWN) continue;
-    let score = 0;
-    for (const v of grid.edgeVertices[e]) if (components.degree[v] === 1) score += 3;
-    for (const c of grid.edgeCells[e]) if (clues[c] >= 0) score += 1;
-    scored.push({ edge: e, score });
-  }
-  scored.sort((a, b) => b.score - a.score);
-  return scored.map(({ edge }) => ({ layer: "edges", index: edge, values: [LINE, CROSS] }));
+interface AssumptionInfo {
+  /** Smaller comes first. */
+  key: number[];
+  reason: { message: string; highlights: Highlight[] } | null;
 }
 
-function describeAssumption({ grid, clues }: SlitherProblem, state: BoardState, assumption: Change): { message: string; highlights: Highlight[] } | null {
-  const components = new LineComponents(grid, state);
-  const end = grid.edgeVertices[assumption.index].find((v) => components.degree[v] === 1);
-  if (end !== undefined) {
+/** Ways to choose `k` of `n` items. */
+function choose(n: number, k: number): number {
+  let result = 1;
+  for (let i = 1; i <= k; i++) result = (result * (n - k + i)) / i;
+  return result;
+}
+
+/** How promising an edge is to assume, as a player would see it: line ends with few ways to go on first. */
+function assumptionInfo({ grid, clues }: SlitherProblem, state: BoardState, components: LineComponents, edge: number): AssumptionInfo {
+  const ends = grid.edgeVertices[edge]
+    .filter((v) => components.degree[v] === 1)
+    .map((v) => ({ v, ways: grid.vertexEdges[v].filter((e) => state.edges[e] === UNKNOWN).length }))
+    .sort((a, b) => a.ways - b.ways);
+  if (ends.length > 0) {
+    const { v, ways } = ends[0];
     return {
-      message: "線の端につながる辺です。線の端はどこかへ伸びるしかないので、行き先を仮定すると矛盾が見つかりやすくなります。",
-      highlights: [vertexHighlight(end)],
+      key: [0, ways],
+      reason: {
+        message: `線の端につながる辺です。この線の端から進める方向は ${ways} つしかないので、行き先を仮定すると矛盾が見つかりやすくなります。`,
+        highlights: [vertexHighlight(v)],
+      },
     };
   }
-  for (const c of grid.edgeCells[assumption.index]) {
-    if (clues[c] < 0) continue;
-    const { lines, unknowns } = countEdges(state, grid.cellEdges[c]);
+  const numbered = grid.edgeCells[edge]
+    .filter((c) => clues[c] > 0)
+    .map((c) => {
+      const { lines, unknowns } = countEdges(state, grid.cellEdges[c]);
+      return { c, need: clues[c] - lines, unknowns, ways: choose(unknowns, clues[c] - lines) };
+    })
+    .filter(({ need }) => need > 0)
+    .sort((a, b) => a.ways - b.ways)[0];
+  if (numbered) {
+    const { c, need, unknowns, ways } = numbered;
     return {
-      message: `この ${clues[c]} は、未確定の ${unknowns} 辺から線をあと ${clues[c] - lines} 本選ぶ必要があります。選び方が少ない数字のまわりは、仮定を試しやすい場所です。`,
-      highlights: [cellHighlight(c)],
+      key: [1, ways],
+      reason: {
+        message: `この ${clues[c]} は、未確定の ${unknowns} 辺から線をあと ${need} 本選ぶ必要があり、選び方は ${ways} 通りです。選び方が少ない数字のまわりは、仮定を試しやすい場所です。`,
+        highlights: [cellHighlight(c)],
+      },
     };
   }
-  return null;
+  return { key: [2], reason: null };
+}
+
+function assumptionCandidates(problem: SlitherProblem, state: BoardState): AssumptionCandidate[] {
+  const components = new LineComponents(problem.grid, state);
+  const edges = Array.from({ length: problem.grid.edgeCount }, (_, e) => e).filter((e) => state.edges[e] === UNKNOWN);
+  return sortByKey(edges, (e) => assumptionInfo(problem, state, components, e).key).map((edge) => ({
+    layer: "edges",
+    index: edge,
+    values: [LINE, CROSS],
+  }));
+}
+
+function describeAssumption(problem: SlitherProblem, state: BoardState, assumption: Change) {
+  return assumptionInfo(problem, state, new LineComponents(problem.grid, state), assumption.index).reason;
 }
 
 function createInput(): InputHandler<SlitherProblem> {
