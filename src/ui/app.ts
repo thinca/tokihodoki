@@ -15,6 +15,7 @@ interface Session {
   cursor: number | null;
   svg: SvgBuilder;
   solution?: BoardState | null;
+  solved: boolean;
 }
 
 interface HintSession {
@@ -47,7 +48,7 @@ function $(id: string): HTMLElement {
 export class App {
   private session: Session | null = null;
   private hint: HintSession | null = null;
-  private notice: { message: string; highlights: Highlight[] } | null = null;
+  private notice: { message: string; highlights: Highlight[]; success?: boolean } | null = null;
   private gestureStarted = false;
   private inputMode: InputMode = "cycle";
 
@@ -132,7 +133,8 @@ export class App {
     }
     const svg = new SvgBuilder(problem.grid.cols, problem.grid.rows);
     const history = this.restoreProgress(url, def, problem) ?? new PlayHistory(def.createState(problem));
-    this.session = { def, problem, url, history, cursor: null, svg };
+    const solved = def.check(problem, history.state).solved;
+    this.session = { def, problem, url, history, cursor: null, svg, solved };
     this.hint = null;
     this.notice = null;
     window.history.replaceState(null, "", `?${url.query}`);
@@ -239,8 +241,11 @@ export class App {
   }
 
   private onStateChanged(): void {
+    const session = this.session!;
+    const wasSolved = session.solved;
+    session.solved = session.def.check(session.problem, session.history.state).solved;
     this.hint = null;
-    this.notice = null;
+    this.notice = session.solved && !wasSolved ? this.solvedNotice() : null;
     this.saveProgress();
     this.render();
   }
@@ -274,9 +279,15 @@ export class App {
     const result = session.def.check(session.problem, session.history.state);
     this.hint = null;
     this.notice = result.solved
-      ? { message: "正解です！おめでとうございます。", highlights: [] }
+      ? this.solvedNotice()
       : { message: result.errors[0].message, highlights: result.errors[0].highlights };
     this.render();
+  }
+
+  private solvedNotice(): { message: string; highlights: Highlight[]; success: boolean } {
+    const message =
+      this.session!.history.trialDepth > 0 ? "正解です！仮置きを確定すると完成です。" : "正解です！おめでとうございます。";
+    return { message, highlights: [], success: true };
   }
 
   private solution(): BoardState | null {
@@ -422,8 +433,11 @@ export class App {
     const panelWasOpen = $("hint-panel").classList.contains("visible");
     this.renderHintPanel(view);
     const panelOpen = $("hint-panel").classList.contains("visible");
+    const boardInFocus = panelOpen && !this.notice?.success;
     document.body.classList.toggle("panel-open", panelOpen);
-    if (panelOpen && !panelWasOpen && NARROW_SCREEN.matches) $("board").scrollIntoView({ block: "start", behavior: "smooth" });
+    document.body.classList.toggle("board-in-focus", boardInFocus);
+    document.body.classList.toggle("solved", session.solved);
+    if (boardInFocus && !panelWasOpen && NARROW_SCREEN.matches) $("board").scrollIntoView({ block: "start", behavior: "smooth" });
     const { history } = session;
     ($("btn-undo") as HTMLButtonElement).disabled = !history.canUndo;
     ($("btn-redo") as HTMLButtonElement).disabled = !history.canRedo;
@@ -496,7 +510,7 @@ export class App {
   private renderHintPanel(view: HintView | null): void {
     const panel = $("hint-panel");
     if (!view) {
-      panel.replaceChildren(...(this.notice ? [el("div", { class: "notice" }, this.notice.message)] : []));
+      panel.replaceChildren(...(this.notice ? [el("div", { class: this.notice.success ? "notice success" : "notice" }, this.notice.message)] : []));
       panel.classList.toggle("visible", this.notice !== null);
       return;
     }
