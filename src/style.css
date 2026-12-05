@@ -259,6 +259,10 @@ body.trial #board svg {
   background: var(--panel);
 }
 
+.hint-main {
+  min-width: 8.5em;
+}
+
 .hint-controls .hint-actions,
 .hint-controls .steps {
   margin: 0.3rem 0 0.4rem;

@@ -64,6 +64,8 @@ export class App {
   private boardResizeObserver: ResizeObserver | null = null;
   private notice: { message: string; highlights: Highlight[]; success?: boolean } | null = null;
   private gestureStarted = false;
+  /** Whether the last hint was just applied, to offer the next one in the same place. */
+  private hintApplied = false;
   private inputMode: InputMode = DEFAULT_INPUT_MODE;
 
   start(): void {
@@ -279,6 +281,7 @@ export class App {
     const wasSolved = session.solved;
     session.solved = session.def.check(session.problem, session.history.state).solved;
     this.hint = null;
+    this.hintApplied = false;
     this.notice = session.solved && !wasSolved ? this.solvedNotice() : null;
     this.saveProgress();
     this.render();
@@ -535,6 +538,12 @@ export class App {
 
   private renderHintPanel(view: HintView | null): void {
     const panel = $("hint-panel");
+    if (!view && !this.notice && this.hintApplied) {
+      const next = this.hintButton("次のヒント", () => this.nextHint());
+      panel.replaceChildren(this.hintControls("ヒント", next), el("p", {}, "盤面に反映しました。"));
+      panel.classList.add("visible", "showing-hint");
+      return;
+    }
     if (!view) {
       panel.replaceChildren(...(this.notice ? [el("div", { class: this.notice.success ? "notice success" : "notice" }, this.notice.message)] : []));
       panel.classList.toggle("visible", this.notice !== null);
@@ -543,30 +552,22 @@ export class App {
     }
     const hint = this.hint!;
     const levels = hintLevels(hint.hint);
-    // Controls come first and keep their slots, so that they stay in place while stepping through.
-    const actions = el("div", { class: "hint-actions" });
-    const more = el("button", { type: "button" }, "もっとヒント") as HTMLButtonElement;
-    more.disabled = hint.level >= levels;
-    more.addEventListener("click", () => this.nextHint());
-    const apply = el("button", { type: "button", class: "primary" }, "盤面に反映") as HTMLButtonElement;
-    const changes = view.applicable;
-    apply.disabled = !changes;
-    if (changes) apply.addEventListener("click", () => this.withGesture(() => this.applyChanges(changes)));
-    const close = el("button", { type: "button" }, "閉じる");
-    close.addEventListener("click", () => {
-      this.hint = null;
-      this.render();
-    });
-    actions.append(more, apply, close);
-    const controls = el("div", { class: "hint-controls" }, el("div", { class: "hint-level" }, levels > 1 ? `ヒント ${hint.level} / ${levels}` : "ヒント"), actions);
-    if (view.steps) {
+    const { steps, applicable } = view;
+    // One button leads through the whole hint: more levels, then the replay, then applying it.
+    let main: HTMLButtonElement;
+    if (hint.level < levels) main = this.hintButton("もっとヒント", () => this.nextHint());
+    else if (steps && steps.current < steps.total) main = this.hintButton("次の手 ▶", () => this.stepHypothesis(1));
+    else if (applicable) main = this.hintButton("盤面に反映", () => this.applyHint(applicable));
+    else main = this.hintButton("もっとヒント", null);
+    const controls = this.hintControls(levels > 1 ? `ヒント ${hint.level} / ${levels}` : "ヒント", main);
+    if (steps) {
       const prev = el("button", { type: "button" }, "◀ 前の手") as HTMLButtonElement;
       const next = el("button", { type: "button" }, "次の手 ▶") as HTMLButtonElement;
-      prev.disabled = view.steps.current === 0;
-      next.disabled = view.steps.current === view.steps.total;
+      prev.disabled = steps.current === 0;
+      next.disabled = steps.current === steps.total;
       prev.addEventListener("click", () => this.stepHypothesis(-1));
       next.addEventListener("click", () => this.stepHypothesis(1));
-      controls.append(el("div", { class: "steps" }, prev, el("span", {}, `${view.steps.current} / ${view.steps.total} 手`), next));
+      controls.append(el("div", { class: "steps" }, prev, el("span", {}, `${steps.current} / ${steps.total} 手`), next));
     }
     const children: Node[] = [controls, el("h3", {}, view.title), ...view.paragraphs.map((p) => el("p", {}, p))];
     const technique = view.example ? this.session!.def.techniques.find((t) => t.id === view.example) : undefined;
@@ -574,6 +575,31 @@ export class App {
     if (example) children.push(example);
     panel.replaceChildren(...children);
     panel.classList.add("visible", "showing-hint");
+  }
+
+  /** The main button of the hint panel, disabled without an action. */
+  private hintButton(label: string, action: (() => void) | null): HTMLButtonElement {
+    const button = el("button", { type: "button", class: "primary hint-main" }, label) as HTMLButtonElement;
+    button.disabled = !action;
+    if (action) button.addEventListener("click", action);
+    return button;
+  }
+
+  /** Controls come first, so that they stay in place while stepping through. */
+  private hintControls(level: string, main: HTMLButtonElement): HTMLElement {
+    const close = el("button", { type: "button" }, "閉じる");
+    close.addEventListener("click", () => {
+      this.hint = null;
+      this.hintApplied = false;
+      this.render();
+    });
+    return el("div", { class: "hint-controls" }, el("div", { class: "hint-level" }, level), el("div", { class: "hint-actions" }, main, close));
+  }
+
+  private applyHint(changes: Change[]): void {
+    this.withGesture(() => this.applyChanges(changes));
+    this.hintApplied = true;
+    this.render();
   }
 
   private stepHypothesis(delta: number): void {
