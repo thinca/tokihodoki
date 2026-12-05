@@ -1,5 +1,5 @@
 import { Grid } from "../../core/grid.ts";
-import type { Change, Side, Technique, TechniqueExample } from "../../core/types.ts";
+import type { Change, Highlight, Side, Technique, TechniqueExample } from "../../core/types.ts";
 import { cellHighlights } from "../common.ts";
 import {
   BLACK,
@@ -7,9 +7,12 @@ import {
   WHITE,
   blocks2x2,
   findRegions,
+  growth,
+  islandDistances,
   reachableCells,
   requiredSize,
   type NurikabeProblem,
+  type Region,
 } from "./model.ts";
 
 type NurikabeTechnique = Technique<NurikabeProblem>;
@@ -176,25 +179,60 @@ const unreachable: NurikabeTechnique = {
   name: "どの島も届かないマス",
   kind: "rule",
   lookFor: "どの数字からも遠く離れたマスを探してみましょう。",
-  description: "どの数字の島からも、大きさの範囲内でたどり着けないマスは白になれません。黒マスです。",
+  description:
+    "どの数字の島からも、大きさの範囲内でたどり着けないマスは白になれません。黒マスです。" +
+    "ほかの数字の島に接するマスは、通ると 2 つの島がつながってしまうので、道の途中には使えません。",
   difficulty: 5,
   *find(problem, state) {
     const whites = findRegions(problem, state, WHITE);
     const reachable = reachableCells(problem, state, whites);
-    const cells: number[] = [];
+    const islands = whites.list.flatMap((region, id) => {
+      const budget = growth(problem, region);
+      if (budget === null) return [];
+      return [
+        {
+          region,
+          budget,
+          avoiding: islandDistances(problem, state, whites, id, true),
+          ignoring: islandDistances(problem, state, whites, id, false, budget),
+        },
+      ];
+    });
     for (let c = 0; c < problem.grid.cellCount; c++) {
-      if (state.cells[c] === UNKNOWN && !reachable[c]) cells.push(c);
-    }
-    for (const cell of cells) {
-      yield {
-        techniqueId: this.id,
-        reasons: [],
-        changes: setAll([cell], BLACK),
-        message: "このマスにはどの島も届かないので、黒マス",
-      };
+      if (state.cells[c] !== UNKNOWN || reachable[c]) continue;
+      yield { techniqueId: this.id, ...unreachableReason(islands, c), changes: setAll([c], BLACK) };
     }
   },
 };
+
+interface IslandReach {
+  region: Region;
+  budget: number;
+  /** Distances along paths that do not touch other numbered islands. */
+  avoiding: Map<number, number>;
+  /** Distances within the budget along any path. */
+  ignoring: Map<number, number>;
+}
+
+/** Names the island that comes closest, so that the player can check why it falls short. */
+function unreachableReason(islands: IslandReach[], cell: number): { reasons: Highlight[]; message: string } {
+  const blocked = islands.filter((i) => i.ignoring.has(cell));
+  if (blocked.length > 0) {
+    return {
+      reasons: cellHighlights(blocked.flatMap((i) => i.region.cells), "reason"),
+      message: "光っている島は距離では届きますが、途中でほかの数字の島に接してしまうので届きません。ほかの島も届かないので、黒マス",
+    };
+  }
+  const shortfall = (i: IslandReach) => i.avoiding.get(cell)! - i.budget;
+  const nearest = islands.filter((i) => i.avoiding.has(cell)).sort((a, b) => shortfall(a) - shortfall(b))[0];
+  if (!nearest) return { reasons: [], message: "このマスへ通じる道がどの島にもないので、黒マス" };
+  return {
+    reasons: cellHighlights(nearest.region.cells, "reason"),
+    message:
+      `光っている島はあと ${nearest.budget} マスしか広げられませんが、このマスまで届くには ${nearest.avoiding.get(cell)} マス必要です。` +
+      "ほかの島も届かないので、黒マス",
+  };
+}
 
 const lastCell: NurikabeTechnique = {
   id: "nurikabe.last-cell",
