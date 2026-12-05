@@ -72,6 +72,10 @@ select {
   button:hover:not(:disabled) {
     background: #f0f4fa;
   }
+
+  button.primary:hover:not(:disabled) {
+    background: #245a93;
+  }
 }
 
 button:disabled {
