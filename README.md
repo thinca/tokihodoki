@@ -39,7 +39,7 @@ A puzzle can mark some changes as key changes (`isKeyChange`, e.g. lines rather 
 Hints are computed in `src/core/engine.ts`:
 
 - Techniques are tried in ascending `difficulty`. The first one that decides something becomes the hint.
-- If no technique applies, undecided elements are assumed to take each candidate value and propagated with the techniques, in the order a player would try them. The first assumption reaching a contradiction within a few steps becomes the hint, or the one reaching it soonest if there is none.
+- If no technique applies, undecided elements are assumed to take each candidate value and propagated with the techniques, in the order a player would try them. The first assumption reaching a contradiction within a few steps becomes the hint, or the one reaching it soonest if there is none. Its deductions are then reduced to those the contradiction needs, by leaving each one out in turn and checking that the rest still follow and still reach a contradiction.
 - "ミスチェック" solves the puzzle from the initial state with the same sound deductions and compares it with the player's board.
 
 ## Architecture

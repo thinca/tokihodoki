@@ -53,6 +53,12 @@ function conflictOf(state: BoardState, change: Change): boolean {
   return current !== 0 && current !== change.value;
 }
 
+function conflictContradiction(deduction: Deduction, conflict: Change): Contradiction {
+  return {
+    message: `${deduction.message}が、すでに別の状態に決まっています。`,
+    highlights: [...deduction.reasons, ...highlightsOfChanges([conflict], "error")],
+  };
+}
 
 /**
  * Applies deductions until no technique finds anything.
@@ -83,16 +89,7 @@ export function propagate<P extends Problem>(
         const effective = deduction.changes.filter((ch) => state[ch.layer][ch.index] !== ch.value);
         if (effective.length === 0) continue;
         const conflict = effective.find((ch) => conflictOf(state, ch));
-        if (conflict) {
-          return {
-            state,
-            steps,
-            contradiction: {
-              message: `${deduction.message}が、すでに別の状態に決まっています。`,
-              highlights: [...deduction.reasons, ...highlightsOfChanges([conflict], "error")],
-            },
-          };
-        }
+        if (conflict) return { state, steps, contradiction: conflictContradiction(deduction, conflict) };
         for (const ch of effective) state[ch.layer][ch.index] = ch.value;
         steps.push({ ...deduction, changes: effective });
         progressed = true;
@@ -253,6 +250,67 @@ export function findHypothesis<P extends Problem>(
   return best;
 }
 
+/** A contradiction on the board, or a deduction that would change a decided element. */
+function detectContradiction<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState): Contradiction | null {
+  const contradiction = def.findContradiction(problem, state);
+  if (contradiction) return contradiction;
+  for (const technique of sortedTechniques(def)) {
+    for (const deduction of technique.find(problem, state)) {
+      const conflict = deduction.changes.find((ch) => conflictOf(state, ch));
+      if (conflict) return conflictContradiction(deduction, conflict);
+    }
+  }
+  return null;
+}
+
+/** The changes of `step` still to be made on `state`, or null if its technique no longer finds them there. */
+function rederive<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, step: Deduction): Change[] | null {
+  const pending = step.changes.filter((ch) => state[ch.layer][ch.index] !== ch.value);
+  if (pending.some((ch) => conflictOf(state, ch))) return null;
+  if (pending.length === 0) return pending;
+  const technique = def.techniques.find((t) => t.id === step.techniqueId);
+  if (!technique) return null;
+  const found = new Set<string>();
+  for (const deduction of technique.find(problem, state)) {
+    for (const ch of deduction.changes) found.add(`${ch.layer}:${ch.index}:${ch.value}`);
+  }
+  return pending.every((ch) => found.has(`${ch.layer}:${ch.index}:${ch.value}`)) ? pending : null;
+}
+
+const MAX_STEPS_TO_SIMPLIFY = 60;
+
+/**
+ * Drops deductions the contradiction does not need. Propagation applies everything it finds,
+ * including deductions elsewhere on the board, which only distract when replaying the hint.
+ * Each deduction is tried out in turn, keeping it out if the rest still re-derive and still
+ * reach a contradiction.
+ */
+function simplifyHypothesis<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, hypothesis: Hypothesis): Hypothesis {
+  const { assumption, steps } = hypothesis;
+  if (steps.length > MAX_STEPS_TO_SIMPLIFY) return hypothesis;
+  const replay = (indices: number[]) => {
+    const board = cloneState(state);
+    board[assumption.layer][assumption.index] = assumption.value;
+    const kept: Deduction[] = [];
+    for (const i of indices) {
+      const changes = rederive(def, problem, board, steps[i]);
+      if (!changes) return null;
+      if (changes.length === 0) continue;
+      for (const ch of changes) board[ch.layer][ch.index] = ch.value;
+      kept.push({ ...steps[i], changes });
+    }
+    const contradiction = detectContradiction(def, problem, board);
+    return contradiction ? { steps: kept, contradiction, hypotheticalState: board } : null;
+  };
+  let indices = steps.map((_, i) => i);
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const without = indices.filter((k) => k !== i);
+    if (replay(without)) indices = without;
+  }
+  const simplified = replay(indices);
+  return simplified ? { ...hypothesis, ...simplified } : hypothesis;
+}
+
 export function findHint<P extends Problem>(
   def: PuzzleDefinition<P>,
   problem: P,
@@ -274,7 +332,7 @@ export function findHint<P extends Problem>(
     };
   }
   const hypothesis = findHypothesis(def, problem, state, options);
-  if (hypothesis) return { type: "hypothesis", hypothesis };
+  if (hypothesis) return { type: "hypothesis", hypothesis: simplifyHypothesis(def, problem, state, hypothesis) };
   return { type: "stuck" };
 }
 
