@@ -5,6 +5,8 @@ import { parsePzprUrl, type PzprUrl } from "../core/pzpr-url.ts";
 import { TECHNIQUE_KIND_LABELS, statesEqual, type BoardState, type Change, type Highlight, type Layer, type InputAction, type InputContext, type Problem, type PuzzleDefinition } from "../core/types.ts";
 import { findPuzzleByPzprId, puzzles } from "../puzzles/registry.ts";
 import { samples } from "../samples.ts";
+import { renderExample } from "./example.ts";
+import { drawHighlights } from "./highlights.ts";
 import { SvgBuilder } from "./svg.ts";
 
 interface Session {
@@ -431,7 +433,10 @@ export class App {
         if (techniques.length === 0) return [];
         return [
           el("h3", {}, TECHNIQUE_KIND_LABELS[kind]),
-          ...techniques.map((t) => el("details", { "data-technique": t.id }, el("summary", {}, t.name), el("p", {}, t.description))),
+          ...techniques.map((t) => {
+            const example = renderExample(def, t);
+            return el("details", { "data-technique": t.id }, el("summary", {}, t.name), el("p", {}, t.description), ...(example ? [example] : []));
+          }),
         ];
       }),
     );
@@ -481,25 +486,7 @@ export class App {
       history.isTrial(layer, index) && state[layer][index] === history.state[layer][index];
     def.draw(svg, { problem, state, cursor: session.cursor, hypothetical, isTrial });
     if (!hypothetical) this.drawTrialMarkers(session);
-    svg.group("highlight-cells", () => {
-      for (const h of highlights) {
-        if (h.kind !== "cell") continue;
-        const { r, c } = grid.cellPosition(h.index);
-        svg.rect(c, r, 1, 1, { class: `hl hl-${h.role}` });
-      }
-    });
-    svg.group("highlight-edges", () => {
-      for (const h of highlights) {
-        if (h.kind === "edge") {
-          const { r, c, horizontal } = grid.edgePosition(h.index);
-          if (horizontal) svg.line(c, r, c + 1, r, { class: `hl-edge hl-${h.role}` });
-          else svg.line(c, r, c, r + 1, { class: `hl-edge hl-${h.role}` });
-        } else if (h.kind === "vertex") {
-          const { r, c } = grid.vertexPosition(h.index);
-          svg.circle(c, r, 0.16, { class: `hl-vertex hl-${h.role}` });
-        }
-      }
-    });
+    drawHighlights(svg, grid, highlights);
   }
 
   private drawTrialMarkers({ svg, problem, history }: Session): void {
@@ -533,6 +520,9 @@ export class App {
       el("h3", {}, view.title),
       ...view.paragraphs.map((p) => el("p", {}, p)),
     ];
+    const technique = view.example ? this.session!.def.techniques.find((t) => t.id === view.example) : undefined;
+    const example = technique && renderExample(this.session!.def, technique);
+    if (example) children.push(example);
     if (view.steps) {
       const prev = el("button", { type: "button" }, "◀ 前の手");
       const next = el("button", { type: "button" }, "次の手 ▶");

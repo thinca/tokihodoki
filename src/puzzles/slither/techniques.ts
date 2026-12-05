@@ -1,4 +1,5 @@
-import type { BoardState, Change, Technique } from "../../core/types.ts";
+import { Grid } from "../../core/grid.ts";
+import type { BoardState, Change, Side, Technique, TechniqueExample } from "../../core/types.ts";
 import {
   CROSS,
   LINE,
@@ -14,6 +15,17 @@ import {
 
 type SlitherTechnique = Technique<SlitherProblem>;
 
+/** An example board from rows of clues ("." for none), with edges set by `setup`. */
+export function slitherExample(rows: string[], open: Side[], setup?: (grid: Grid, state: BoardState) => void): TechniqueExample<SlitherProblem> {
+  const grid = new Grid(rows[0].length, rows.length);
+  const clues = rows.flatMap((row) => [...row].map((ch) => (ch === "." ? -1 : Number(ch))));
+  const state: BoardState = { cells: new Array(grid.cellCount).fill(0), edges: new Array(grid.edgeCount).fill(UNKNOWN) };
+  setup?.(grid, state);
+  return { problem: { grid, clues }, state, open };
+}
+
+const ALL_SIDES: Side[] = ["top", "bottom", "left", "right"];
+
 function setAll(edges: number[], value: number): Change[] {
   return edges.map((index) => ({ layer: "edges", index, value }));
 }
@@ -24,6 +36,7 @@ const zero: SlitherTechnique = {
   kind: "pattern",
   lookFor: "0 が書かれたマスを探してみましょう。",
   description: "0 のマスのまわりの 4 辺には線が引けません。すべて × を付けましょう。",
+  example: () => slitherExample(["...", ".0.", "..."], ALL_SIDES),
   difficulty: 1,
   *find({ grid, clues }, state) {
     for (let c = 0; c < grid.cellCount; c++) {
@@ -164,6 +177,7 @@ const corner: SlitherTechnique = {
   description:
     "マスの角で、線を通せる辺がそのマスの 2 辺だけになっている場合、その 2 辺は「両方とも線」か「両方とも ×」のどちらかです。" +
     "1 なら両方 ×、3 なら両方とも線になります。盤面の四隅にある 1 や 3 が代表例です。",
+  example: () => slitherExample(["3.", ".."], ["bottom", "right"]),
   difficulty: 4,
   *find({ grid, clues }, state) {
     for (let c = 0; c < grid.cellCount; c++) {
@@ -203,6 +217,7 @@ const adjacentThrees: SlitherTechnique = {
   lookFor: "縦か横に隣り合っている 3 を探してみましょう。",
   description:
     "3 が縦か横に隣り合っていると、その間の辺と、両側の外側の辺（間の辺と平行な辺）はすべて線になります。",
+  example: () => slitherExample(["....", ".33.", "...."], ALL_SIDES),
   difficulty: 5,
   *find({ grid, clues }, state) {
     for (let a = 0; a < grid.cellCount; a++) {
@@ -248,6 +263,7 @@ const diagonalThrees: SlitherTechnique = {
   kind: "pattern",
   lookFor: "斜めに並んでいる 3 を探してみましょう。",
   description: "3 が斜めに隣り合っていると、それぞれの 3 の外側の角の 2 辺（向かい合う角から遠い 2 辺）は線になります。",
+  example: () => slitherExample(["....", ".3..", "..3.", "...."], ALL_SIDES),
   difficulty: 5,
   *find({ grid, clues }, state) {
     for (let a = 0; a < grid.cellCount; a++) {
@@ -326,6 +342,10 @@ const cornerEntry: SlitherTechnique = {
   description:
     "マスの角に外から線が 1 本だけ来ていて、ほかの方向がすべて × なら、線はそのマスの角の 2 辺のどちらか 1 本へ進みます。" +
     "3 なら残りの 2 本は角の反対側の 2 辺なので、そこが線になります。1 なら角の反対側の 2 辺は × になります。",
+  example: () => slitherExample(["...", ".3.", "..."], ALL_SIDES, (grid, state) => {
+      state.edges[grid.hEdge(1, 0)] = LINE;
+      state.edges[grid.vEdge(0, 1)] = CROSS;
+    }),
   difficulty: 4,
   *find({ grid, clues }, state) {
     for (let c = 0; c < grid.cellCount; c++) {
@@ -427,6 +447,7 @@ const twoCorners: SlitherTechnique = {
     "ある角が「両方とも線か両方とも ×」なら、となりの角は「どちらか 1 本だけ」に、対角の角は同じく「両方とも線か両方とも ×」になります。" +
     "ある角が「どちらか 1 本だけ」なら、対角の角も「どちらか 1 本だけ」です。「どちらか 1 本だけ」の角では、交点から外へ出る線もちょうど 1 本になります。" +
     "盤面の隅の 2 では、隅から伸びる外周の 2 辺が線になります。",
+  example: () => slitherExample(["2.", ".."], ["bottom", "right"]),
   difficulty: 5,
   *find({ grid, clues }, state) {
     const opposite = [3, 2, 1, 0];

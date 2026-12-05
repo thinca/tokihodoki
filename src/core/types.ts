@@ -57,6 +57,16 @@ export type TechniqueKind = "rule" | "pattern";
 
 export const TECHNIQUE_KIND_LABELS: Record<TechniqueKind, string> = { rule: "基本ルール", pattern: "定石" };
 
+export type Side = "top" | "bottom" | "left" | "right";
+
+/** A small board illustrating a technique: `find` applied to it yields the deduction to show. */
+export interface TechniqueExample<P extends Problem> {
+  problem: P;
+  state: BoardState;
+  /** Sides cut out of a larger board rather than lying on the border. */
+  open?: Side[];
+}
+
 export interface Technique<P extends Problem> {
   id: string;
   name: string;
@@ -64,6 +74,7 @@ export interface Technique<P extends Problem> {
   /** What to look for on the board, without telling where. */
   lookFor: string;
   description: string;
+  example?(): TechniqueExample<P>;
   /** Smaller is easier. Techniques are tried in ascending order. */
   difficulty: number;
   /** Yields deductions available on the given state. Every change must target an undecided element. */

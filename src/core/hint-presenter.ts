@@ -9,6 +9,8 @@ export interface HintView {
   hypotheticalState?: BoardState;
   /** Changes that can be applied to the player's board at this level. */
   applicable?: Change[];
+  /** Technique whose example board to show. */
+  example?: string;
   /** Related technique ids, to show their descriptions. */
   techniqueIds: string[];
   /** Step navigation for hypothesis replay. */
@@ -98,6 +100,7 @@ export function presentHint(
           title: `${TECHNIQUE_KIND_LABELS[technique.kind]}「${technique.name}」`,
           paragraphs: [technique.description],
           highlights: [...deduction.reasons, ...asFocus(targets)],
+          example: technique.id,
           techniqueIds: [technique.id],
         };
       }

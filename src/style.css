@@ -302,6 +302,19 @@ body.solved #board svg {
   color: var(--accent);
 }
 
+svg.technique-example {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0.4rem 0 0.2rem 1rem;
+  background: #fff;
+  border-radius: 4px;
+}
+
+#hint-panel svg.technique-example {
+  margin-left: 0;
+}
+
 #techniques details p {
   margin: 0.3rem 0 0.2rem 1rem;
   line-height: 1.5;

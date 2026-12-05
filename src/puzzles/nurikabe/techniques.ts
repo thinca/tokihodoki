@@ -1,4 +1,5 @@
-import type { Change, Technique } from "../../core/types.ts";
+import { Grid } from "../../core/grid.ts";
+import type { Change, Side, Technique, TechniqueExample } from "../../core/types.ts";
 import { cellHighlights } from "../common.ts";
 import {
   BLACK,
@@ -13,6 +14,13 @@ import {
 
 type NurikabeTechnique = Technique<NurikabeProblem>;
 
+/** An example board from rows of clues ("." for none). */
+function nurikabeExample(rows: string[], open: Side[]): TechniqueExample<NurikabeProblem> {
+  const grid = new Grid(rows[0].length, rows.length);
+  const clues = rows.flatMap((row) => [...row].map((ch) => (ch === "." ? -1 : Number(ch))));
+  return { problem: { grid, clues }, state: { cells: clues.map((clue) => (clue === -1 ? UNKNOWN : WHITE)), edges: [] }, open };
+}
+
 function setAll(cells: Iterable<number>, value: number): Change[] {
   return [...cells].map((index) => ({ layer: "cells", index, value }));
 }
@@ -23,6 +31,7 @@ const one: NurikabeTechnique = {
   kind: "pattern",
   lookFor: "1 が書かれたマスを探してみましょう。",
   description: "1 の島はそのマスだけで完成しています。上下左右のマスはすべて黒マスになります。",
+  example: () => nurikabeExample(["...", ".1.", "..."], ["top", "bottom", "left", "right"]),
   difficulty: 1,
   *find(problem, state) {
     const { grid, clues } = problem;
@@ -195,6 +204,7 @@ const lastCell: NurikabeTechnique = {
   description:
     "あと 1 マス広がれば完成する島では、広がる先の候補のどれとも隣り合うマスは黒マスです。" +
     "島がどちらに広がっても、そのマスは完成した島に接するためです。2 の斜めのマスが代表例です。",
+  example: () => nurikabeExample(["2..", "...", "..."], ["bottom", "right"]),
   difficulty: 3,
   *find(problem, state) {
     const { grid } = problem;

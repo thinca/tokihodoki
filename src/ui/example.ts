@@ -1,0 +1,71 @@
+import type { Grid } from "../core/grid.ts";
+import { highlightsOfChanges } from "../core/engine.ts";
+import { cloneState, type Highlight, type Problem, type PuzzleDefinition, type Technique } from "../core/types.ts";
+import { drawHighlights } from "./highlights.ts";
+import { SvgBuilder } from "./svg.ts";
+
+const MARGIN = 0.35;
+/** Pixels per cell, smaller than the board. */
+const CELL_SIZE = 36;
+
+interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+function extentOf(grid: Grid, h: Highlight): Box {
+  if (h.kind === "cell") {
+    const { r, c } = grid.cellPosition(h.index);
+    return { left: c, top: r, right: c + 1, bottom: r + 1 };
+  }
+  if (h.kind === "edge") {
+    const { r, c, horizontal } = grid.edgePosition(h.index);
+    return horizontal ? { left: c, top: r, right: c + 1, bottom: r } : { left: c, top: r, right: c, bottom: r + 1 };
+  }
+  const { r, c } = grid.vertexPosition(h.index);
+  return { left: c, top: r, right: c, bottom: r };
+}
+
+/** Draws the example of a technique with the deduction applied, or null if it has none. */
+export function renderExample(def: PuzzleDefinition<Problem>, technique: Technique<Problem>): SVGSVGElement | null {
+  const example = technique.example?.();
+  if (!example) return null;
+  const { problem, state, open = [] } = example;
+  const [deduction] = technique.find(problem, state);
+  if (!deduction) return null;
+  const after = cloneState(state);
+  for (const ch of deduction.changes) after[ch.layer][ch.index] = ch.value;
+  const { grid } = problem;
+  const svg = new SvgBuilder(grid.cols, grid.rows, 48, MARGIN);
+  def.draw(svg, { problem, state: after, cursor: null, hypothetical: false, isTrial: () => false });
+  const highlights = [...deduction.reasons, ...highlightsOfChanges(deduction.changes, "target")];
+  drawHighlights(svg, grid, highlights);
+
+  // A frame on a side cut out of a larger board would read as the border of the board.
+  svg.root.querySelector(".grid-frame")?.remove();
+  svg.group("example-frame", () => {
+    const attrs = { class: "grid-frame" };
+    if (!open.includes("top")) svg.line(0, 0, grid.cols, 0, attrs);
+    if (!open.includes("bottom")) svg.line(0, grid.rows, grid.cols, grid.rows, attrs);
+    if (!open.includes("left")) svg.line(0, 0, 0, grid.rows, attrs);
+    if (!open.includes("right")) svg.line(grid.cols, 0, grid.cols, grid.rows, attrs);
+  });
+
+  const needed = highlights.map((h) => extentOf(grid, h));
+  const view: Box = {
+    left: open.includes("left") ? Math.min(...needed.map((b) => b.left)) - MARGIN : -MARGIN,
+    top: open.includes("top") ? Math.min(...needed.map((b) => b.top)) - MARGIN : -MARGIN,
+    right: open.includes("right") ? Math.max(...needed.map((b) => b.right)) + MARGIN : grid.cols + MARGIN,
+    bottom: open.includes("bottom") ? Math.max(...needed.map((b) => b.bottom)) + MARGIN : grid.rows + MARGIN,
+  };
+  const u = svg.unit;
+  const width = view.right - view.left;
+  const height = view.bottom - view.top;
+  svg.root.setAttribute("viewBox", `${(view.left + MARGIN) * u} ${(view.top + MARGIN) * u} ${width * u} ${height * u}`);
+  svg.root.setAttribute("width", String(width * CELL_SIZE));
+  svg.root.setAttribute("height", String(height * CELL_SIZE));
+  svg.root.classList.add("technique-example");
+  return svg.root;
+}

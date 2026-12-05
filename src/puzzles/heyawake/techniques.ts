@@ -1,8 +1,22 @@
-import type { BoardState, Change, Technique } from "../../core/types.ts";
+import { Grid } from "../../core/grid.ts";
+import type { BoardState, Change, Side, Technique, TechniqueExample } from "../../core/types.ts";
 import { cellHighlights } from "../common.ts";
-import { BLACK, UNKNOWN, WHITE, countIn, whiteRun, whitesConnected, type HeyawakeProblem, type Room } from "./model.ts";
+import { BLACK, UNKNOWN, WHITE, countIn, createHeyawakeProblem, whiteRun, whitesConnected, type HeyawakeProblem, type Room } from "./model.ts";
 
 type HeyawakeTechnique = Technique<HeyawakeProblem>;
+
+/** An example board from rows of room letters, with the clue of each letter. */
+function heyawakeExample(rows: string[], clues: Record<string, number>, open: Side[] = []): TechniqueExample<HeyawakeProblem> {
+  const grid = new Grid(rows[0].length, rows.length);
+  const label = rows.join("");
+  const borders = new Set<number>();
+  for (let c = 0; c < grid.cellCount; c++) {
+    for (const n of grid.cellNeighbors[c]) if (label[c] !== label[n]) borders.add(grid.edgeBetween(c, n));
+  }
+  const order = [...new Set(label)];
+  const problem = createHeyawakeProblem(grid, borders, order.map((ch) => clues[ch] ?? -1));
+  return { problem, state: { cells: new Array(grid.cellCount).fill(UNKNOWN), edges: [] }, open };
+}
 
 function setAll(cells: Iterable<number>, value: number): Change[] {
   return [...cells].map((index) => ({ layer: "cells", index, value }));
@@ -18,6 +32,7 @@ const zero: HeyawakeTechnique = {
   kind: "pattern",
   lookFor: "0 が書かれた部屋を探してみましょう。",
   description: "0 の部屋には黒マスが入りません。部屋のマスはすべて白マスです。",
+  example: () => heyawakeExample(["aab", "aab", "ccc"], { a: 0 }, ["bottom", "right"]),
   difficulty: 1,
   *find(problem, state) {
     for (const room of problem.rooms) {
@@ -192,6 +207,7 @@ const roomPlacement: HeyawakeTechnique = {
   description:
     "小さな部屋では、黒マスを隣り合わせずに置く方法は限られます。考えられる置き方をすべて比べて、どの置き方でも黒（または白）になるマスを決めましょう。" +
     "例えば 1×3 の部屋の 2 は両端が黒になります。",
+  example: () => heyawakeExample(["bbbbb", "baaab", "bbbbb"], { a: 2 }, ["top", "bottom", "left", "right"]),
   difficulty: 5,
   *find(problem, state) {
     for (const room of problem.rooms) {
@@ -247,6 +263,7 @@ const corner22: HeyawakeTechnique = {
   description:
     "盤面の隅にある 2×2 の部屋の 2 は、隅のマスとその対角のマスが黒マスになります。" +
     "もう一方の対角に黒マスを置くと、隅のマスが黒マスに囲まれて白マスが分断されるためです。",
+  example: () => heyawakeExample(["aab", "aab", "ccb"], { a: 2 }, ["bottom", "right"]),
   difficulty: 3,
   *find(problem, state) {
     const { grid } = problem;
@@ -291,6 +308,7 @@ const edge23: HeyawakeTechnique = {
   description:
     "長い辺が盤面の外周に接している 2×3 の部屋の 3 は、外周側の中央と内側の両端が黒マスになります。" +
     "逆の互い違いに置くと、外周側の中央の白マスが黒マスと外周に囲まれて閉じ込められてしまうためです。",
+  example: () => heyawakeExample(["bbbbb", "baaab", "baaab"], { a: 3 }, ["top", "left", "right"]),
   difficulty: 3,
   *find(problem, state) {
     for (const room of problem.rooms) {

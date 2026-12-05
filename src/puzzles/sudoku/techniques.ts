@@ -1,6 +1,7 @@
+import { Grid } from "../../core/grid.ts";
 import type { BoardState, Technique } from "../../core/types.ts";
 import { cellHighlights } from "../common.ts";
-import { EMPTY, candidates, houseLabel, type HouseKind, type SudokuProblem } from "./model.ts";
+import { EMPTY, candidates, createSudokuProblem, houseLabel, type HouseKind, type SudokuProblem } from "./model.ts";
 
 type SudokuTechnique = Technique<SudokuProblem>;
 
@@ -96,6 +97,14 @@ const lockedCandidates: SudokuTechnique = {
     "ブロックの中で、ある数字を置ける場所が 1 つの行（または列）に並んでいれば、その数字はその行のどこかに必ず入ります。" +
     "そのため、その行のブロック外のマスにはその数字は入りません。行（または列）からブロックへの向きでも同じことが言えます。" +
     "こうして候補を減らすと、唯一の場所やマスに入る数字が 1 つの形が見つかります。",
+  example: () => {
+    const grid = new Grid(4, 4);
+    const clues = new Array<number>(16).fill(-1);
+    clues[grid.cell(1, 0)] = 2;
+    clues[grid.cell(1, 1)] = 3;
+    clues[grid.cell(3, 2)] = 1;
+    return { problem: createSudokuProblem(grid, clues), state: { cells: clues.map((c) => (c === -1 ? EMPTY : c)), edges: [] } };
+  },
   difficulty: 4,
   *find(problem, state) {
     const { houses, size } = problem;
