@@ -67,8 +67,15 @@ select {
   cursor: pointer;
 }
 
-button:hover:not(:disabled) {
-  background: #f0f4fa;
+button,
+select {
+  touch-action: manipulation;
+}
+
+@media (hover: hover) {
+  button:hover:not(:disabled) {
+    background: #f0f4fa;
+  }
 }
 
 button:disabled {
@@ -101,6 +108,8 @@ main {
   height: auto;
   touch-action: none;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   background: #fff;
   border-radius: 8px;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
@@ -262,6 +271,109 @@ body.trial #board svg {
   margin: 0.3rem 0 0.2rem 1rem;
   line-height: 1.5;
   color: #444;
+}
+
+@media (pointer: coarse) {
+  button,
+  select {
+    min-height: 2.6rem;
+    padding: 0.4rem 0.8rem;
+  }
+
+  #keypad button {
+    min-width: 2.8rem;
+  }
+}
+
+@media (max-width: 720px) {
+  header {
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
+  }
+
+  header h1 {
+    font-size: 1rem;
+  }
+
+  #import-form {
+    display: contents;
+  }
+
+  #sample-select {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  #import-url {
+    order: 1;
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  #import-form button {
+    order: 2;
+  }
+
+  header::after {
+    content: "";
+    order: 0;
+    flex-basis: 100%;
+    height: 0;
+  }
+
+  #toolbar,
+  #trial-toolbar,
+  #trial-controls:not([hidden]) {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.4rem;
+  }
+
+  #trial-controls {
+    grid-column: 1 / -1;
+  }
+
+  #keypad {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 0.4rem;
+  }
+
+  #toolbar button,
+  #trial-toolbar button {
+    padding-inline: 0.3rem;
+  }
+
+  main {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.75rem;
+    padding: 0.5rem;
+  }
+
+  #board-area,
+  #side {
+    flex: none;
+  }
+
+  #board {
+    width: 100%;
+  }
+
+  #board svg {
+    display: block;
+    margin: 0 auto;
+    width: min(100%, calc(70vh * var(--aspect, 1)));
+  }
+
+  /* Controls used while solving come right below the board; reading material goes last. */
+  #puzzle-info {
+    order: 1;
+  }
+
+  #techniques {
+    order: 2;
+  }
 }
 
 /* Board */
