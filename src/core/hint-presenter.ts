@@ -1,5 +1,5 @@
 import { highlightsOfChanges, type Hint } from "./engine.ts";
-import { cloneState, type BoardState, type Change, type Highlight, type Layer, type Problem, type PuzzleDefinition } from "./types.ts";
+import { TECHNIQUE_KIND_LABELS, cloneState, type BoardState, type Change, type Highlight, type Layer, type Problem, type PuzzleDefinition } from "./types.ts";
 
 export interface HintView {
   title: string;
@@ -51,7 +51,7 @@ export function presentHint(
     case "stuck":
       return {
         title: "ヒントが見つかりません",
-        paragraphs: ["現在の盤面に使える定石や、すぐに矛盾が見つかる仮定を見つけられませんでした。"],
+        paragraphs: ["現在の盤面に使える基本ルールや定石も、すぐに矛盾が見つかる仮定も見つけられませんでした。"],
         highlights: [],
         techniqueIds: [],
       };
@@ -75,7 +75,7 @@ export function presentHint(
       }
       if (level === 2) {
         return {
-          title: `定石「${technique.name}」`,
+          title: `${TECHNIQUE_KIND_LABELS[technique.kind]}「${technique.name}」`,
           paragraphs: [technique.description],
           highlights: [...deduction.reasons, ...asFocus(targets)],
           techniqueIds: [technique.id],
@@ -83,7 +83,7 @@ export function presentHint(
       }
       const values = [...new Set(deduction.changes.map((ch) => describe(def, ch.layer, ch.value)))].join("・");
       return {
-        title: `定石「${technique.name}」`,
+        title: `${TECHNIQUE_KIND_LABELS[technique.kind]}「${technique.name}」`,
         paragraphs: [`${deduction.message}。`, `色の付いた場所は ${values} に決まります。`],
         highlights: [...deduction.reasons, ...targets],
         applicable: deduction.changes,
@@ -98,7 +98,7 @@ export function presentHint(
         return {
           title: "仮定を置いてみましょう",
           paragraphs: [
-            "今の盤面では、定石だけで確定できる場所が見つかりません。",
+            "今の盤面では、基本ルールや定石だけで確定できる場所が見つかりません。",
             "光っている場所の状態を仮に決めて、その先を考えてみましょう。",
           ],
           highlights: asFocus(assumed),
@@ -109,7 +109,7 @@ export function presentHint(
         return {
           title: "この仮定を試してみましょう",
           paragraphs: [
-            `ここを ${describe(def, assumption.layer, assumption.value)} だと仮定して、定石で進めてみましょう。`,
+            `ここを ${describe(def, assumption.layer, assumption.value)} だと仮定して、基本ルールや定石で進めてみましょう。`,
             `${steps.length + 1} 手ほどで矛盾が見つかるはずです。`,
           ],
           highlights: assumed,

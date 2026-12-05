@@ -21,6 +21,7 @@ function setAll(edges: number[], value: number): Change[] {
 const zero: SlitherTechnique = {
   id: "slither.zero",
   name: "0 のまわり",
+  kind: "pattern",
   description: "0 のマスのまわりの 4 辺には線が引けません。すべて × を付けましょう。",
   difficulty: 1,
   *find({ grid, clues }, state) {
@@ -41,6 +42,7 @@ const zero: SlitherTechnique = {
 const cellSatisfied: SlitherTechnique = {
   id: "slither.cell-satisfied",
   name: "数字を満たしたら残りは ×",
+  kind: "rule",
   description: "数字の本数だけ線が引かれたマスでは、残りの辺はすべて × になります。",
   difficulty: 2,
   *find({ grid, clues }, state) {
@@ -62,6 +64,7 @@ const cellSatisfied: SlitherTechnique = {
 const cellNeedsAll: SlitherTechnique = {
   id: "slither.cell-needs-all",
   name: "残りの辺すべてが線",
+  kind: "rule",
   description: "数字に足りない線の本数と、未確定の辺の数が等しければ、未確定の辺はすべて線になります。",
   difficulty: 2,
   *find({ grid, clues }, state) {
@@ -83,6 +86,7 @@ const cellNeedsAll: SlitherTechnique = {
 const vertexFull: SlitherTechnique = {
   id: "slither.vertex-full",
   name: "交点に線は 2 本まで",
+  kind: "rule",
   description: "線は枝分かれしないので、2 本の線が集まった点からはもう線を出せません。",
   difficulty: 3,
   *find({ grid }, state) {
@@ -103,6 +107,7 @@ const vertexFull: SlitherTechnique = {
 const deadEnd: SlitherTechnique = {
   id: "slither.dead-end",
   name: "行き止まりには線を引かない",
+  kind: "rule",
   description: "線を引ける方向が 1 つしか残っていない点は、そこに線を引くと行き止まりになります。その辺は × です。",
   difficulty: 3,
   *find({ grid }, state) {
@@ -123,6 +128,7 @@ const deadEnd: SlitherTechnique = {
 const extend: SlitherTechnique = {
   id: "slither.extend",
   name: "線の延長",
+  kind: "rule",
   description: "線の端は必ずどこかに続きます。進める方向が 1 つしかなければ、そちらに線を延ばしましょう。",
   difficulty: 3,
   *find({ grid }, state) {
@@ -147,6 +153,7 @@ const extend: SlitherTechnique = {
 const corner: SlitherTechnique = {
   id: "slither.corner",
   name: "角の 1 と 3",
+  kind: "pattern",
   description:
     "マスの角で、線を通せる辺がそのマスの 2 辺だけになっている場合、その 2 辺は「両方とも線」か「両方とも ×」のどちらかです。" +
     "1 なら両方 ×、3 なら両方とも線になります。盤面の四隅にある 1 や 3 が代表例です。",
@@ -185,6 +192,7 @@ const corner: SlitherTechnique = {
 const adjacentThrees: SlitherTechnique = {
   id: "slither.adjacent-33",
   name: "隣り合う 3",
+  kind: "pattern",
   description:
     "3 が縦か横に隣り合っていると、その間の辺と、両側の外側の辺（間の辺と平行な辺）はすべて線になります。",
   difficulty: 5,
@@ -229,6 +237,7 @@ function hasClueOutside(grid: SlitherProblem["grid"], clues: number[], a: number
 const diagonalThrees: SlitherTechnique = {
   id: "slither.diagonal-33",
   name: "斜めに並ぶ 3",
+  kind: "pattern",
   description: "3 が斜めに隣り合っていると、それぞれの 3 の外側の角の 2 辺（向かい合う角から遠い 2 辺）は線になります。",
   difficulty: 5,
   *find({ grid, clues }, state) {
@@ -257,6 +266,7 @@ const diagonalThrees: SlitherTechnique = {
 const avoidSmallLoop: SlitherTechnique = {
   id: "slither.avoid-small-loop",
   name: "小さなループを作らない",
+  kind: "rule",
   description:
     "ループは 1 つだけです。同じ線の両端をつなぐと輪が閉じてしまうので、ほかに線や満たされていない数字が残っているなら、その辺は × です。",
   difficulty: 6,

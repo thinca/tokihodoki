@@ -2,7 +2,7 @@ import { findHint, findMistakes, solve, type Hint } from "../core/engine.ts";
 import { hintLevels, presentHint, type HintView } from "../core/hint-presenter.ts";
 import { PlayHistory, type SavedProgress } from "../core/play-history.ts";
 import { parsePzprUrl, type PzprUrl } from "../core/pzpr-url.ts";
-import { statesEqual, type BoardState, type Change, type Highlight, type Layer, type InputAction, type InputContext, type Problem, type PuzzleDefinition } from "../core/types.ts";
+import { TECHNIQUE_KIND_LABELS, statesEqual, type BoardState, type Change, type Highlight, type Layer, type InputAction, type InputContext, type Problem, type PuzzleDefinition } from "../core/types.ts";
 import { findPuzzleByPzprId, puzzles } from "../puzzles/registry.ts";
 import { samples } from "../samples.ts";
 import { SvgBuilder } from "./svg.ts";
@@ -399,12 +399,16 @@ export class App {
       }),
     );
 
+    const sorted = def.techniques.slice().sort((a, b) => a.difficulty - b.difficulty);
     $("techniques").replaceChildren(
-      el("h3", {}, "定石集"),
-      ...def.techniques
-        .slice()
-        .sort((a, b) => a.difficulty - b.difficulty)
-        .map((t) => el("details", { "data-technique": t.id }, el("summary", {}, t.name), el("p", {}, t.description))),
+      ...(["rule", "pattern"] as const).flatMap((kind) => {
+        const techniques = sorted.filter((t) => t.kind === kind);
+        if (techniques.length === 0) return [];
+        return [
+          el("h3", {}, TECHNIQUE_KIND_LABELS[kind]),
+          ...techniques.map((t) => el("details", { "data-technique": t.id }, el("summary", {}, t.name), el("p", {}, t.description))),
+        ];
+      }),
     );
   }
 

@@ -17,6 +17,7 @@ function hiddenSingle(id: string, name: string, kinds: HouseKind[], difficulty: 
   return {
     id,
     name,
+    kind: "rule",
     description,
     difficulty,
     *find(problem, state) {
@@ -60,6 +61,7 @@ const hiddenSingleLine = hiddenSingle(
 const nakedSingle: SudokuTechnique = {
   id: "sudoku.naked-single",
   name: "マスに入る数字が 1 つ",
+  kind: "rule",
   description: "あるマスに注目して、同じ行・列・ブロックにある数字を除いていき、入れられる数字が 1 つしか残らなければそれに決まります。",
   difficulty: 3,
   *find(problem, state) {

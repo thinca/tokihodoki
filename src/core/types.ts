@@ -49,10 +49,18 @@ export interface Deduction {
   message: string;
 }
 
+/**
+ * "rule" (基本ルール): applying a rule to one place, regardless of particular numbers or shapes.
+ * "pattern" (定石): a conclusion worth memorizing for a particular number or shape.
+ */
+export type TechniqueKind = "rule" | "pattern";
+
+export const TECHNIQUE_KIND_LABELS: Record<TechniqueKind, string> = { rule: "基本ルール", pattern: "定石" };
+
 export interface Technique<P extends Problem> {
   id: string;
   name: string;
-  /** General explanation of the technique, shown as the "定石" description. */
+  kind: TechniqueKind;
   description: string;
   /** Smaller is easier. Techniques are tried in ascending order. */
   difficulty: number;

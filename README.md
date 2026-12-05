@@ -1,7 +1,7 @@
 # Puzzle Tutor
 
 A static web app for solving pencil puzzles with step-by-step hints.
-Instead of revealing the answer, the hint tells you where to look, which technique (定石) applies, and which assumption leads to a contradiction.
+Instead of revealing the answer, the hint tells you where to look, which basic rule (基本ルール) or well-known pattern (定石) applies, and which assumption leads to a contradiction.
 
 ## Usage
 
@@ -26,7 +26,7 @@ The page works on phones. Puzzles with two kinds of marks (e.g. shaded / unshade
 Each hint has up to three levels:
 
 1. Highlights the area to look at.
-2. Names the technique (or the cell to assume).
+2. Names the rule or pattern (or the cell to assume).
 3. Shows the concrete deduction. For assumptions, the hypothetical board can be replayed step by step until the contradiction.
 
 Hints are computed in `src/core/engine.ts`:
@@ -58,6 +58,8 @@ scripts/
 
 1. Create `src/puzzles/<id>/` implementing `PuzzleDefinition` (`src/core/types.ts`): URL decoding, rules check, contradiction detection, drawing and input.
 2. Write techniques as `Technique` objects. `find` yields `Deduction`s; every deduction must be sound, because the solver and the uniqueness guarantee of the samples rely on it.
+   Set `kind` to `"rule"` (基本ルール) when the deduction follows from applying a rule to one place, regardless of particular numbers or shapes.
+   Set it to `"pattern"` (定石) for a conclusion worth memorizing for a particular number or shape, such as a 0 in Slitherlink or two adjacent 3s; these are special cases or combinations of the rules.
 3. Register the definition in `src/puzzles/registry.ts` and add samples to `src/samples.ts`.
 
 `test/solve.test.ts` checks that every sample can be completed only by following hints.

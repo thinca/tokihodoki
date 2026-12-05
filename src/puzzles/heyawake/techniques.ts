@@ -15,6 +15,7 @@ function unknownCells(state: BoardState, cells: readonly number[]): number[] {
 const zero: HeyawakeTechnique = {
   id: "heyawake.zero",
   name: "0 の部屋",
+  kind: "pattern",
   description: "0 の部屋には黒マスが入りません。部屋のマスはすべて白マスです。",
   difficulty: 1,
   *find(problem, state) {
@@ -35,6 +36,7 @@ const zero: HeyawakeTechnique = {
 const adjacent: HeyawakeTechnique = {
   id: "heyawake.adjacent",
   name: "黒マスのとなりは白",
+  kind: "rule",
   description: "黒マスは縦横に隣り合いません。黒マスの上下左右は白マスになります。",
   difficulty: 1,
   *find(problem, state) {
@@ -56,6 +58,7 @@ const adjacent: HeyawakeTechnique = {
 const roomFull: HeyawakeTechnique = {
   id: "heyawake.room-full",
   name: "数字を満たした部屋",
+  kind: "rule",
   description: "数字と同じ数の黒マスが入った部屋では、残りのマスはすべて白マスです。",
   difficulty: 2,
   *find(problem, state) {
@@ -76,6 +79,7 @@ const roomFull: HeyawakeTechnique = {
 const roomNeedsAll: HeyawakeTechnique = {
   id: "heyawake.room-needs-all",
   name: "残りのマスすべてが黒",
+  kind: "rule",
   description: "部屋に足りない黒マスの数と、未確定のマスの数が等しければ、未確定のマスはすべて黒マスです。",
   difficulty: 2,
   *find(problem, state) {
@@ -97,6 +101,7 @@ const roomNeedsAll: HeyawakeTechnique = {
 const threeRooms: HeyawakeTechnique = {
   id: "heyawake.three-rooms",
   name: "3 部屋にまたがらない",
+  kind: "rule",
   description:
     "白マスが縦または横にまっすぐ並んで、3 つ以上の部屋にまたがってはいけません。白にすると 2 本の境界線をまたぐ並びができてしまうマスは黒マスです。",
   difficulty: 3,
@@ -122,6 +127,7 @@ const threeRooms: HeyawakeTechnique = {
 const connectivity: HeyawakeTechnique = {
   id: "heyawake.connectivity",
   name: "白マスを分断しない",
+  kind: "rule",
   description: "白マスはすべてひとつながりです。黒にすると白マスが分断されてしまうマスは白マスになります。",
   difficulty: 4,
   *find(problem, state) {
@@ -175,6 +181,7 @@ function placements(problem: HeyawakeProblem, state: BoardState, room: Room): { 
 const roomPlacement: HeyawakeTechnique = {
   id: "heyawake.room-placement",
   name: "部屋の中の黒マスの置き方",
+  kind: "pattern",
   description:
     "小さな部屋では、黒マスを隣り合わせずに置く方法は限られます。考えられる置き方をすべて比べて、どの置き方でも黒（または白）になるマスを決めましょう。" +
     "例えば 1×3 の部屋の 2 は両端が黒、2×3 の部屋の 3 は角と中央の互い違いになります。",
