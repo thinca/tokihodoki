@@ -314,6 +314,52 @@ function wouldSatisfyAllClues(clues: number[], state: BoardState, grid: SlitherP
   return true;
 }
 
+/**
+ * When exactly one line reaches a corner of a cell from outside and nothing else can, the line
+ * must go on along exactly one of the two edges of the cell at that corner.
+ */
+const cornerEntry: SlitherTechnique = {
+  id: "slither.corner-entry",
+  name: "角から入る線（1 と 3）",
+  kind: "pattern",
+  lookFor: "1 や 3 の角に、外から線が 1 本だけ入ってきているところを探してみましょう。",
+  description:
+    "マスの角に外から線が 1 本だけ来ていて、ほかの方向がすべて × なら、線はそのマスの角の 2 辺のどちらか 1 本へ進みます。" +
+    "3 なら残りの 2 本は角の反対側の 2 辺なので、そこが線になります。1 なら角の反対側の 2 辺は × になります。",
+  difficulty: 4,
+  *find({ grid, clues }, state) {
+    for (let c = 0; c < grid.cellCount; c++) {
+      const clue = clues[c];
+      if (clue !== 1 && clue !== 3) continue;
+      const [top, bottom, left, right] = grid.cellEdges[c];
+      const [tl, tr, bl, br] = grid.cellVertices[c];
+      const corners: [number, number, number, number[]][] = [
+        [tl, top, left, [bottom, right]],
+        [tr, top, right, [bottom, left]],
+        [bl, bottom, left, [top, right]],
+        [br, bottom, right, [top, left]],
+      ];
+      for (const [v, a, b, far] of corners) {
+        if (state.edges[a] !== UNKNOWN || state.edges[b] !== UNKNOWN) continue;
+        const outside = grid.vertexEdges[v].filter((e) => e !== a && e !== b);
+        const { lines, unknowns } = countEdges(state, outside);
+        if (lines !== 1 || unknowns !== 0) continue;
+        const targets = far.filter((e) => state.edges[e] === UNKNOWN);
+        if (targets.length === 0) continue;
+        yield {
+          techniqueId: this.id,
+          reasons: [cellHighlight(c), vertexHighlight(v), ...edgeHighlights(outside, "reason")],
+          changes: setAll(targets, clue === 3 ? LINE : CROSS),
+          message:
+            clue === 3
+              ? "角から入った線は 3 の角の 2 辺のどちらか 1 本しか使わないので、反対側の 2 辺は線"
+              : "角から入った線が 1 の角の 2 辺のどちらかを使うので、反対側の 2 辺は ×",
+        };
+      }
+    }
+  },
+};
+
 export const slitherTechniques: SlitherTechnique[] = [
   zero,
   cellSatisfied,
@@ -322,6 +368,7 @@ export const slitherTechniques: SlitherTechnique[] = [
   deadEnd,
   extend,
   corner,
+  cornerEntry,
   adjacentThrees,
   diagonalThrees,
   avoidSmallLoop,
