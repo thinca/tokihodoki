@@ -17,7 +17,7 @@ Progress is saved in `localStorage` per puzzle.
 
 Supported puzzles: Slitherlink (`slither`), Nurikabe (`nurikabe`), Sudoku (`sudoku`), Heyawake (`heyawake`).
 
-Trial mode (仮置き) works like puzz.link: values entered in trial mode are drawn in gray, the first move of each stage is marked, and stages can be nested, rejected one by one, or accepted at once.
+Trial mode (仮置き) works like puzz.link: values entered in trial mode are drawn in orange, the first move of each stage is marked, and stages can be nested, rejected one by one, or accepted at once.
 
 ## Hints
 
