@@ -166,6 +166,7 @@ export const slither: PuzzleDefinition<SlitherProblem> = {
   },
 
   techniques: slitherTechniques,
+  isKeyChange: (change) => change.layer === "edges" && change.value === LINE,
   findContradiction,
   check,
   assumptionCandidates,

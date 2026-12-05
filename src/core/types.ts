@@ -149,6 +149,11 @@ export interface PuzzleDefinition<P extends Problem = Problem> {
   describeValue(layer: Layer, value: number): string;
 
   techniques: Technique<P>[];
+  /**
+   * Changes that visibly advance the solution (e.g. lines rather than crosses). Hints prefer
+   * them, and otherwise the deductions that make one of them possible.
+   */
+  isKeyChange?(change: Change): boolean;
   findContradiction(problem: P, state: BoardState): Contradiction | null;
   check(problem: P, state: BoardState): CheckResult;
   assumptionCandidates(problem: P, state: BoardState): AssumptionCandidate[];

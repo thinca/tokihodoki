@@ -36,6 +36,10 @@ export type Hint =
       technique: Technique<Problem>;
       /** Whether the deduction became possible through the player's last move. */
       followsLastMove: boolean;
+      /** The key deduction this one leads to. */
+      leadsTo?: Deduction;
+      /** Number of deductions, this one included, needed before `leadsTo` becomes available. */
+      stepsToKey?: number;
     }
   | { type: "hypothesis"; hypothesis: Hypothesis }
   | { type: "stuck" };
@@ -100,29 +104,98 @@ export function propagate<P extends Problem>(
   }
 }
 
+interface Candidate<P extends Problem> {
+  deduction: Deduction;
+  technique: Technique<P>;
+  followsLastMove: boolean;
+}
+
+export interface ChosenDeduction<P extends Problem> extends Candidate<P> {
+  /** The key deduction this one leads to. */
+  leadsTo?: Deduction;
+  /** Number of deductions, this one included, needed before `leadsTo` becomes available. */
+  stepsToKey?: number;
+}
+
+function* candidates<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, lastMove: readonly Change[]): Generator<Candidate<P>> {
+  const moved = new Set(lastMove.map((ch) => `${ch.layer === "cells" ? "cell" : "edge"}:${ch.index}`));
+  for (const technique of sortedTechniques(def)) {
+    const found: Candidate<P>[] = [];
+    for (const deduction of technique.find(problem, state)) {
+      if (!deduction.changes.some((ch) => state[ch.layer][ch.index] === 0)) continue;
+      found.push({ deduction, technique, followsLastMove: deduction.reasons.some((h) => moved.has(`${h.kind}:${h.index}`)) });
+    }
+    yield* found.filter((c) => c.followsLastMove);
+    yield* found.filter((c) => !c.followsLastMove);
+  }
+}
+
+function makesKeyChange<P extends Problem>(def: PuzzleDefinition<P>, state: BoardState, deduction: Deduction): boolean {
+  return deduction.changes.some((ch) => state[ch.layer][ch.index] === 0 && def.isKeyChange!(ch));
+}
+
+function elementKey(kind: string, index: number): string {
+  return `${kind}:${index}`;
+}
+
+function changeKey(change: Change): string {
+  return elementKey(change.layer === "cells" ? "cell" : "edge", change.index);
+}
+
 /**
- * The first deduction of the easiest applicable technique. Among its deductions, one that
- * relies on `lastMove` is preferred, as players look around where they have just played.
+ * Propagates until a key change is made, and traces back through the reasons which earlier
+ * changes it relies on.
  */
-export function firstDeduction<P extends Problem>(
+function pathToKeyChange<P extends Problem>(
+  def: PuzzleDefinition<P>,
+  problem: P,
+  state: BoardState,
+): { needed: Set<string>; key: Deduction; length: number } | null {
+  const { steps } = propagate(def, problem, state, { maxSteps: KEY_LOOKAHEAD });
+  let replay = cloneState(state);
+  let keyIndex = -1;
+  for (let i = 0; i < steps.length && keyIndex < 0; i++) {
+    if (makesKeyChange(def, replay, steps[i])) keyIndex = i;
+    for (const ch of steps[i].changes) replay[ch.layer][ch.index] = ch.value;
+  }
+  if (keyIndex < 0) return null;
+  const relied = new Set(steps[keyIndex].reasons.map((h) => elementKey(h.kind, h.index)));
+  const needed = new Set<string>();
+  let length = 1;
+  for (let i = keyIndex - 1; i >= 0; i--) {
+    const changes = steps[i].changes.map(changeKey).filter((k) => relied.has(k));
+    if (changes.length === 0) continue;
+    length++;
+    for (const k of changes) needed.add(k);
+    for (const h of steps[i].reasons) relied.add(elementKey(h.kind, h.index));
+  }
+  return { needed, key: steps[keyIndex], length };
+}
+
+const KEY_LOOKAHEAD = 60;
+
+/**
+ * Chooses the deduction to show as a hint. Easier techniques come first, and among the
+ * deductions of a technique, one relying on `lastMove` is preferred, as players look around
+ * where they have just played. When the puzzle has key changes, a deduction making one comes
+ * first, then one on the way to the nearest one, so that hints keep leading to visible progress.
+ */
+export function chooseDeduction<P extends Problem>(
   def: PuzzleDefinition<P>,
   problem: P,
   state: BoardState,
   lastMove: readonly Change[] = [],
-): { deduction: Deduction; technique: Technique<P>; followsLastMove: boolean } | null {
-  const moved = new Set(lastMove.map((ch) => `${ch.layer === "cells" ? "cell" : "edge"}:${ch.index}`));
-  const followsLastMove = (d: Deduction) => d.reasons.some((h) => moved.has(`${h.kind}:${h.index}`));
-  for (const technique of sortedTechniques(def)) {
-    let first: Deduction | null = null;
-    for (const deduction of technique.find(problem, state)) {
-      if (!deduction.changes.some((ch) => state[ch.layer][ch.index] === 0)) continue;
-      if (followsLastMove(deduction)) return { deduction, technique, followsLastMove: true };
-      first ??= deduction;
-      if (moved.size === 0) break;
-    }
-    if (first) return { deduction: first, technique, followsLastMove: false };
+): ChosenDeduction<P> | null {
+  if (!def.isKeyChange) return candidates(def, problem, state, lastMove).next().value ?? null;
+  const all = [...candidates(def, problem, state, lastMove)];
+  const key = all.find((c) => makesKeyChange(def, state, c.deduction));
+  if (key) return key;
+  const path = pathToKeyChange(def, problem, state);
+  if (path) {
+    const onPath = all.find((c) => c.deduction.changes.some((ch) => state[ch.layer][ch.index] === 0 && path.needed.has(changeKey(ch))));
+    if (onPath) return { ...onPath, leadsTo: path.key, stepsToKey: path.length - 1 };
   }
-  return null;
+  return all[0] ?? null;
 }
 
 export interface HypothesisOptions {
@@ -186,13 +259,15 @@ export function findHint<P extends Problem>(
   const contradiction = def.findContradiction(problem, state);
   if (contradiction) return { type: "contradiction", contradiction };
   if (def.check(problem, state).solved) return { type: "solved" };
-  const found = firstDeduction(def, problem, state, options.lastMove);
+  const found = chooseDeduction(def, problem, state, options.lastMove);
   if (found) {
     return {
       type: "deduction",
       deduction: found.deduction,
       technique: found.technique as unknown as Technique<Problem>,
       followsLastMove: found.followsLastMove,
+      leadsTo: found.leadsTo,
+      stepsToKey: found.stepsToKey,
     };
   }
   const hypothesis = findHypothesis(def, problem, state, options);

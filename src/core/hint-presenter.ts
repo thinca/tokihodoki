@@ -1,5 +1,5 @@
 import { highlightsOfChanges, type Hint } from "./engine.ts";
-import { TECHNIQUE_KIND_LABELS, cloneState, type BoardState, type Change, type Highlight, type Layer, type Problem, type PuzzleDefinition } from "./types.ts";
+import { TECHNIQUE_KIND_LABELS, cloneState, type BoardState, type Change, type Deduction, type Highlight, type Layer, type Problem, type PuzzleDefinition } from "./types.ts";
 
 export interface HintView {
   title: string;
@@ -29,6 +29,13 @@ export function hintLevels(hint: Hint): number {
 
 function asFocus(highlights: Highlight[]): Highlight[] {
   return highlights.map((h) => ({ ...h, role: "focus" }));
+}
+
+function leadsToParagraph(def: PuzzleDefinition<Problem>, next: Deduction | undefined, steps = 1): string[] {
+  const key = next?.changes.find((ch) => def.isKeyChange?.(ch));
+  if (!key) return [];
+  const value = describe(def, key.layer, key.value);
+  return [steps <= 1 ? `これで、次に ${value} が決まる場所ができます。` : `あと ${steps - 1} 手進めると、${value} が決まる場所ができます。`];
 }
 
 function describe(def: PuzzleDefinition<Problem>, layer: Layer, value: number): string {
@@ -97,7 +104,7 @@ export function presentHint(
       const values = [...new Set(deduction.changes.map((ch) => describe(def, ch.layer, ch.value)))].join("・");
       return {
         title: `${TECHNIQUE_KIND_LABELS[technique.kind]}「${technique.name}」`,
-        paragraphs: [`${deduction.message}。`, `色の付いた場所は ${values} に決まります。`],
+        paragraphs: [`${deduction.message}。`, `色の付いた場所は ${values} に決まります。`, ...leadsToParagraph(def, hint.leadsTo, hint.stepsToKey)],
         highlights: [...deduction.reasons, ...targets],
         applicable: deduction.changes,
         techniqueIds: [technique.id],

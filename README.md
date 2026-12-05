@@ -33,6 +33,7 @@ A hint for a rule or pattern has four levels:
 A hint for an assumption has three levels: the area, the cell and value to assume, and the hypothetical board, which can be replayed step by step until the contradiction.
 
 When several places can be advanced with the easiest applicable technique, the one that follows the player's last move is chosen, as players look around where they have just played.
+A puzzle can mark some changes as key changes (`isKeyChange`, e.g. lines rather than crosses in Slitherlink). Then a deduction making a key change is shown first. Otherwise the hint is a step on the way to the nearest key change, found by propagating and tracing the reasons back.
 
 Hints are computed in `src/core/engine.ts`:
 
