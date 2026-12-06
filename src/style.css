@@ -99,7 +99,7 @@ main {
 
 #board-area {
   flex: 1 1 480px;
-  display: flex;
+  display: grid;
   justify-content: center;
 }
 
@@ -152,7 +152,9 @@ body.empty #side > :not(#puzzle-info) {
 }
 
 #timer {
-  margin: 0;
+  justify-self: end;
+  margin: 0.25rem 0.25rem 0;
+  font-size: 0.85rem;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
@@ -167,7 +169,7 @@ body.empty #side > :not(#puzzle-info) {
   font-size: 0.85rem;
 }
 
-#trial-toolbar,
+#controls,
 #trial-controls {
   display: flex;
   flex-wrap: wrap;
@@ -175,8 +177,36 @@ body.empty #side > :not(#puzzle-info) {
   gap: 0.4rem;
 }
 
-#trial-controls[hidden] {
+#trial-controls {
+  flex-basis: 100%;
+}
+
+#trial-controls[hidden],
+#btn-trial[hidden] {
   display: none;
+}
+
+#btn-show-import,
+#btn-more {
+  display: none;
+}
+
+#more-menu:not(:popover-open) {
+  display: contents;
+}
+
+#more-menu:popover-open {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.5rem;
+  border: 1px solid #ccc;
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
 }
 
 #trial-status {
@@ -220,7 +250,6 @@ body.trial #board svg {
   color: #fff;
 }
 
-#toolbar,
 #keypad {
   display: flex;
   flex-wrap: wrap;
@@ -231,7 +260,13 @@ body.trial #board svg {
   min-width: 2.4rem;
 }
 
+#keypad:empty {
+  display: none;
+}
+
 .hint-button {
+  order: 1;
+  flex-basis: 100%;
   font-size: 1.05rem;
   padding: 0.6rem;
   background: #fff8e1;
@@ -384,8 +419,18 @@ svg.technique-example {
     min-width: 0;
   }
 
-  #import-form button {
+  #import-form button[type="submit"] {
     order: 2;
+  }
+
+  /* Puzzles are mostly opened from samples or links, so the URL field waits until asked for. */
+  body:not(.import-open, .empty) :is(#import-url, #import-form button[type="submit"]),
+  body:not(.import-open, .empty) header::after {
+    display: none;
+  }
+
+  body:not(.empty) #btn-show-import {
+    display: block;
   }
 
   header::after {
@@ -395,27 +440,48 @@ svg.technique-example {
     height: 0;
   }
 
-  #toolbar,
-  #trial-toolbar,
-  #trial-controls:not([hidden]) {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 0.4rem;
+  #controls .long-label {
+    display: none;
+  }
+
+  #controls > button {
+    min-width: 2.8rem;
+    padding-inline: 0.5rem;
+  }
+
+  #controls {
+    align-items: stretch;
+  }
+
+  /* Stretched to the height of the other buttons; its own padding and larger text would make the row taller. */
+  #controls .hint-button {
+    order: 0;
+    flex: 1 1 0;
+    padding-block: 0;
+  }
+
+  #btn-more {
+    display: block;
+    order: 2;
+  }
+
+  #more-menu:not(:popover-open) {
+    display: none;
   }
 
   #trial-controls {
-    grid-column: 1 / -1;
+    order: 3;
+  }
+
+  #trial-controls button {
+    flex: 1 1 0;
+    padding-inline: 0.3rem;
   }
 
   #keypad {
     display: grid;
     grid-template-columns: repeat(5, 1fr);
     gap: 0.4rem;
-  }
-
-  #toolbar button,
-  #trial-toolbar button {
-    padding-inline: 0.3rem;
   }
 
   main {
@@ -428,6 +494,16 @@ svg.technique-example {
   #board-area,
   #side {
     flex: none;
+  }
+
+  /* Without a definite width, the column is sized with the board at its intrinsic size, and the scaled board overflows it. */
+  #board-area {
+    display: block;
+    width: 100%;
+  }
+
+  #timer {
+    text-align: right;
   }
 
   #board {

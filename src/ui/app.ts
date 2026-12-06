@@ -95,17 +95,44 @@ export class App {
     const input = $("import-url") as HTMLInputElement;
     form.addEventListener("submit", (e) => {
       e.preventDefault();
-      if (this.load(input.value)) input.value = "";
+      if (this.load(input.value)) {
+        input.value = "";
+        this.showImport(false);
+      }
+    });
+    $("btn-show-import").addEventListener("click", () => {
+      const open = !document.body.classList.contains("import-open");
+      this.showImport(open);
+      if (open) input.focus();
     });
     const select = $("sample-select") as HTMLSelectElement;
     for (const sample of samples) select.append(el("option", { value: sample.url }, sample.name));
     select.addEventListener("change", () => {
-      if (select.value) this.load(select.value);
+      if (select.value && this.load(select.value)) this.showImport(false);
       select.value = "";
     });
   }
 
+  private showImport(open: boolean): void {
+    document.body.classList.toggle("import-open", open);
+    $("btn-show-import").setAttribute("aria-expanded", String(open));
+  }
+
   private setupToolbar(): void {
+    const more = $("more-menu");
+    // Anchor positioning is not available everywhere yet.
+    more.addEventListener("beforetoggle", (e) => {
+      if ((e as ToggleEvent).newState !== "open") return;
+      const anchor = $("btn-more").getBoundingClientRect();
+      const { clientWidth, clientHeight } = document.documentElement;
+      const upward = anchor.top > clientHeight / 2;
+      more.style.top = upward ? "auto" : `${anchor.bottom + 4}px`;
+      more.style.bottom = upward ? `${clientHeight - anchor.top + 4}px` : "auto";
+      more.style.right = `${clientWidth - anchor.right}px`;
+    });
+    more.addEventListener("click", (e) => {
+      if (e.target instanceof HTMLButtonElement && more.matches(":popover-open")) more.hidePopover();
+    });
     $("btn-undo").addEventListener("click", () => this.undo());
     $("btn-redo").addEventListener("click", () => this.redo());
     $("btn-reset").addEventListener("click", () => this.reset());

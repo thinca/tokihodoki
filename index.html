@@ -14,15 +14,16 @@
         <select id="sample-select">
           <option value="">サンプル問題…</option>
         </select>
+        <button id="btn-show-import" type="button" aria-expanded="false" title="問題の URL を入力">URL</button>
       </form>
     </header>
     <main>
       <section id="board-area">
         <div id="board"></div>
+        <p id="timer" hidden></p>
       </section>
       <aside id="side">
         <div id="puzzle-info"></div>
-        <p id="timer" hidden></p>
         <div id="input-mode" hidden>
           <span>入力:</span>
           <button id="btn-mode-cycle" type="button">切り替え</button>
@@ -30,15 +31,17 @@
           <button id="btn-mode-secondary" type="button"></button>
         </div>
         <div id="keypad"></div>
-        <div id="toolbar">
-          <button id="btn-undo" type="button" title="元に戻す (Ctrl+Z)">↶ 戻す</button>
-          <button id="btn-redo" type="button" title="やり直す (Ctrl+Y)">↷ 進む</button>
-          <button id="btn-reset" type="button">最初から</button>
-          <button id="btn-check" type="button">答え合わせ</button>
-          <button id="btn-mistakes" type="button">ミスチェック</button>
-        </div>
-        <div id="trial-toolbar">
-          <button id="btn-trial" type="button" title="以降の入力を仮置きとして記録します">仮置きモード</button>
+        <div id="controls">
+          <button id="btn-undo" type="button" title="元に戻す (Ctrl+Z)" aria-label="戻す">↶<span class="long-label"> 戻す</span></button>
+          <button id="btn-redo" type="button" title="やり直す (Ctrl+Y)" aria-label="進む">↷<span class="long-label"> 進む</span></button>
+          <button id="btn-trial" type="button" title="以降の入力を仮置きとして記録します">仮置き<span class="long-label">モード</span></button>
+          <button id="btn-hint" type="button" class="hint-button">ヒント</button>
+          <button id="btn-more" type="button" popovertarget="more-menu" title="その他の操作" aria-label="その他の操作">⋯</button>
+          <div id="more-menu" popover>
+            <button id="btn-reset" type="button">最初から</button>
+            <button id="btn-check" type="button">答え合わせ</button>
+            <button id="btn-mistakes" type="button">ミスチェック</button>
+          </div>
           <div id="trial-controls" hidden>
             <span id="trial-status">仮置き中</span>
             <button id="btn-trial-accept" type="button" class="accept">仮置き確定</button>
@@ -46,7 +49,6 @@
             <button id="btn-trial-further" type="button" title="仮置きの中でさらに仮置きします">多重仮置き</button>
           </div>
         </div>
-        <button id="btn-hint" type="button" class="hint-button">ヒント</button>
         <div id="hint-panel"></div>
         <div id="techniques"></div>
       </aside>
