@@ -1,0 +1,100 @@
+/**
+ * Grades puzzles by the path the hints lead the player along: which techniques are needed, and
+ * how many assumptions, of what length, are needed where no technique applies.
+ *
+ *   node scripts/grade-puzzles.ts [url...]    (defaults to the samples)
+ */
+import { findHypothesis, propagate } from "../src/core/engine.ts";
+import { parsePzprUrl } from "../src/core/pzpr-url.ts";
+import { cloneState, type Problem, type PuzzleDefinition } from "../src/core/types.ts";
+import { findPuzzleByPzprId } from "../src/puzzles/registry.ts";
+import { samples } from "../src/samples.ts";
+
+export interface Grade {
+  solved: boolean;
+  /** Number of deductions per technique id. */
+  techniques: Map<string, number>;
+  /** Highest difficulty among the techniques used. */
+  maxDifficulty: number;
+  /** Number of steps from each assumption to its contradiction. */
+  hypotheses: number[];
+}
+
+export interface GradeLimits {
+  timeLimitMs?: number;
+  /** Gives up, as unsolved, when more assumptions are needed. */
+  maxHypotheses?: number;
+  /** Looks only for assumptions reaching a contradiction within this many steps. */
+  maxHypothesisSteps?: number;
+}
+
+export function grade<P extends Problem>(def: PuzzleDefinition<P>, problem: P, limits: GradeLimits = {}): Grade {
+  const { timeLimitMs = 20000, maxHypotheses = Infinity, maxHypothesisSteps } = limits;
+  const deadline = performance.now() + timeLimitMs;
+  const techniques = new Map<string, number>();
+  const hypotheses: number[] = [];
+  let state = def.createState(problem);
+  for (;;) {
+    const result = propagate(def, problem, state);
+    for (const step of result.steps) techniques.set(step.techniqueId, (techniques.get(step.techniqueId) ?? 0) + 1);
+    state = result.state;
+    if (result.contradiction) break;
+    if (def.check(problem, state).solved) {
+      const maxDifficulty = Math.max(0, ...[...techniques.keys()].map((id) => def.techniques.find((t) => t.id === id)!.difficulty));
+      return { solved: true, techniques, maxDifficulty, hypotheses };
+    }
+    const remaining = deadline - performance.now();
+    if (remaining <= 0 || hypotheses.length >= maxHypotheses) break;
+    // The same search as the hints, so that the lengths are those the player is shown.
+    const hypothesis = findHypothesis(def, problem, state, {
+      timeLimitMs: remaining,
+      ...(maxHypothesisSteps === undefined ? {} : { maxSteps: maxHypothesisSteps - 1 }),
+    });
+    if (!hypothesis) break;
+    hypotheses.push(hypothesis.steps.length + 1);
+    state = cloneState(state);
+    for (const ch of hypothesis.conclusion) state[ch.layer][ch.index] = ch.value;
+  }
+  return { solved: false, techniques, maxDifficulty: 0, hypotheses };
+}
+
+/** Whether the clue positions are symmetric under a half turn. */
+export function pointSymmetric(cols: number, rows: number, clued: (cell: number) => boolean): boolean {
+  const count = cols * rows;
+  for (let c = 0; c < count; c++) if (clued(c) !== clued(count - 1 - c)) return false;
+  return true;
+}
+
+/** Whether the clues, or the rooms and their clues, are symmetric under a half turn. */
+function symmetric(problem: Problem): boolean | null {
+  const { grid } = problem;
+  const { clues } = problem as Problem & { clues?: number[] };
+  if (clues) return pointSymmetric(grid.cols, grid.rows, (c) => clues[c] >= 0);
+  const { rooms, roomOf, borderEdges } = problem as Problem & { rooms?: { clue: number }[]; roomOf?: number[]; borderEdges?: Set<number> };
+  if (!rooms || !roomOf || !borderEdges) return null;
+  for (const e of borderEdges) {
+    const { r, c, horizontal } = grid.edgePosition(e);
+    if (!borderEdges.has(horizontal ? grid.hEdge(grid.rows - r, grid.cols - 1 - c) : grid.vEdge(grid.rows - 1 - r, grid.cols - c))) return false;
+  }
+  return pointSymmetric(grid.cols, grid.rows, (c) => rooms[roomOf[c]].clue >= 0);
+}
+
+export function describeGrade<P extends Problem>(def: PuzzleDefinition<P>, g: Grade): string {
+  if (!g.solved) return "not solved";
+  const used = def.techniques
+    .filter((t) => g.techniques.has(t.id))
+    .sort((a, b) => a.difficulty - b.difficulty)
+    .map((t) => `${t.name}(${t.kind === "rule" ? "R" : "P"}${t.difficulty}) x${g.techniques.get(t.id)}`);
+  return `max difficulty ${g.maxDifficulty}, hypotheses [${g.hypotheses.join(", ")}]\n  ${used.join("\n  ")}`;
+}
+
+if (import.meta.main) {
+  const targets = process.argv.length > 2 ? process.argv.slice(2).map((url) => ({ name: url, url })) : samples;
+  for (const { name, url } of targets) {
+    const parsed = parsePzprUrl(url)!;
+    const def = findPuzzleByPzprId(parsed.pid)!;
+    const problem = def.decode(parsed);
+    const sym = symmetric(problem);
+    console.log(`${name}${sym === null ? "" : sym ? " [symmetric]" : " [asymmetric]"}: ${describeGrade(def, grade(def, problem))}`);
+  }
+}

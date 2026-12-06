@@ -2,11 +2,16 @@
  * Generates sample puzzles that the engine can solve with sound deductions only,
  * which guarantees a unique solution.
  *
- *   node scripts/generate-samples.ts <slither|nurikabe|sudoku|heyawake> <cols> <rows> [seed]
+ *   node scripts/generate-samples.ts <slither|nurikabe|sudoku|heyawake> <cols> <rows> <intro|standard|hard> [seed]
  *
- * Environment variables: KEEP (slither, ratio of clues kept), ROOM (heyawake, typical room area).
+ * As is customary, clue positions in slither and sudoku are symmetric under a half turn.
+ * The tier is judged by the path the hints lead along (see scripts/grade-puzzles.ts):
+ * intro and standard need no assumption, standard also needs harder techniques, and hard needs
+ * a few short assumptions.
+ *
+ * Environment variables (heyawake): ROOM (typical room area), SHADE (ratio of cells shaded at random).
  */
-import { solve } from "../src/core/engine.ts";
+import { propagate, solve } from "../src/core/engine.ts";
 import { Grid } from "../src/core/grid.ts";
 import { encode4Cell, encodeNumber16 } from "../src/core/pzpr-url.ts";
 import type { Problem, PuzzleDefinition } from "../src/core/types.ts";
@@ -16,8 +21,39 @@ import { nurikabe } from "../src/puzzles/nurikabe/index.ts";
 import { slither } from "../src/puzzles/slither/index.ts";
 import { createSudokuProblem } from "../src/puzzles/sudoku/model.ts";
 import { sudoku } from "../src/puzzles/sudoku/index.ts";
+import { grade, type Grade } from "./grade-puzzles.ts";
 
-let seed = Number(process.argv[5] ?? Date.now()) >>> 0;
+type Tier = "intro" | "standard" | "hard";
+
+const MAX_HYPOTHESES = 4;
+/** Longer chains are hard to follow by hand. */
+const MAX_HYPOTHESIS_STEPS = 8;
+
+/** Whether the puzzle stays within the tier; removing more clues only makes it harder. */
+function withinTier(g: Grade, tier: Tier): boolean {
+  if (!g.solved) return false;
+  if (tier !== "hard") return g.hypotheses.length === 0;
+  return g.hypotheses.length <= MAX_HYPOTHESES && g.hypotheses.every((n) => n <= MAX_HYPOTHESIS_STEPS);
+}
+
+function gradeForTier<P extends Problem>(def: PuzzleDefinition<P>, problem: P): Grade {
+  return tier === "hard"
+    ? grade(def, problem, { timeLimitMs: 10000, maxHypotheses: MAX_HYPOTHESES, maxHypothesisSteps: MAX_HYPOTHESIS_STEPS })
+    : grade(def, problem, { maxHypotheses: 0 });
+}
+
+function meetsTier<P extends Problem>(def: PuzzleDefinition<P>, g: Grade, tier: Tier): boolean {
+  if (!withinTier(g, tier)) return false;
+  if (tier === "hard") return g.hypotheses.length > 0;
+  if (tier === "standard") {
+    const hard = [...g.techniques].filter(([id]) => def.techniques.find((t) => t.id === id)!.difficulty >= 4);
+    return hard.reduce((sum, [, n]) => sum + n, 0) >= 3;
+  }
+  return true;
+}
+
+const tier = process.argv[5] as Tier;
+let seed = Number(process.argv[6] ?? Date.now()) >>> 0;
 function random(): number {
   seed = (seed + 0x6d2b79f5) >>> 0;
   let t = seed;
@@ -63,46 +99,103 @@ function connected(grid: Grid, cells: Set<number>, includeOutside: boolean): boo
   return seen.size === cells.size;
 }
 
-/** Removes clues one by one while the puzzle stays solvable. */
-function minimize<P extends Problem & { clues: number[] }>(
-  def: PuzzleDefinition<P>,
-  make: (clues: number[]) => P,
-  clues: number[],
-  keepRatio = 0,
-): { clues: number[]; hypotheses: number } | null {
-  let current = clues.slice();
-  const started = performance.now();
-  const first = solve(def, make(current), def.createState(make(current)), { timeLimitMs: 5000 });
-  if (first.status !== "solved") {
-    console.error(`initial solve: ${first.status} after ${Math.round(performance.now() - started)}ms`);
-    return null;
-  }
-  let hypotheses = first.hypotheses;
-  for (const c of shuffle(current.flatMap((v, i) => (v >= 0 ? [i] : [])))) {
-    if (random() < keepRatio) continue;
-    const trial = current.slice();
-    trial[c] = -1;
-    const problem = make(trial);
-    const result = solve(def, problem, def.createState(problem), { timeLimitMs: 3000 });
-    if (result.status === "solved") {
-      current = trial;
-      hypotheses = result.hypotheses;
+/** Whether the cells reach every side of the board, so that the loop runs along every side. */
+function touchesAllSides(grid: Grid, cells: Iterable<number>): boolean {
+  const positions = [...cells].map((c) => grid.cellPosition(c));
+  return (
+    positions.some((p) => p.r === 0) &&
+    positions.some((p) => p.r === grid.rows - 1) &&
+    positions.some((p) => p.c === 0) &&
+    positions.some((p) => p.c === grid.cols - 1)
+  );
+}
+
+/** Whether the loop runs along every side, leaving no more than 3 cells in a row untouched. */
+function loopAlongSides(grid: Grid, clues: number[]): boolean {
+  const { rows, cols } = grid;
+  const sides = [
+    [...Array(cols).keys()].map((c) => grid.cell(0, c)),
+    [...Array(cols).keys()].map((c) => grid.cell(rows - 1, c)),
+    [...Array(rows).keys()].map((r) => grid.cell(r, 0)),
+    [...Array(rows).keys()].map((r) => grid.cell(r, cols - 1)),
+  ];
+  return sides.every((side) => {
+    let run = 0;
+    for (const c of side) {
+      run = clues[c] > 0 ? 0 : run + 1;
+      if (run > 3) return false;
+    }
+    return true;
+  });
+}
+
+/** Whether the loop passes near every cell, so that no area, such as a strip along a side, is left unused. */
+function loopNearEveryCell(grid: Grid, clues: number[]): boolean {
+  for (let r = 0; r < grid.rows; r++) {
+    for (let c = 0; c < grid.cols; c++) {
+      let near = false;
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          const [nr, nc] = [r + dr, c + dc];
+          if (nr >= 0 && nr < grid.rows && nc >= 0 && nc < grid.cols && clues[grid.cell(nr, nc)] > 0) near = true;
+        }
+      }
+      if (!near) return false;
     }
   }
-  return { clues: current, hypotheses };
+  return true;
+}
+
+/** Each cell with the cell a half turn away, which is the same cell at the center. */
+function symmetricPairs(count: number): number[][] {
+  const pairs: number[][] = [];
+  for (let c = 0; c < count; c++) {
+    const m = count - 1 - c;
+    if (c < m) pairs.push([c, m]);
+    else if (c === m) pairs.push([c]);
+  }
+  return pairs;
+}
+
+/** Removes clues, a group at a time, while the puzzle stays within the tier. */
+function minimize<P extends Problem>(def: PuzzleDefinition<P>, make: (clues: number[]) => P, clues: number[], groups: number[][]): { clues: number[]; grade: Grade } | null {
+  let current = clues.slice();
+  let currentGrade = gradeForTier(def, make(current));
+  if (!withinTier(currentGrade, tier)) {
+    console.error(`not within the tier with all clues: ${currentGrade.solved ? `hypotheses [${currentGrade.hypotheses}]` : "unsolved"}`);
+    return null;
+  }
+  // Zeros go first: many of them make a puzzle plain, and they are what is kept otherwise.
+  const ordered = shuffle(groups.slice()).sort((a, b) => Number(b.some((c) => clues[c] === 0)) - Number(a.some((c) => clues[c] === 0)));
+  for (const group of ordered) {
+    if (group.every((c) => current[c] < 0)) continue;
+    const trial = current.slice();
+    for (const c of group) trial[c] = -1;
+    const g = gradeForTier(def, make(trial));
+    if (withinTier(g, tier)) {
+      current = trial;
+      currentGrade = g;
+    }
+  }
+  return { clues: current, grade: currentGrade };
 }
 
 function generateSlither(cols: number, rows: number): string | null {
   const grid = new Grid(cols, rows);
   const inside = new Set<number>([Math.floor(random() * grid.cellCount)]);
   const target = Math.floor(grid.cellCount * 0.5);
-  for (let tries = 0; inside.size < target && tries < grid.cellCount * 50; tries++) {
+  const limit = Math.floor(grid.cellCount * 0.7);
+  for (let tries = 0; (inside.size < target || (inside.size < limit && !touchesAllSides(grid, inside))) && tries < grid.cellCount * 50; tries++) {
     const frontier = [...inside].flatMap((c) => grid.cellNeighbors[c].filter((n) => !inside.has(n)));
     const cell = frontier[Math.floor(random() * frontier.length)];
     inside.add(cell);
     const outside = new Set<number>();
     for (let c = 0; c < grid.cellCount; c++) if (!inside.has(c)) outside.add(c);
     if (!connected(grid, outside, true)) inside.delete(cell);
+  }
+  if (!touchesAllSides(grid, inside)) {
+    console.error("loop not along every side");
+    return null;
   }
   const clues = Array.from({ length: grid.cellCount }, (_, c) => {
     const self = inside.has(c);
@@ -113,55 +206,113 @@ function generateSlither(cols: number, rows: number): string | null {
     }
     return count;
   });
-  const result = minimize(slither, (cl) => ({ grid, clues: cl }), clues, Number(process.env.KEEP ?? 0));
+  if (!loopAlongSides(grid, clues)) {
+    console.error("loop away from a side");
+    return null;
+  }
+  if (!loopNearEveryCell(grid, clues)) {
+    console.error("loop not near every cell");
+    return null;
+  }
+  const make = (cl: number[]) => ({ grid, clues: cl });
+  const result = minimize(slither, make, clues, symmetricPairs(grid.cellCount));
   if (!result) return null;
-  console.error(`hypotheses: ${result.hypotheses}`);
+  if (!meetsTier(slither, result.grade, tier)) {
+    console.error(`not in the tier after minimizing: hypotheses [${result.grade.hypotheses}]`);
+    return null;
+  }
+  console.error(`hypotheses: [${result.grade.hypotheses}]`);
   return `slither/${cols}/${rows}/${encode4Cell(result.clues)}`;
 }
 
+/** Places clue cells, then grows an island from each until no 2×2 of shaded cells is left. */
 function generateNurikabe(cols: number, rows: number, maxIsland: number): string | null {
   const grid = new Grid(cols, rows);
-  const white = new Set<number>();
-  const blacks = () => new Set([...Array(grid.cellCount).keys()].filter((c) => !white.has(c)));
-  const islandOf = (start: number) => {
-    const seen = new Set([start]);
-    const stack = [start];
-    while (stack.length > 0) {
-      for (const n of grid.cellNeighbors[stack.pop()!]) {
-        if (white.has(n) && !seen.has(n)) {
-          seen.add(n);
-          stack.push(n);
-        }
-      }
-    }
-    return seen;
+  const owner = new Array<number>(grid.cellCount).fill(-1);
+  const islands: number[][] = [];
+  const blacks = () => new Set([...Array(grid.cellCount).keys()].filter((c) => owner[c] < 0));
+  const touching = (c: number) => new Set(grid.cellNeighbors[c].map((n) => owner[n]).filter((o) => o >= 0));
+  const addSeed = (c: number): boolean => {
+    if (owner[c] >= 0 || touching(c).size > 0) return false;
+    owner[c] = islands.push([c]) - 1;
+    if (connected(grid, blacks(), false)) return true;
+    owner[c] = -1;
+    islands.pop();
+    return false;
   };
-  for (let tries = 0; tries < 2000; tries++) {
-    const pools: number[] = [];
+  const grow = (c: number): boolean => {
+    const near = touching(c);
+    if (owner[c] >= 0 || near.size !== 1) return false;
+    const island = [...near][0];
+    if (islands[island].length >= maxIsland) return false;
+    owner[c] = island;
+    if (connected(grid, blacks(), false)) {
+      islands[island].push(c);
+      return true;
+    }
+    owner[c] = -1;
+    return false;
+  };
+  const poolCells = () => {
+    const cells: number[] = [];
     for (let r = 0; r + 1 < rows; r++) {
       for (let c = 0; c + 1 < cols; c++) {
         const block = [grid.cell(r, c), grid.cell(r, c + 1), grid.cell(r + 1, c), grid.cell(r + 1, c + 1)];
-        if (block.every((x) => !white.has(x))) pools.push(...block);
+        if (block.every((x) => owner[x] < 0)) cells.push(...block);
       }
     }
+    return cells;
+  };
+  for (let tries = 0; tries < 3000; tries++) {
+    const pools = poolCells();
     if (pools.length === 0) break;
-    const weighted = pools.flatMap((x) => (grid.cellNeighbors[x].some((n) => white.has(n)) ? [x, x, x, x, x, x] : [x]));
-    const cell = weighted[Math.floor(random() * weighted.length)];
-    white.add(cell);
-    if (islandOf(cell).size > maxIsland || !connected(grid, blacks(), false)) white.delete(cell);
+    const cell = pools[Math.floor(random() * pools.length)];
+    // Growing keeps islands few and large; new clues are added only now and then.
+    if (!grow(cell) && random() < 0.05) addSeed(cell);
+  }
+  // Otherwise the layout is no solution, and the clues describe another one.
+  if (poolCells().length > 0) {
+    console.error("a 2×2 of shaded cells left");
+    return null;
+  }
+  // A row or column left all shaded, typically along a side, leaves that part of the board unused.
+  const emptyLines = () => {
+    const cells: number[][] = [];
+    for (let r = 0; r < rows; r++) {
+      const line = [...Array(cols).keys()].map((c) => grid.cell(r, c));
+      if (line.every((x) => owner[x] < 0)) cells.push(line);
+    }
+    for (let c = 0; c < cols; c++) {
+      const line = [...Array(rows).keys()].map((r) => grid.cell(r, c));
+      if (line.every((x) => owner[x] < 0)) cells.push(line);
+    }
+    return cells;
+  };
+  for (let tries = 0; tries < 500; tries++) {
+    const lines = emptyLines();
+    if (lines.length === 0) break;
+    const line = lines[Math.floor(random() * lines.length)];
+    const cell = line[Math.floor(random() * line.length)];
+    if (!grow(cell)) addSeed(cell);
+  }
+  if (emptyLines().length > 0) {
+    console.error("a line left all shaded");
+    return null;
+  }
+  const average = islands.reduce((sum, island) => sum + island.length, 0) / islands.length;
+  if (average < 3) {
+    console.error("islands too small");
+    return null;
   }
   const clues = new Array<number>(grid.cellCount).fill(-1);
-  const done = new Set<number>();
-  for (const c of white) {
-    if (done.has(c)) continue;
-    const island = [...islandOf(c)];
-    island.forEach((x) => done.add(x));
-    clues[island[Math.floor(random() * island.length)]] = island.length;
-  }
+  for (const island of islands) clues[island[0]] = island.length;
   const problem = { grid, clues };
-  const result = solve(nurikabe, problem, nurikabe.createState(problem), { timeLimitMs: 5000 });
-  if (result.status !== "solved") return null;
-  console.error(`hypotheses: ${result.hypotheses}`);
+  const g = gradeForTier(nurikabe, problem);
+  if (!meetsTier(nurikabe, g, tier)) {
+    console.error(`not in the tier: ${g.solved ? `hypotheses [${g.hypotheses}]` : "unsolved"}`);
+    return null;
+  }
+  console.error(`hypotheses: [${g.hypotheses}]`);
   return `nurikabe/${cols}/${rows}/${encodeNumber16(clues)}`;
 }
 
@@ -181,12 +332,20 @@ function generateSudoku(size: number): string | null {
     return false;
   };
   fill(0);
-  const result = minimize(sudoku, (cl) => createSudokuProblem(grid, cl), cells.slice());
-  if (!result) return null;
-  console.error(`hypotheses: ${result.hypotheses}, clues: ${result.clues.filter((v) => v > 0).length}`);
+  const result = minimize(sudoku, (cl) => createSudokuProblem(grid, cl), cells.slice(), symmetricPairs(grid.cellCount));
+  if (!result || !meetsTier(sudoku, result.grade, tier)) return null;
+  console.error(`hypotheses: [${result.grade.hypotheses}], clues: ${result.clues.filter((v) => v > 0).length}`);
   return `sudoku/${size}/${size}/${encodeNumber16(result.clues)}`;
 }
 
+
+/** Whether every row and column has a shaded cell, so that no part of the board is left plain. */
+function everyLineShaded(grid: Grid, cells: number[]): boolean {
+  const shaded = [...cells.keys()].filter((c) => cells[c] === BLACK).map((c) => grid.cellPosition(c));
+  for (let r = 0; r < grid.rows; r++) if (!shaded.some((p) => p.r === r)) return false;
+  for (let c = 0; c < grid.cols; c++) if (!shaded.some((p) => p.c === c)) return false;
+  return true;
+}
 
 function generateHeyawake(cols: number, rows: number): string | null {
   const grid = new Grid(cols, rows);
@@ -231,9 +390,10 @@ function generateHeyawake(cols: number, rows: number): string | null {
       const ordered = violation.slice().sort((a, b) => a - b);
       const ends = [base.roomOf[ordered[0]], base.roomOf[ordered[ordered.length - 1]]];
       const middle = ordered.filter((c) => !ends.includes(base.roomOf[c]));
-      const choices = shuffle((middle.length > 0 ? middle : ordered).filter(canShade));
-      if (choices.length === 0) return false;
-      state.cells[choices[0]] = BLACK;
+      // Shading in a middle room ends the violation at once; elsewhere it at least shortens the run.
+      const choice = shuffle(middle.filter(canShade))[0] ?? shuffle(ordered.filter(canShade))[0];
+      if (choice === undefined) return false;
+      state.cells[choice] = BLACK;
     }
   };
   const buildSolution = (): boolean => {
@@ -248,42 +408,54 @@ function generateHeyawake(cols: number, rows: number): string | null {
     return null;
   }
   for (const c of shuffle([...Array(grid.cellCount).keys()])) {
-    if (random() < 0.15 && canShade(c)) state.cells[c] = BLACK;
+    if (random() < Number(process.env.SHADE ?? 0.15) && canShade(c)) state.cells[c] = BLACK;
   }
   if (!fixViolations()) {
     console.error("no fix for 3-room violation");
     return null;
   }
+  if (!everyLineShaded(grid, state.cells)) return null;
   const make = (cl: number[]) => {
     const p = createHeyawakeProblem(grid, borderEdges, cl);
     return Object.assign(p, { clues: cl });
   };
   const cluesOf = () => base.rooms.map((room) => room.cells.filter((c) => state.cells[c] === BLACK).length);
-  // Random solutions are rarely unique. Shade a cell the solver could not decide and retry.
+  // Random solutions are rarely unique. Where the solver gets stuck, shade one more cell, or,
+  // where every cell is shaded or next to a shaded one, move a shaded cell, and retry.
   for (let repair = 0; ; repair++) {
     const problem = make(cluesOf());
-    const result = solve(heyawake, problem, heyawake.createState(problem), { timeLimitMs: 3000 });
-    if (result.status === "solved") break;
+    const result =
+      tier === "hard"
+        ? solve(heyawake, problem, heyawake.createState(problem), { timeLimitMs: 3000 })
+        : { ...propagate(heyawake, problem, heyawake.createState(problem)), status: "" };
+    if (heyawake.check(problem, result.state).solved) break;
     const undecided = shuffle(result.state.cells.flatMap((v, i) => (v === 0 ? [i] : [])));
-    const cell = undecided.find(canShade);
-    if (repair >= 40 || cell === undefined) {
-      console.error(`could not make the solution unique (repair ${repair}, undecided ${undecided.length}, ${result.status})`);
+    if (repair >= 40 || undecided.length === 0) {
+      console.error(`could not make the solution unique (repair ${repair}, undecided ${undecided.length})`);
       return null;
     }
-    state.cells[cell] = BLACK;
+    const cell = undecided.find(canShade);
+    if (cell !== undefined) {
+      state.cells[cell] = BLACK;
+      continue;
+    }
+    const shaded = undecided.find((c) => state.cells[c] === BLACK)!;
+    state.cells[shaded] = WHITE;
+    if (!fixViolations()) {
+      console.error("no fix for 3-room violation while repairing");
+      return null;
+    }
   }
   const clues = cluesOf();
-  const result = minimize(heyawake as unknown as PuzzleDefinition<ReturnType<typeof make>>, make, clues);
-  if (!result) {
-    console.error("not solvable with all clues");
-    return null;
-  }
-  console.error(`hypotheses: ${result.hypotheses}`);
+  const groups = base.rooms.map((_, i) => [i]);
+  const result = minimize(heyawake as unknown as PuzzleDefinition<ReturnType<typeof make>>, make, clues, groups);
+  if (!result || !meetsTier(heyawake, result.grade, tier)) return null;
+  console.error(`hypotheses: [${result.grade.hypotheses}]`);
   return `heyawake/${cols}/${rows}/${encodeHeyawake(make(result.clues))}`;
 }
 
 const [kind, cols, rows] = [process.argv[2], Number(process.argv[3]), Number(process.argv[4])];
-for (let attempt = 0; attempt < 300; attempt++) {
+for (;;) {
   const url =
     kind === "slither"
       ? generateSlither(cols, rows)

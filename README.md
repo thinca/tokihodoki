@@ -64,7 +64,8 @@ src/
     <puzzle>/          model, techniques and definition of each puzzle
   ui/                  DOM / SVG rendering and input
 scripts/
-  generate-samples.ts  generates uniquely solvable sample puzzles
+  generate-samples.ts  generates uniquely solvable sample puzzles for a difficulty tier
+  grade-puzzles.ts     grades puzzles by the techniques and assumptions the hints lead through
 ```
 
 ### Adding a puzzle
