@@ -125,6 +125,11 @@ main {
   padding-left: 1.25rem;
 }
 
+.placeholder h2 {
+  margin: 2rem 0 0.25rem;
+  font-size: 0.95rem;
+}
+
 #about {
   max-width: min(36rem, calc(100vw - 2rem));
   max-height: calc(100dvh - 2rem);
@@ -237,7 +242,6 @@ body.empty #side > :not(#puzzle-info) {
 }
 
 body:not(.debug) .debug,
-#btn-show-import,
 #btn-more {
   display: none;
 }
@@ -456,39 +460,17 @@ svg.technique-example {
   }
 
   #import-form {
-    display: contents;
-  }
-
-  #sample-select {
     flex: 1 1 0;
     min-width: 0;
   }
 
   #import-url {
-    order: 1;
-    flex: 1 1 0;
     min-width: 0;
   }
 
-  #import-form button[type="submit"] {
-    order: 2;
-  }
-
-  /* Puzzles are mostly opened from samples or links, so the URL field waits until asked for. */
-  body:not(.import-open, .empty) :is(#import-url, #import-form button[type="submit"]),
-  body:not(.import-open, .empty) header::after {
-    display: none;
-  }
-
-  body:not(.empty) #btn-show-import {
-    display: block;
-  }
-
-  header::after {
-    content: "";
-    order: 0;
+  #sample-select {
+    order: 1;
     flex-basis: 100%;
-    height: 0;
   }
 
   #controls .long-label {

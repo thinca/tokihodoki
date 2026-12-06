@@ -125,26 +125,14 @@ export class App {
     const input = $("import-url") as HTMLInputElement;
     form.addEventListener("submit", (e) => {
       e.preventDefault();
-      if (this.load(input.value)) {
-        input.value = "";
-        this.showImport(false);
-      }
+      if (this.load(input.value)) input.value = "";
     });
-    $("btn-show-import").addEventListener("click", () => {
-      const open = !document.body.classList.contains("import-open");
-      this.showImport(open);
-      if (open) input.focus();
-    });
-    const select = $("sample-select") as HTMLSelectElement;
-    for (const sample of samples) select.append(el("option", { value: sample.url }, sample.name));
-    select.addEventListener("change", () => {
-      if (select.value && this.load(select.value)) this.showImport(false);
-      select.value = "";
-    });
+    this.setupSampleSelect($("sample-select") as HTMLSelectElement);
   }
 
   private setupAbout(): void {
     $("supported-puzzles").textContent = puzzles.map((p) => p.name).join("、");
+    $("about-samples").replaceChildren(this.setupSampleSelect(el("select", { "aria-label": "サンプル問題" })));
     $("btn-about").addEventListener("click", () => this.showAbout());
   }
 
@@ -155,9 +143,24 @@ export class App {
     dialog.scrollTop = 0;
   }
 
-  private showImport(open: boolean): void {
-    document.body.classList.toggle("import-open", open);
-    $("btn-show-import").setAttribute("aria-expanded", String(open));
+  /** Samples are for trying the app out, so they are offered on the first screen and in the dialog about it. */
+  private setupSampleSelect(select: HTMLSelectElement): HTMLSelectElement {
+    select.replaceChildren(el("option", { value: "" }, "サンプル問題を選ぶ…"));
+    for (const puzzle of puzzles) {
+      const group = el("optgroup", { label: puzzle.name });
+      for (const sample of samples.filter((s) => puzzle.pzprIds.includes(parsePzprUrl(s.url)?.pid ?? ""))) {
+        group.append(el("option", { value: sample.url }, sample.name.replace(`${puzzle.name} `, "")));
+      }
+      if (group.childElementCount) select.append(group);
+    }
+    select.addEventListener("change", () => {
+      const url = select.value;
+      select.value = "";
+      if (!url) return;
+      ($("about") as HTMLDialogElement).close();
+      this.load(url);
+    });
+    return select;
   }
 
   private setupToolbar(): void {
@@ -577,9 +580,11 @@ export class App {
       el(
         "div",
         { class: "placeholder" },
-        el("p", {}, "問題の URL や数独の盤面を貼り付けるか、サンプル問題を選んでください。"),
+        el("p", {}, "解きたい問題の URL か、数独の盤面を上の欄に貼り付けてください。"),
         el("ul", {}, el("li", {}, `対応パズル: ${puzzles.map((p) => p.name).join("、")}`), el("li", {}, "読み込める URL: puzz.link・pzplus・pzv.jp（数独は 81 マスの盤面も）")),
         about,
+        el("h2", {}, "サンプルで試す"),
+        this.setupSampleSelect(el("select", { "aria-label": "サンプル問題" })),
       ),
     );
     $("puzzle-info").replaceChildren();

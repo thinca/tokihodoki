@@ -9,13 +9,10 @@
     <header>
       <h1>解きほどき</h1>
       <form id="import-form">
-        <input id="import-url" type="text" placeholder="問題の URL や数独の盤面を貼り付け" autocomplete="off" />
+        <input id="import-url" type="text" placeholder="URL や数独の盤面を貼り付け" autocomplete="off" />
         <button type="submit">読み込み</button>
-        <select id="sample-select">
-          <option value="">サンプル問題…</option>
-        </select>
-        <button id="btn-show-import" type="button" aria-expanded="false" title="問題の URL を入力">URL</button>
       </form>
+      <select id="sample-select" class="debug" aria-label="サンプル問題"></select>
       <button id="btn-about" type="button" title="解きほどきについて" aria-label="解きほどきについて">?</button>
     </header>
     <main>
@@ -66,7 +63,6 @@
       <ul>
         <li>puzz.link・pzplus・pzv.jp の問題 URL を貼り付けます（例: <code>https://puzz.link/p?slither/5/5/cbcbcddad</code>）。</li>
         <li>数独は、81 マスを左上から行ごとに並べた盤面も貼り付けられます。空きマスは <code>.</code> か <code>0</code> で書きます。改行や区切り線が入っていても構いません。</li>
-        <li>「サンプル問題」から選ぶこともできます。</li>
       </ul>
       <p>パズルスクエアJP などに載っている問題は、問題ページにある puzz.link などの URL を使ってください。</p>
       <h3>ヒントの進み方</h3>
@@ -84,6 +80,9 @@
         <li>プレイ時間: ページを表示している間だけ数えます。</li>
         <li>進み具合とプレイ時間は、問題ごとにブラウザに保存されます。</li>
       </ul>
+      <h3>サンプル問題</h3>
+      <p>動きを試すための問題です。</p>
+      <p id="about-samples"></p>
       <form method="dialog">
         <button type="submit" class="primary">閉じる</button>
       </form>
