@@ -1,4 +1,4 @@
-# Puzzle Tutor
+# 解きほどき (Tokihodoki)
 
 A static web app for solving pencil puzzles with step-by-step hints.
 Instead of revealing the answer, the hint tells you where to look, which basic rule (基本ルール) or well-known pattern (定石) applies, and which assumption leads to a contradiction.

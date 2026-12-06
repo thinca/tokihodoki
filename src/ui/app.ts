@@ -44,6 +44,23 @@ const NARROW_SCREEN = window.matchMedia("(max-width: 720px)");
 const DEBUG_PREFIX = /^debug(&|$)/;
 const DEBUG = DEBUG_PREFIX.test(location.search.slice(1));
 
+const STORAGE_PREFIX = "tokihodoki:";
+
+/** Moves data saved under the former name of the app, so that players keep their progress. */
+function migrateStorage(): void {
+  const formerPrefix = "penpa-tutor:";
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith(formerPrefix)) continue;
+      const newKey = STORAGE_PREFIX + key.slice(formerPrefix.length);
+      if (localStorage.getItem(newKey) === null) localStorage.setItem(newKey, localStorage.getItem(key)!);
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // Storage may be unavailable; saving fails the same way and is handled there.
+  }
+}
+
 function pageSearch(query: string): string {
   return `?${DEBUG ? "debug&" : ""}${query}`;
 }
@@ -84,6 +101,7 @@ export class App {
     this.setupToolbar();
     this.setupKeyboard();
     window.addEventListener("popstate", () => this.loadFromLocation("keep"));
+    migrateStorage();
     this.setupTimer();
     document.body.classList.toggle("debug", DEBUG);
     this.loadFromLocation("replace");
@@ -221,7 +239,7 @@ export class App {
   }
 
   private progressKey(url: PzprUrl): string {
-    return `penpa-tutor:progress:${url.query}`;
+    return `${STORAGE_PREFIX}progress:${url.query}`;
   }
 
   private restoreProgress(url: PzprUrl, def: PuzzleDefinition<Problem>, problem: Problem): PlayHistory | null {
@@ -240,7 +258,7 @@ export class App {
   }
 
   private timeKey(url: PzprUrl): string {
-    return `penpa-tutor:time:${url.query}`;
+    return `${STORAGE_PREFIX}time:${url.query}`;
   }
 
   private restoreTime(url: PzprUrl): SavedTime | undefined {
