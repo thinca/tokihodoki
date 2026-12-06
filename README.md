@@ -13,6 +13,7 @@ npm test
 ```
 
 Paste a puzzle URL from puzz.link, pzplus or pzv.jp (e.g. `https://puzz.link/p?slither/5/5/cbcbcddad`), or open `index.html?slither/5/5/cbcbcddad` directly.
+Prefixing the query with `debug&` (`index.html?debug&slither/5/5/cbcbcddad`, or `index.html?debug` alone) shows debugging features such as 答えを見る (show the answer).
 Progress is saved in `localStorage` per puzzle.
 
 Supported puzzles: Slitherlink (`slither`), Nurikabe (`nurikabe`), Sudoku (`sudoku`), Heyawake (`heyawake`).

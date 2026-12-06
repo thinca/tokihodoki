@@ -186,6 +186,7 @@ body.empty #side > :not(#puzzle-info) {
   display: none;
 }
 
+body:not(.debug) .debug,
 #btn-show-import,
 #btn-more {
   display: none;

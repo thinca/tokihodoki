@@ -40,6 +40,14 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string,
 /** Matches the CSS breakpoint where the hint panel becomes a sheet over the bottom of the screen. */
 const NARROW_SCREEN = window.matchMedia("(max-width: 720px)");
 
+/** "?debug&<puzzle>" enables debugging features. The flag stays in the URL across puzzles. */
+const DEBUG_PREFIX = /^debug(&|$)/;
+const DEBUG = DEBUG_PREFIX.test(location.search.slice(1));
+
+function pageSearch(query: string): string {
+  return `?${DEBUG ? "debug&" : ""}${query}`;
+}
+
 type InputMode = "primary" | "secondary" | "cycle";
 
 /** "push" adds an entry to the browser history, "replace" overwrites the current one and "keep" leaves it, as when going back. */
@@ -64,7 +72,8 @@ export class App {
   private session: Session | null = null;
   private hint: HintSession | null = null;
   private boardResizeObserver: ResizeObserver | null = null;
-  private notice: { message: string; highlights: Highlight[]; success?: boolean } | null = null;
+  /** `board` replaces the player's board while the notice is shown. */
+  private notice: { message: string; highlights: Highlight[]; success?: boolean; board?: BoardState } | null = null;
   private gestureStarted = false;
   /** Whether the last hint was just applied, to offer the next one in the same place. */
   private hintApplied = false;
@@ -76,11 +85,12 @@ export class App {
     this.setupKeyboard();
     window.addEventListener("popstate", () => this.loadFromLocation("keep"));
     this.setupTimer();
+    document.body.classList.toggle("debug", DEBUG);
     this.loadFromLocation("replace");
   }
 
   private loadFromLocation(historyMode: HistoryMode): void {
-    const query = location.search.slice(1);
+    const query = location.search.slice(1).replace(DEBUG_PREFIX, "");
     if (query) {
       this.load(query, historyMode);
     } else {
@@ -141,6 +151,7 @@ export class App {
     $("btn-mode-cycle").addEventListener("click", () => this.setInputMode("cycle"));
     $("btn-check").addEventListener("click", () => this.checkAnswer());
     $("btn-mistakes").addEventListener("click", () => this.checkMistakes());
+    $("btn-answer").addEventListener("click", () => this.showAnswer());
     $("btn-hint").addEventListener("click", () => this.nextHint());
     $("btn-trial").addEventListener("click", () => this.trialAction((h) => h.enterTrial()));
     $("btn-trial-further").addEventListener("click", () => this.trialAction((h) => h.enterTrial()));
@@ -198,10 +209,10 @@ export class App {
     this.updateTimer();
     this.hint = null;
     this.notice = null;
-    if (historyMode === "replace" || (historyMode === "push" && location.search === `?${url.query}`)) {
-      window.history.replaceState(null, "", `?${url.query}`);
+    if (historyMode === "replace" || (historyMode === "push" && location.search === pageSearch(url.query))) {
+      window.history.replaceState(null, "", pageSearch(url.query));
     } else if (historyMode === "push") {
-      window.history.pushState(null, "", `?${url.query}`);
+      window.history.pushState(null, "", pageSearch(url.query));
     }
     this.setupBoard(svg);
     this.renderPanel();
@@ -300,7 +311,7 @@ export class App {
     root.addEventListener("contextmenu", (e) => e.preventDefault());
     let activePointer: number | null = null;
     root.addEventListener("pointerdown", (e) => {
-      if (!this.session || activePointer !== null || this.currentHintView()?.hypotheticalState) return;
+      if (!this.session || activePointer !== null || this.currentHintView()?.hypotheticalState || this.notice?.board) return;
       e.preventDefault();
       activePointer = e.pointerId;
       try {
@@ -452,6 +463,29 @@ export class App {
     });
   }
 
+  private showAnswer(): void {
+    if (!this.session) return;
+    this.hint = null;
+    this.withBusy(() => {
+      const solution = this.solution();
+      this.notice = solution
+        ? { message: "答えを表示しています。", highlights: [], board: solution }
+        : { message: "この問題の解を求められませんでした。", highlights: [] };
+      this.render();
+    });
+  }
+
+  private applyAnswer(answer: BoardState): void {
+    const state = this.session!.history.state;
+    const changes: Change[] = [];
+    for (const layer of ["cells", "edges"] as const) {
+      answer[layer].forEach((value, index) => {
+        if (state[layer][index] !== value) changes.push({ layer, index, value });
+      });
+    }
+    this.withGesture(() => this.applyChanges(changes));
+  }
+
   private nextHint(): void {
     const session = this.session;
     if (!session) return;
@@ -570,7 +604,7 @@ export class App {
     if (!session) return;
     const view = this.currentHintView();
     const highlights = view?.highlights ?? this.notice?.highlights ?? [];
-    const hypothetical = view?.hypotheticalState;
+    const hypothetical = view?.hypotheticalState ?? this.notice?.board;
     this.drawBoard(session, hypothetical ?? session.history.state, highlights, hypothetical !== undefined);
     const panelWasOpen = $("hint-panel").classList.contains("visible");
     this.renderHintPanel(view);
@@ -637,6 +671,13 @@ export class App {
       panel.classList.add("visible", "showing-hint");
       return;
     }
+    const answer = this.notice?.board;
+    if (!view && answer) {
+      const apply = this.hintButton("盤面に反映", () => this.applyAnswer(answer));
+      panel.replaceChildren(this.hintControls("答え", apply), el("p", {}, this.notice!.message));
+      panel.classList.add("visible", "showing-hint");
+      return;
+    }
     if (!view) {
       panel.replaceChildren(...(this.notice ? [el("div", { class: this.notice.success ? "notice success" : "notice" }, this.notice.message)] : []));
       panel.classList.toggle("visible", this.notice !== null);
@@ -684,6 +725,7 @@ export class App {
     close.addEventListener("click", () => {
       this.hint = null;
       this.hintApplied = false;
+      this.notice = null;
       this.render();
     });
     return el("div", { class: "hint-controls" }, el("div", { class: "hint-level" }, level), el("div", { class: "hint-actions" }, main, close));
