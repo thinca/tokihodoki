@@ -9,13 +9,14 @@
     <header>
       <h1>解きほどき</h1>
       <form id="import-form">
-        <input id="import-url" type="text" placeholder="puzz.link / pzplus などの問題 URL を貼り付け" autocomplete="off" />
+        <input id="import-url" type="text" placeholder="問題の URL や数独の盤面を貼り付け" autocomplete="off" />
         <button type="submit">読み込み</button>
         <select id="sample-select">
           <option value="">サンプル問題…</option>
         </select>
         <button id="btn-show-import" type="button" aria-expanded="false" title="問題の URL を入力">URL</button>
       </form>
+      <button id="btn-about" type="button" title="解きほどきについて" aria-label="解きほどきについて">?</button>
     </header>
     <main>
       <section id="board-area">
@@ -54,6 +55,39 @@
         <div id="techniques"></div>
       </aside>
     </main>
+    <dialog id="about">
+      <h2>解きほどきについて</h2>
+      <p>
+        ペンシルパズルを解きながら、解き方を少しずつ身につけるためのアプリです。行き詰まったら「ヒント」を押してください。答えをすぐには見せず、どこを見ればよいか、どの基本ルールや定石が使えるかを段階を追って示します。
+      </p>
+      <h3>対応しているパズル</h3>
+      <p id="supported-puzzles"></p>
+      <h3>問題の読み込み方</h3>
+      <ul>
+        <li>puzz.link・pzplus・pzv.jp の問題 URL を貼り付けます（例: <code>https://puzz.link/p?slither/5/5/cbcbcddad</code>）。</li>
+        <li>数独は、81 マスを左上から行ごとに並べた盤面も貼り付けられます。空きマスは <code>.</code> か <code>0</code> で書きます。改行や区切り線が入っていても構いません。</li>
+        <li>「サンプル問題」から選ぶこともできます。</li>
+      </ul>
+      <p>パズルスクエアJP などに載っている問題は、問題ページにある puzz.link などの URL を使ってください。</p>
+      <h3>ヒントの進み方</h3>
+      <ol>
+        <li>何を探せばよいか</li>
+        <li>注目する場所</li>
+        <li>使える基本ルールや定石と、その説明</li>
+        <li>決まる内容。「盤面に反映」で入力できます。</li>
+      </ol>
+      <p>基本ルールや定石だけで進めない場面では、仮に決めた場所から矛盾を導く手順を 1 手ずつ示します。</p>
+      <h3>そのほかの機能</h3>
+      <ul>
+        <li>仮置きモード: 試しに置いた手を色を変えて記録し、まとめて確定や破棄ができます。</li>
+        <li>ミスチェック: 正解と食い違っている場所を示します。</li>
+        <li>プレイ時間: ページを表示している間だけ数えます。</li>
+        <li>進み具合とプレイ時間は、問題ごとにブラウザに保存されます。</li>
+      </ul>
+      <form method="dialog">
+        <button type="submit" class="primary">閉じる</button>
+      </form>
+    </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

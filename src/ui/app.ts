@@ -4,6 +4,7 @@ import { PlayHistory, type SavedProgress } from "../core/play-history.ts";
 import { parsePzprUrl, type PzprUrl } from "../core/pzpr-url.ts";
 import { TECHNIQUE_KIND_LABELS, statesEqual, type BoardState, type Change, type Highlight, type Layer, type InputAction, type InputContext, type Problem, type PuzzleDefinition } from "../core/types.ts";
 import { findPuzzleByPzprId, puzzles } from "../puzzles/registry.ts";
+import { sudokuQueryFromText } from "../puzzles/sudoku/text.ts";
 import { samples } from "../samples.ts";
 import { renderExample } from "./example.ts";
 import { drawHighlights } from "./highlights.ts";
@@ -99,6 +100,7 @@ export class App {
   start(): void {
     this.setupImport();
     this.setupToolbar();
+    this.setupAbout();
     this.setupKeyboard();
     window.addEventListener("popstate", () => this.loadFromLocation("keep"));
     migrateStorage();
@@ -139,6 +141,18 @@ export class App {
       if (select.value && this.load(select.value)) this.showImport(false);
       select.value = "";
     });
+  }
+
+  private setupAbout(): void {
+    $("supported-puzzles").textContent = puzzles.map((p) => p.name).join("、");
+    $("btn-about").addEventListener("click", () => this.showAbout());
+  }
+
+  private showAbout(): void {
+    const dialog = $("about") as HTMLDialogElement;
+    dialog.showModal();
+    // The close button at the bottom gets the focus, and the dialog scrolls down to it.
+    dialog.scrollTop = 0;
   }
 
   private showImport(open: boolean): void {
@@ -200,7 +214,7 @@ export class App {
 
   /** `historyMode` tells how the browser history follows the loaded puzzle. */
   load(text: string, historyMode: HistoryMode = "push"): boolean {
-    const url = parsePzprUrl(text);
+    const url = parsePzprUrl(sudokuQueryFromText(text) ?? text);
     if (!url) {
       alert("URL を読み取れませんでした。");
       return false;
@@ -557,7 +571,17 @@ export class App {
   }
 
   private renderEmpty(): void {
-    $("board").replaceChildren(el("p", { class: "placeholder" }, "puzz.link などの問題 URL を貼り付けるか、サンプルを選んでください。"));
+    const about = el("button", { type: "button" }, "解きほどきについて");
+    about.addEventListener("click", () => this.showAbout());
+    $("board").replaceChildren(
+      el(
+        "div",
+        { class: "placeholder" },
+        el("p", {}, "問題の URL や数独の盤面を貼り付けるか、サンプル問題を選んでください。"),
+        el("ul", {}, el("li", {}, `対応パズル: ${puzzles.map((p) => p.name).join("、")}`), el("li", {}, "読み込める URL: puzz.link・pzplus・pzv.jp（数独は 81 マスの盤面も）")),
+        about,
+      ),
+    );
     $("puzzle-info").replaceChildren();
     $("timer").hidden = true;
     $("hint-panel").replaceChildren();

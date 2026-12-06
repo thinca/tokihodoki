@@ -13,6 +13,7 @@ npm test
 ```
 
 Paste a puzzle URL from puzz.link, pzplus or pzv.jp (e.g. `https://puzz.link/p?slither/5/5/cbcbcddad`), or open `index.html?slither/5/5/cbcbcddad` directly.
+A sudoku can also be pasted as its 81 cells, row by row, with `.` or `0` for blanks; line breaks and the separators of printed grids are ignored, and a URL carrying the 81 cells in a parameter, such as SudokuWiki's `?bd=`, works too.
 Prefixing the query with `debug&` (`index.html?debug&slither/5/5/cbcbcddad`, or `index.html?debug` alone) shows debugging features such as 答えを見る (show the answer).
 Progress is saved in `localStorage` per puzzle.
 
