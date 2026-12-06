@@ -41,9 +41,17 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string,
 /** Matches the CSS breakpoint where the hint panel becomes a sheet over the bottom of the screen. */
 const NARROW_SCREEN = window.matchMedia("(max-width: 720px)");
 
-/** "?debug&<puzzle>" enables debugging features. The flag stays in the URL across puzzles. */
-const DEBUG_PREFIX = /^debug(&|$)/;
-const DEBUG = DEBUG_PREFIX.test(location.search.slice(1));
+/** Options go before the puzzle as "key=value&", the only form pzprjs skips over. */
+const LEADING_OPTIONS = /^(?:\w+=\w*(?:&|$))+/;
+
+function splitSearch(search: string): { options: URLSearchParams; puzzle: string } {
+  const query = search.slice(1);
+  const options = query.match(LEADING_OPTIONS)?.[0] ?? "";
+  return { options: new URLSearchParams(options), puzzle: query.slice(options.length) };
+}
+
+/** "?debug=1&<puzzle>" enables debugging features. The flag stays in the URL across puzzles. */
+const DEBUG = splitSearch(location.search).options.get("debug") === "1";
 
 const STORAGE_PREFIX = "tokihodoki:";
 
@@ -63,7 +71,7 @@ function migrateStorage(): void {
 }
 
 function pageSearch(query: string): string {
-  return `?${DEBUG ? "debug&" : ""}${query}`;
+  return `?${DEBUG ? "debug=1&" : ""}${query}`;
 }
 
 type InputMode = "primary" | "secondary" | "cycle";
@@ -110,7 +118,7 @@ export class App {
   }
 
   private loadFromLocation(historyMode: HistoryMode): void {
-    const query = location.search.slice(1).replace(DEBUG_PREFIX, "");
+    const query = splitSearch(location.search).puzzle;
     if (query) {
       this.load(query, historyMode);
     } else {
