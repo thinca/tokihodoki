@@ -25,18 +25,18 @@ function findContradiction(problem: NurikabeProblem, state: BoardState): Contrad
   const whites = findRegions(problem, state, WHITE);
   for (const region of whites.list) {
     if (region.clues.length > 1) {
-      return { message: "1 つの島に数字が 2 つ以上あります。", highlights: cellHighlights(region.cells, "error") };
+      return { message: "1 つのシマに数字が 2 つ以上あります。", highlights: cellHighlights(region.cells, "error") };
     }
     const size = requiredSize(problem, region);
     if (size !== null && region.cells.length > size) {
-      return { message: "島が数字より大きくなっています。", highlights: cellHighlights(region.cells, "error") };
+      return { message: "シマが数字より大きくなっています。", highlights: cellHighlights(region.cells, "error") };
     }
     if (region.exits.length === 0) {
       if (region.clues.length === 0) {
-        return { message: "数字のない島が閉じ込められています。", highlights: cellHighlights(region.cells, "error") };
+        return { message: "数字のないシマが閉じ込められています。", highlights: cellHighlights(region.cells, "error") };
       }
       if (size !== null && region.cells.length < size) {
-        return { message: "島が数字の大きさまで広がれません。", highlights: cellHighlights(region.cells, "error") };
+        return { message: "シマが数字の大きさまで広がれません。", highlights: cellHighlights(region.cells, "error") };
       }
     }
   }
@@ -50,7 +50,7 @@ function findContradiction(problem: NurikabeProblem, state: BoardState): Contrad
   const reachable = reachableCells(problem, state, whites);
   for (const region of whites.list) {
     if (region.clues.length === 0 && !region.cells.some((c) => reachable[c])) {
-      return { message: "この白マスにはどの島も届きません。", highlights: cellHighlights(region.cells, "error") };
+      return { message: "この白マスにはどのシマも届きません。", highlights: cellHighlights(region.cells, "error") };
     }
   }
   return null;
@@ -66,13 +66,13 @@ function check(problem: NurikabeProblem, state: BoardState): CheckResult {
   }
   for (const region of findRegions(problem, filled, WHITE).list) {
     if (region.clues.length === 0) {
-      errors.push({ message: "数字を含まない島があります。", highlights: cellHighlights(region.cells, "error") });
+      errors.push({ message: "数字を含まないシマがあります。", highlights: cellHighlights(region.cells, "error") });
     } else if (region.clues.length > 1) {
-      errors.push({ message: "1 つの島に数字が 2 つ以上あります。", highlights: cellHighlights(region.cells, "error") });
+      errors.push({ message: "1 つのシマに数字が 2 つ以上あります。", highlights: cellHighlights(region.cells, "error") });
     } else {
       const size = requiredSize(problem, region);
       if (size !== null && size !== region.cells.length) {
-        errors.push({ message: "島の大きさが数字と違います。", highlights: cellHighlights(region.cells, "error") });
+        errors.push({ message: "シマの大きさが数字と違います。", highlights: cellHighlights(region.cells, "error") });
       }
     }
   }
@@ -102,7 +102,7 @@ function assumptionInfo(problem: NurikabeProblem, state: BoardState, whites: Reg
     return {
       key: [0, region.exits.length, need],
       reason: {
-        message: `隣の島 A はあと ${need} マス必要で、広がれる先は ${region.exits.length} か所です。島の広がり方が限られている場所は、仮定を試しやすい場所です。`,
+        message: `隣のシマ A はあと ${need} マス必要で、広がれる先は ${region.exits.length} か所です。シマの広がり方が限られている場所は、仮定を試しやすい場所です。`,
         highlights: labeled("A", cellHighlights(region.cells, "reason")),
       },
     };
@@ -112,7 +112,7 @@ function assumptionInfo(problem: NurikabeProblem, state: BoardState, whites: Reg
     return {
       key: [1, stray.exits.length],
       reason: {
-        message: "数字につながっていない白マス A に隣り合っています。A がどの島とつながるかが決め手になる場所です。",
+        message: "数字につながっていない白マス A に隣り合っています。A がどのシマとつながるかが決め手になる場所です。",
         highlights: labeled("A", cellHighlights(stray.cells, "reason")),
       },
     };
@@ -142,8 +142,8 @@ export const nurikabe: PuzzleDefinition<NurikabeProblem> = {
   pzprIds: ["nurikabe"],
   rules: [
     "いくつかのマスを黒くぬります。",
-    "数字のマスは白マスで、数字はそのマスを含む白マスのかたまり（島）の大きさを表します。",
-    "どの島にも数字はちょうど 1 つ入ります。",
+    "数字のマスは白マスで、数字はそのマスを含む白マスのかたまり（シマ）の大きさを表します。",
+    "どのシマにも数字はちょうど 1 つ入ります。",
     "黒マスはすべてひとつながりになり、2×2 のかたまりを作りません。",
   ],
   inputHelp: ["白マスは薄い緑で表示されます。", "ドラッグすると、最初のマスと同じものを続けて塗れます。"],

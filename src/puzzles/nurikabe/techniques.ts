@@ -1,5 +1,5 @@
 import { Grid } from "../../core/grid.ts";
-import type { Change, Highlight, Side, Technique, TechniqueExample } from "../../core/types.ts";
+import type { Change, Highlight, Side, Technique, TechniqueExample, TechniqueSource } from "../../core/types.ts";
 import { cellHighlights, labeled, pointTo } from "../common.ts";
 import {
   BLACK,
@@ -17,6 +17,21 @@ import {
 
 type NurikabeTechnique = Technique<NurikabeProblem>;
 
+const NIKOLI_NURIKABE: TechniqueSource = {
+  title: "ニコリ「ぬりかべ」旧公式ページ",
+  url: "https://web.archive.org/web/20120526192447/http://nikoli.co.jp/ja/puzzles/nurikabe.html",
+};
+
+const HAMSTER_NURIKABE: TechniqueSource = {
+  title: "ハムスター「ニコリの数独＋2 第一集」ぬりかべのコツ",
+  url: "https://www.hamster.co.jp/nikoli/first_collection/puzzle_nurikabe.htm",
+};
+
+const WIKI_NURIKABE: TechniqueSource = {
+  title: "ペンシルパズル Wiki「解き方(ぬりかべ)」",
+  url: "https://seesaawiki.jp/pencilpuzzle/d/%B2%F2%A4%AD%CA%FD%28%A4%CC%A4%EA%A4%AB%A4%D9%29",
+};
+
 /** An example board from rows of clues ("." for none). */
 function nurikabeExample(rows: string[], open: Side[]): TechniqueExample<NurikabeProblem> {
   const grid = new Grid(rows[0].length, rows.length);
@@ -33,8 +48,9 @@ const one: NurikabeTechnique = {
   name: "1 のまわり",
   kind: "pattern",
   lookFor: "1 が書かれたマスを探してみましょう。",
-  description: "1 の島はそのマスだけで完成しています。上下左右のマスはすべて黒マスになります。",
+  description: "解き始めの入り口です。1 のシマはそのマスだけで完成しています。上下左右のマスはすべて黒マスになります。",
   example: () => nurikabeExample(["...", ".1.", "..."], ["top", "bottom", "left", "right"]),
+  source: NIKOLI_NURIKABE,
   difficulty: 1,
   *find(problem, state) {
     const { grid, clues } = problem;
@@ -47,7 +63,7 @@ const one: NurikabeTechnique = {
         pointers: pointTo(this.lookFor, cellHighlights([c], "focus"), "枠で囲んだ 1 のまわりを見てみましょう。"),
         reasons: labeled("A", cellHighlights([c], "reason")),
         changes: setAll(unknown, BLACK),
-        message: "A の 1 の島は A の 1 マスだけなので、まわり ? は黒マス",
+        message: "A の 1 のシマは A の 1 マスだけなので、まわり ? は黒マス",
       };
     }
   },
@@ -55,10 +71,11 @@ const one: NurikabeTechnique = {
 
 const separate: NurikabeTechnique = {
   id: "nurikabe.separate",
-  name: "2 つの島の間",
+  name: "違うシマとシマのあいだ",
   kind: "rule",
-  lookFor: "違う数字の島どうしが、1 マスをはさんで近づいているところを探してみましょう。",
-  description: "数字を含む 2 つの島の両方に接しているマスを白にすると島がつながってしまいます。そのマスは黒マスです。",
+  lookFor: "違う数字のシマどうしが、1 マスをはさんで近づいているところを探してみましょう。",
+  description: "数字を含む 2 つのシマの両方に接しているマスを白にするとシマがつながってしまいます。そのマスは黒マスです。",
+  source: HAMSTER_NURIKABE,
   difficulty: 2,
   *find(problem, state) {
     const { grid } = problem;
@@ -73,21 +90,80 @@ const separate: NurikabeTechnique = {
       if (islands.size < 2) continue;
       yield {
         techniqueId: this.id,
-        pointers: pointTo(this.lookFor, cellHighlights([c], "focus"), "枠で囲んだマスが、どの島に接しているか見てみましょう。"),
+        pointers: pointTo(this.lookFor, cellHighlights([c], "focus"), "枠で囲んだマスが、どのシマに接しているか見てみましょう。"),
         reasons: [...islands].flatMap((id, i) => labeled(String.fromCharCode(65 + i), cellHighlights(whites.list[id].cells, "reason"))),
         changes: setAll([c], BLACK),
-        message: `? は ${[...islands].map((_, i) => String.fromCharCode(65 + i)).join(" と ")} の島に接しているので、黒マス`,
+        message: `? は ${[...islands].map((_, i) => String.fromCharCode(65 + i)).join(" と ")} のシマに接しているので、黒マス`,
       };
     }
   },
 };
 
+/** Two clues placed so that some cells touch both of them. */
+function cluePair(id: string, name: string, offsets: [number, number][], lookFor: string, description: string, example: string[]): NurikabeTechnique {
+  return {
+    id,
+    name,
+    kind: "pattern",
+    lookFor,
+    description,
+    example: () => nurikabeExample(example, ["top", "bottom", "left", "right"]),
+    source: WIKI_NURIKABE,
+    difficulty: 1,
+    *find(problem, state) {
+      const { grid, clues } = problem;
+      for (let a = 0; a < grid.cellCount; a++) {
+        if (clues[a] < 0) continue;
+        const { r, c } = grid.cellPosition(a);
+        for (const [dr, dc] of offsets) {
+          const b = grid.cell(r + dr, c + dc);
+          if (b < 0 || clues[b] < 0) continue;
+          const between = grid.cellNeighbors[a].filter((n) => grid.cellNeighbors[b].includes(n));
+          const unknown = between.filter((n) => state.cells[n] === UNKNOWN);
+          if (unknown.length === 0) continue;
+          yield {
+            techniqueId: this.id,
+            pointers: pointTo(this.lookFor, cellHighlights([a, b], "focus"), "枠で囲んだ 2 つの数字の間のマスを見てみましょう。"),
+            reasons: labeled("A", cellHighlights([a, b], "reason")),
+            changes: setAll(unknown, BLACK),
+            message: "? は A の両方の数字に接しているので、白にすると 2 つのシマがつながってしまいます。黒マス",
+          };
+        }
+      }
+    },
+  };
+}
+
+const diagonalClues = cluePair(
+  "nurikabe.diagonal-clues",
+  "ナナメに隣り合う数字",
+  [
+    [1, 1],
+    [1, -1],
+  ],
+  "ナナメに隣り合っている 2 つの数字を探してみましょう。",
+  "数字がナナメに隣り合っていると、両方の数字に接する 2 マスは黒マスです。白にすると 2 つのシマがつながってしまいます。",
+  ["....", ".2..", "..3.", "...."],
+);
+
+const skippedClues = cluePair(
+  "nurikabe.skipped-clues",
+  "1 マス飛ばしの数字",
+  [
+    [0, 2],
+    [2, 0],
+  ],
+  "1 マスあけて縦か横に並んでいる 2 つの数字を探してみましょう。",
+  "縦か横に 1 マスあけて数字が並んでいると、間のマスは黒マスです。白にすると 2 つのシマがつながってしまいます。",
+  [".....", ".2.3.", "....."],
+);
+
 const islandComplete: NurikabeTechnique = {
   id: "nurikabe.island-complete",
-  name: "完成した島を囲む",
+  name: "完成したシマを囲む",
   kind: "rule",
-  lookFor: "数字と同じ大きさになった島を探してみましょう。",
-  description: "数字と同じ大きさになった島はもう広がりません。まわりのマスはすべて黒マスです。",
+  lookFor: "数字と同じ大きさになったシマを探してみましょう。",
+  description: "数字と同じ大きさになったシマはもう広がりません。まわりのマスはすべて黒マスです。",
   difficulty: 2,
   *find(problem, state) {
     const whites = findRegions(problem, state, WHITE);
@@ -96,10 +172,10 @@ const islandComplete: NurikabeTechnique = {
       if (size === null || region.cells.length !== size || region.exits.length === 0) continue;
       yield {
         techniqueId: this.id,
-        pointers: pointTo(this.lookFor, cellHighlights(region.cells, "focus"), "枠で囲んだ島の大きさを、数字と比べてみましょう。"),
+        pointers: pointTo(this.lookFor, cellHighlights(region.cells, "focus"), "枠で囲んだシマの大きさを、数字と比べてみましょう。"),
         reasons: labeled("A", cellHighlights(region.cells, "reason")),
         changes: setAll(region.exits, BLACK),
-        message: `A の島は ${size} マスで完成しているので、まわり ? は黒マス`,
+        message: `A のシマは ${size} マスで完成しているので、まわり ? は黒マス`,
       };
     }
   },
@@ -110,7 +186,8 @@ const pool: NurikabeTechnique = {
   name: "2×2 の黒を避ける",
   kind: "rule",
   lookFor: "黒マスが 2×2 のかたまりになりかけているところを探してみましょう。",
-  description: "黒マスは 2×2 のかたまりになりません。2×2 のうち 3 マスが黒なら、残りの 1 マスは白です。",
+  description: "黒マスは 2×2 のかたまりになりません。L 字に 3 マスが黒なら、残りの 1 マスは白です。",
+  source: HAMSTER_NURIKABE,
   difficulty: 3,
   *find(problem, state) {
     for (const block of blocks2x2(problem)) {
@@ -130,11 +207,11 @@ const pool: NurikabeTechnique = {
 
 const islandExit: NurikabeTechnique = {
   id: "nurikabe.island-exit",
-  name: "島の出口が 1 つ",
+  name: "シマの出口が 1 つ",
   kind: "rule",
-  lookFor: "まだ大きさが足りないのに、広がれる方向が限られている島を探してみましょう。",
+  lookFor: "まだ大きさが足りないのに、広がれる方向が限られているシマを探してみましょう。",
   description:
-    "まだ大きさが足りない島（または数字につながっていない白マス）の広がる先が 1 マスしかなければ、そのマスは白です。",
+    "まだ大きさが足りないシマ（または数字につながっていない白マス）の広がる先が 1 マスしかなければ、そのマスは白です。",
   difficulty: 4,
   *find(problem, state) {
     const whites = findRegions(problem, state, WHITE);
@@ -150,8 +227,8 @@ const islandExit: NurikabeTechnique = {
         changes: setAll(region.exits, WHITE),
         message:
           orphan
-            ? "A の白マスは数字のある島につながる必要があり、行き先は ? しかありません"
-            : `A の島はあと ${size! - region.cells.length} マス必要で、広がれるのは ? だけです`,
+            ? "A の白マスは数字のあるシマにつながる必要があり、行き先は ? しかありません"
+            : `A のシマはあと ${size! - region.cells.length} マス必要で、広がれるのは ? だけです`,
       };
     }
   },
@@ -182,12 +259,12 @@ const wallExit: NurikabeTechnique = {
 
 const unreachable: NurikabeTechnique = {
   id: "nurikabe.unreachable",
-  name: "どの島も届かないマス",
+  name: "どのシマも届かないマス",
   kind: "rule",
   lookFor: "どの数字からも遠く離れたマスを探してみましょう。",
   description:
-    "どの数字の島からも、大きさの範囲内でたどり着けないマスは白になれません。黒マスです。" +
-    "ほかの数字の島に接するマスは、通ると 2 つの島がつながってしまうので、道の途中には使えません。",
+    "どの数字のシマからも、大きさの範囲内でたどり着けないマスは白になれません。黒マスです。" +
+    "ほかの数字のシマに接するマスは、通ると 2 つのシマがつながってしまうので、道の途中には使えません。",
   difficulty: 5,
   *find(problem, state) {
     const whites = findRegions(problem, state, WHITE);
@@ -210,7 +287,7 @@ const unreachable: NurikabeTechnique = {
         techniqueId: this.id,
         ...unreachableReason(islands, c),
         changes: setAll([c], BLACK),
-        pointers: pointTo(this.lookFor, cellHighlights([c], "focus"), "枠で囲んだマスに、届く島があるか考えてみましょう。"),
+        pointers: pointTo(this.lookFor, cellHighlights([c], "focus"), "枠で囲んだマスに、届くシマがあるか考えてみましょう。"),
       };
     }
   },
@@ -231,28 +308,28 @@ function unreachableReason(islands: IslandReach[], cell: number): { reasons: Hig
   if (blocked.length > 0) {
     return {
       reasons: labeled("A", cellHighlights(blocked.flatMap((i) => i.region.cells), "reason")),
-      message: "A の島は距離では届きますが、途中でほかの数字の島に接してしまうので届きません。ほかの島も届かないので、? は黒マス",
+      message: "A のシマは距離では届きますが、途中でほかの数字のシマに接してしまうので届きません。ほかのシマも届かないので、? は黒マス",
     };
   }
   const shortfall = (i: IslandReach) => i.avoiding.get(cell)! - i.budget;
   const nearest = islands.filter((i) => i.avoiding.has(cell)).sort((a, b) => shortfall(a) - shortfall(b))[0];
-  if (!nearest) return { reasons: [], message: "? へ通じる道がどの島にもないので、黒マス" };
+  if (!nearest) return { reasons: [], message: "? へ通じる道がどのシマにもないので、黒マス" };
   return {
     reasons: labeled("A", cellHighlights(nearest.region.cells, "reason")),
     message:
-      `A の島はあと ${nearest.budget} マスしか広げられませんが、? まで届くには ${nearest.avoiding.get(cell)} マス必要です。` +
-      "ほかの島も届かないので、黒マス",
+      `A のシマはあと ${nearest.budget} マスしか広げられませんが、? まで届くには ${nearest.avoiding.get(cell)} マス必要です。` +
+      "ほかのシマも届かないので、黒マス",
   };
 }
 
 const lastCell: NurikabeTechnique = {
   id: "nurikabe.last-cell",
-  name: "あと 1 マスの島",
+  name: "あと 1 マスのシマ",
   kind: "pattern",
-  lookFor: "あと 1 マスで完成する島を探してみましょう。2 の数字の斜めのマスが代表例です。",
+  lookFor: "あと 1 マスで完成するシマを探してみましょう。2 の数字の斜めのマスが代表例です。",
   description:
-    "あと 1 マス広がれば完成する島では、広がる先の候補のどれとも隣り合うマスは黒マスです。" +
-    "島がどちらに広がっても、そのマスは完成した島に接するためです。2 の斜めのマスが代表例です。",
+    "あと 1 マス広がれば完成するシマでは、広がる先の候補のどれとも隣り合うマスは黒マスです。" +
+    "シマがどちらに広がっても、そのマスは完成したシマに接するためです。2 の斜めのマスが代表例です。",
   example: () => nurikabeExample(["2..", "...", "..."], ["bottom", "right"]),
   difficulty: 3,
   *find(problem, state) {
@@ -268,10 +345,10 @@ const lastCell: NurikabeTechnique = {
       if (shared.length === 0) continue;
       yield {
         techniqueId: this.id,
-        pointers: pointTo(this.lookFor, cellHighlights(region.cells, "focus"), "枠で囲んだ島が、あと 1 マスでどこに広がれるか見てみましょう。"),
+        pointers: pointTo(this.lookFor, cellHighlights(region.cells, "focus"), "枠で囲んだシマが、あと 1 マスでどこに広がれるか見てみましょう。"),
         reasons: [...labeled("A", cellHighlights(region.cells, "reason")), ...labeled("B", cellHighlights(region.exits, "reason"))],
         changes: setAll(shared, BLACK),
-        message: "A の島はあと 1 マスで完成します。B のどちらに広がっても、? は完成した島に接するので黒マス",
+        message: "A のシマはあと 1 マスで完成します。B のどちらに広がっても、? は完成したシマに接するので黒マス",
       };
     }
   },
@@ -281,10 +358,10 @@ const onlyRoute: NurikabeTechnique = {
   id: "nurikabe.only-route",
   name: "白マスへ届く唯一の道",
   kind: "rule",
-  lookFor: "数字につながっていない白マスで、島から届く道が限られているものを探してみましょう。",
+  lookFor: "数字につながっていない白マスで、シマから届く道が限られているものを探してみましょう。",
   description:
-    "数字につながっていない白マスは、いずれどこかの島の一部になります。" +
-    "島からその白マスへ届く道がすべて通るマスは、黒にすると届かなくなるので白マスです。",
+    "数字につながっていない白マスは、いずれどこかのシマの一部になります。" +
+    "シマからその白マスへ届く道がすべて通るマスは、黒にすると届かなくなるので白マスです。",
   difficulty: 6,
   *find(problem, state) {
     const { grid } = problem;
@@ -300,13 +377,13 @@ const onlyRoute: NurikabeTechnique = {
       if (!cutOff) continue;
       yield {
         techniqueId: this.id,
-        pointers: pointTo(this.lookFor, cellHighlights(cutOff.cells, "focus"), "枠で囲んだ白マスに、島が届く道を探してみましょう。"),
+        pointers: pointTo(this.lookFor, cellHighlights(cutOff.cells, "focus"), "枠で囲んだ白マスに、シマが届く道を探してみましょう。"),
         reasons: labeled("A", cellHighlights(cutOff.cells, "reason")),
         changes: setAll([c], WHITE),
-        message: "? を黒にすると、A の白マスにどの島も届かなくなるので、白マス",
+        message: "? を黒にすると、A の白マスにどのシマも届かなくなるので、白マス",
       };
     }
   },
 };
 
-export const nurikabeTechniques: NurikabeTechnique[] = [one, separate, islandComplete, lastCell, pool, islandExit, wallExit, unreachable, onlyRoute];
+export const nurikabeTechniques: NurikabeTechnique[] = [one, diagonalClues, skippedClues, separate, islandComplete, lastCell, pool, islandExit, wallExit, unreachable, onlyRoute];
