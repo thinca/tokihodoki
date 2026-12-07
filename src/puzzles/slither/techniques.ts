@@ -1,5 +1,5 @@
 import { Grid } from "../../core/grid.ts";
-import type { BoardState, Change, Side, Technique, TechniqueExample } from "../../core/types.ts";
+import type { BoardState, Change, Side, Technique, TechniqueExample, TechniqueSource } from "../../core/types.ts";
 import {
   CROSS,
   LINE,
@@ -16,6 +16,11 @@ import { labeled, pointTo } from "../common.ts";
 import { shapeTechnique } from "./shapes.ts";
 
 type SlitherTechnique = Technique<SlitherProblem>;
+
+const NIKOLI_SLITHER: TechniqueSource = {
+  title: "ニコリ「スリザーリンクの遊び方」",
+  url: "https://www.nikoli.co.jp/ja/wp-content/uploads/2023/10/omsl002-009.pdf",
+};
 
 /** An example board from rows of clues ("." for none), with edges set by `setup`. */
 export function slitherExample(rows: string[], open: Side[], setup?: (grid: Grid, state: BoardState) => void): TechniqueExample<SlitherProblem> {
@@ -39,6 +44,7 @@ const zero: SlitherTechnique = {
   lookFor: "0 が書かれたマスを探してみましょう。",
   description: "0 のマスのまわりの 4 辺には線が引けません。すべて × を付けましょう。",
   example: () => slitherExample(["...", ".0.", "..."], ALL_SIDES),
+  source: NIKOLI_SLITHER,
   difficulty: 1,
   *find({ grid, clues }, state) {
     for (let c = 0; c < grid.cellCount; c++) {
@@ -62,6 +68,7 @@ const cellSatisfied: SlitherTechnique = {
   kind: "rule",
   lookFor: "線の本数が、もう数字と同じになっているマスを探してみましょう。",
   description: "数字の本数だけ線が引かれたマスでは、残りの辺はすべて × になります。",
+  source: NIKOLI_SLITHER,
   difficulty: 2,
   *find({ grid, clues }, state) {
     for (let c = 0; c < grid.cellCount; c++) {
@@ -86,6 +93,7 @@ const cellNeedsAll: SlitherTechnique = {
   kind: "rule",
   lookFor: "× が付いて、線を引ける辺が数字と同じ数しか残っていないマスを探してみましょう。",
   description: "数字に足りない線の本数と、未確定の辺の数が等しければ、未確定の辺はすべて線になります。",
+  source: NIKOLI_SLITHER,
   difficulty: 2,
   *find({ grid, clues }, state) {
     for (let c = 0; c < grid.cellCount; c++) {
@@ -106,10 +114,11 @@ const cellNeedsAll: SlitherTechnique = {
 
 const vertexFull: SlitherTechnique = {
   id: "slither.vertex-full",
-  name: "交点に線は 2 本まで",
+  name: "枝分かれしない",
   kind: "rule",
   lookFor: "線が 2 本集まっている交点を探してみましょう。",
   description: "線は枝分かれしないので、2 本の線が集まった点からはもう線を出せません。",
+  source: NIKOLI_SLITHER,
   difficulty: 3,
   *find({ grid }, state) {
     for (let v = 0; v < grid.vertexCount; v++) {
@@ -133,6 +142,7 @@ const deadEnd: SlitherTechnique = {
   kind: "rule",
   lookFor: "× に囲まれて、線を通せる辺が 1 本しか残っていない交点を探してみましょう。",
   description: "線を引ける方向が 1 つしか残っていない点は、そこに線を引くと行き止まりになります。その辺は × です。",
+  source: NIKOLI_SLITHER,
   difficulty: 3,
   *find({ grid }, state) {
     for (let v = 0; v < grid.vertexCount; v++) {
@@ -156,6 +166,7 @@ const extend: SlitherTechnique = {
   kind: "rule",
   lookFor: "線の端で、続けられる方向が 1 つしかないところを探してみましょう。",
   description: "線の端は必ずどこかに続きます。進める方向が 1 つしかなければ、そちらに線を延ばしましょう。",
+  source: NIKOLI_SLITHER,
   difficulty: 3,
   *find({ grid }, state) {
     for (let v = 0; v < grid.vertexCount; v++) {
@@ -182,13 +193,14 @@ function cornerFor(clue: 1 | 3): SlitherTechnique {
     id: `slither.corner-${clue}`,
     name: `角の ${clue}`,
     kind: "pattern",
-    lookFor: `盤面の隅や、× で囲まれた角にある ${clue} を探してみましょう。`,
+    lookFor: `盤面の隅や、0 とナナメに隣り合うところなど、× で囲まれた角にある ${clue} を探してみましょう。`,
     description:
       "マスの角で、線を通せる辺がそのマスの 2 辺だけになっている場合、その 2 辺は「両方とも線」か「両方とも ×」のどちらかです。" +
       (clue === 1
-        ? "1 では両方とも線にできないので、両方とも × になります。盤面の四隅にある 1 が代表例です。"
-        : "3 では両方とも × にすると 3 本引けないので、両方とも線になります。盤面の四隅にある 3 が代表例です。"),
+        ? "1 では両方とも線にできないので、両方とも × になります。盤面の四隅にある 1 や、0 とナナメに隣り合う 1 が代表例です。"
+        : "3 では両方とも × にすると 3 本引けないので、両方とも線になります。盤面の四隅にある 3 や、0 とナナメに隣り合う 3 が代表例です。"),
     example: () => slitherExample([`${clue}.`, ".."], ["bottom", "right"]),
+    source: NIKOLI_SLITHER,
     difficulty: 4,
     *find({ grid, clues }, state) {
       for (let c = 0; c < grid.cellCount; c++) {
@@ -220,8 +232,10 @@ const adjacentThrees: SlitherTechnique = {
   kind: "pattern",
   lookFor: "縦か横に隣り合っている 3 を探してみましょう。",
   description:
-    "3 が縦か横に隣り合っていると、その間の辺と、両側の外側の辺（間の辺と平行な辺）はすべて線になります。",
+    "3 が縦か横に隣り合っていると、その間の辺と、両側の外側の辺（間の辺と平行な辺）はすべて線になります。" +
+    "間の辺をまっすぐ延ばした 2 辺は × になります。",
   example: () => slitherExample(["....", ".33.", "...."], ALL_SIDES),
+  source: NIKOLI_SLITHER,
   difficulty: 5,
   *find({ grid, clues }, state) {
     for (let a = 0; a < grid.cellCount; a++) {
@@ -235,19 +249,26 @@ const adjacentThrees: SlitherTechnique = {
         const outerB = horizontal ? grid.cellEdges[b][3] : grid.cellEdges[b][1];
         const targets = [outerA, outerB];
         if (hasClueOutside(grid, clues, a, b)) targets.push(shared);
-        const unknown = targets.filter((e) => state.edges[e] === UNKNOWN);
-        if (unknown.length === 0) continue;
+        const lines = targets.filter((e) => state.edges[e] === UNKNOWN);
+        const crosses = extensionsOf(grid, shared).filter((e) => state.edges[e] === UNKNOWN);
+        if (lines.length + crosses.length === 0) continue;
         yield {
           techniqueId: this.id,
           pointers: pointTo(this.lookFor, [cellHighlight(a), cellHighlight(b)], "枠で囲んだ隣り合う 3 を見てみましょう。"),
           reasons: labeled("A", [cellHighlight(a), cellHighlight(b)]),
-          changes: setAll(unknown, LINE),
-          message: "A で隣り合う 3 の間の辺と、外側の平行な辺 ? は線になります",
+          changes: [...setAll(lines, LINE), ...setAll(crosses, CROSS)],
+          message: "A で隣り合う 3 の間の辺と外側の平行な辺は線、間の辺の延長は × になり、? が決まります",
         };
       }
     }
   },
 };
+
+/** Edges continuing the edge straight on at both ends. */
+function extensionsOf(grid: SlitherProblem["grid"], edge: number): number[] {
+  const { horizontal } = grid.edgePosition(edge);
+  return grid.edgeVertices[edge].flatMap((v) => grid.vertexEdges[v].filter((e) => e !== edge && grid.edgePosition(e).horizontal === horizontal));
+}
 
 /**
  * The shared edge of adjacent 3s is a line only because the loop cannot be just the 2x1 rectangle.
@@ -264,11 +285,14 @@ function hasClueOutside(grid: SlitherProblem["grid"], clues: number[], a: number
 
 const diagonalThrees: SlitherTechnique = {
   id: "slither.diagonal-33",
-  name: "斜めに並ぶ 3",
+  name: "ナナメに隣り合う 3",
   kind: "pattern",
-  lookFor: "斜めに並んでいる 3 を探してみましょう。",
-  description: "3 が斜めに隣り合っていると、それぞれの 3 の外側の角の 2 辺（向かい合う角から遠い 2 辺）は線になります。",
+  lookFor: "ナナメに隣り合っている 3 を探してみましょう。",
+  description:
+    "3 がナナメに隣り合っていると、それぞれの 3 の外側の角の 2 辺（向かい合う角から遠い 2 辺）は線になります。" +
+    "その角から外へ出る辺は × です。",
   example: () => slitherExample(["....", ".3..", "..3.", "...."], ALL_SIDES),
+  source: NIKOLI_SLITHER,
   difficulty: 5,
   *find({ grid, clues }, state) {
     for (let a = 0; a < grid.cellCount; a++) {
@@ -279,28 +303,36 @@ const diagonalThrees: SlitherTechnique = {
         if (b < 0 || clues[b] !== 3) continue;
         const [aTop, , aLeft, aRight] = grid.cellEdges[a];
         const [, bBottom, bLeft, bRight] = grid.cellEdges[b];
-        const targets = dc === 1 ? [aTop, aLeft, bBottom, bRight] : [aTop, aRight, bBottom, bLeft];
-        const unknown = targets.filter((e) => state.edges[e] === UNKNOWN);
-        if (unknown.length === 0) continue;
+        const corners = dc === 1 ? [[aTop, aLeft], [bBottom, bRight]] : [[aTop, aRight], [bBottom, bLeft]];
+        const lines = corners.flat().filter((e) => state.edges[e] === UNKNOWN);
+        const crosses = corners.flatMap((corner) => outwardOf(grid, corner)).filter((e) => state.edges[e] === UNKNOWN);
+        if (lines.length + crosses.length === 0) continue;
         yield {
           techniqueId: this.id,
-          pointers: pointTo(this.lookFor, [cellHighlight(a), cellHighlight(b)], "枠で囲んだ斜めに並ぶ 3 の、外側の角を見てみましょう。"),
+          pointers: pointTo(this.lookFor, [cellHighlight(a), cellHighlight(b)], "枠で囲んだナナメに隣り合う 3 の、外側の角を見てみましょう。"),
           reasons: [...labeled("A", [cellHighlight(a)]), ...labeled("B", [cellHighlight(b)])],
-          changes: setAll(unknown, LINE),
-          message: "斜めに並ぶ 3 の A と B の外側の角は、2 辺 ? とも線になります",
+          changes: [...setAll(lines, LINE), ...setAll(crosses, CROSS)],
+          message: "ナナメに隣り合う 3 の A と B の外側の角は 2 辺とも線、角から外へ出る辺は × になり、? が決まります",
         };
       }
     }
   },
 };
 
+/** Edges leaving the corner where the two edges meet. */
+function outwardOf(grid: SlitherProblem["grid"], [a, b]: number[]): number[] {
+  const vertex = grid.edgeVertices[a].find((v) => grid.edgeVertices[b].includes(v))!;
+  return grid.vertexEdges[vertex].filter((e) => e !== a && e !== b);
+}
+
 const avoidSmallLoop: SlitherTechnique = {
   id: "slither.avoid-small-loop",
-  name: "小さなループを作らない",
+  name: "小さな輪っかを作らない",
   kind: "rule",
   lookFor: "同じ線の両端どうしが近づいているところを探してみましょう。",
   description:
     "ループは 1 つだけです。同じ線の両端をつなぐと輪が閉じてしまうので、ほかに線や満たされていない数字が残っているなら、その辺は × です。",
+  source: NIKOLI_SLITHER,
   difficulty: 6,
   *find({ grid, clues }, state) {
     const components = new LineComponents(grid, state);
@@ -503,22 +535,24 @@ const twoCorners: SlitherTechnique = {
 
 const zeroThree = shapeTechnique({
   id: "slither.shape-03",
-  name: "0 と 3 の並び",
+  name: "0 と隣り合う 3",
   lookFor: "0 と 3 が縦か横に隣り合っているところを探してみましょう。",
   description:
     "0 と 3 が隣り合っていると、3 の残りの 3 辺が線になります。" +
     "0 と 3 の境目をまっすぐ延ばした 2 辺も線になり、3 の向こう側の 2 つの角からは外へ線が出ません。",
+  source: NIKOLI_SLITHER,
   difficulty: 2,
   clues: ["03"],
 });
 
 const edgeZeroTwo = shapeTechnique({
   id: "slither.shape-edge-02",
-  name: "端の 0 と 2",
-  lookFor: "盤面の端に沿って 0 と 2 が並んでいるところを探してみましょう。",
+  name: "辺の 2 と 0",
+  lookFor: "盤面の辺に沿って 2 と 0 が並んでいるところを探してみましょう。",
   description:
-    "盤面の端に沿って 0 と 2 が並んでいると、2 の外周側の辺は × になり、2 の残りの 2 辺が線になります。" +
+    "盤面の辺に沿って 2 と 0 が並んでいると、2 の外周側の辺は × になり、2 の残りの 2 辺が線になります。" +
     "線は外周に沿って 2 の先へ伸び、0 と 2 の境目の内側の端からも盤面の内側へ伸びます。",
+  source: NIKOLI_SLITHER,
   difficulty: 3,
   clues: ["02"],
   border: ["top"],
@@ -526,20 +560,48 @@ const edgeZeroTwo = shapeTechnique({
 
 const edgeOneOne = shapeTechnique({
   id: "slither.shape-edge-11",
-  name: "端の 1 と 1",
-  lookFor: "盤面の端に沿って 1 が 2 つ並んでいるところを探してみましょう。",
+  name: "辺の 1 と 1",
+  lookFor: "盤面の辺に沿って 1 が 2 つ並んでいるところを探してみましょう。",
   description:
-    "盤面の端に沿って 1 が 2 つ並んでいると、2 つの 1 の間の辺は × になります。" +
+    "盤面の辺に沿って 1 が 2 つ並んでいると、2 つの 1 の間の辺は × になります。" +
     "間の辺を線にすると、外周の点で曲がるときにどちらかの 1 が 2 本目の線を使ってしまうためです。",
   difficulty: 4,
   clues: ["11"],
   border: ["top"],
 });
 
+const cornerThreeZero = shapeTechnique({
+  id: "slither.shape-corner-30",
+  name: "隅の 3 と 0",
+  lookFor: "盤面の隅のマスをはさんで、0 と 3 が並んでいるところを探してみましょう。",
+  description:
+    "盤面の隅のマスの隣に 0、もう一方の隣に 3 があると、隅のマスの外周の 2 辺は × になります。" +
+    "隅に線を通すと 0 のところで行き止まりになるためです。3 は残りの 3 辺が線になり、隅のマス側の辺は × になります。",
+  source: NIKOLI_SLITHER,
+  difficulty: 3,
+  clues: [".0", "3."],
+  border: ["top", "left"],
+});
+
+const cornerOneZero = shapeTechnique({
+  id: "slither.shape-corner-10",
+  name: "隅の 1 と 0",
+  lookFor: "盤面の隅にある 1 の隣に、0 があるところを探してみましょう。",
+  description:
+    "盤面の隅の 1 の隣に 0 があると、1 の外周の 2 辺は × になります。隅に線を通すと 0 のところで行き止まりになるためです。" +
+    "1 の残りの辺が線になり、その両端から線が伸びます。",
+  source: NIKOLI_SLITHER,
+  difficulty: 3,
+  clues: ["10"],
+  border: ["top", "left"],
+});
+
 export const slitherTechniques: SlitherTechnique[] = [
   zero,
   zeroThree,
   edgeZeroTwo,
+  cornerThreeZero,
+  cornerOneZero,
   edgeOneOne,
   cellSatisfied,
   cellNeedsAll,

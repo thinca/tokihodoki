@@ -1,5 +1,5 @@
 import { Grid } from "../../core/grid.ts";
-import type { BoardState, Change, Side, Technique, TechniqueExample } from "../../core/types.ts";
+import type { BoardState, Change, Side, Technique, TechniqueExample, TechniqueSource } from "../../core/types.ts";
 import { cellHighlights, labeled, pointTo } from "../common.ts";
 import { CROSS, LINE, UNKNOWN, type SlitherProblem } from "./model.ts";
 
@@ -12,6 +12,7 @@ export interface ShapeSpec {
   name: string;
   lookFor: string;
   description: string;
+  source?: TechniqueSource;
   difficulty: number;
   /** Rows of clues, "." for a cell without a requirement. */
   clues: string[];
@@ -193,6 +194,7 @@ export function shapeTechnique(spec: ShapeSpec): Technique<SlitherProblem> {
     kind: "pattern",
     lookFor: spec.lookFor,
     description: spec.description,
+    source: spec.source,
     difficulty: spec.difficulty,
     example: () => example(spec, base),
     *find({ grid, clues }, state) {
