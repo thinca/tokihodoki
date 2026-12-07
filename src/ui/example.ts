@@ -1,12 +1,14 @@
 import type { Grid } from "../core/grid.ts";
-import { highlightsOfChanges } from "../core/engine.ts";
+import { explainDeduction } from "../core/hint-presenter.ts";
 import { cloneState, type Highlight, type Problem, type PuzzleDefinition, type Technique } from "../core/types.ts";
 import { drawHighlights } from "./highlights.ts";
 import { SvgBuilder } from "./svg.ts";
 
 const MARGIN = 0.35;
+/** Room around the elements shown, for the labels drawn beside them. */
+const VIEW_MARGIN = 0.6;
 /** Pixels per cell, smaller than the board. */
-const CELL_SIZE = 36;
+const CELL_SIZE = 44;
 
 interface Box {
   left: number;
@@ -28,8 +30,11 @@ function extentOf(grid: Grid, h: Highlight): Box {
   return { left: c, top: r, right: c, bottom: r };
 }
 
-/** Draws the example of a technique with the deduction applied, or null if it has none. */
-export function renderExample(def: PuzzleDefinition<Problem>, technique: Technique<Problem>): SVGSVGElement | null {
+/**
+ * Draws the example of a technique with the deduction applied, and explains it below in the words
+ * of the last hint, or returns null if it has none.
+ */
+export function renderExample(def: PuzzleDefinition<Problem>, technique: Technique<Problem>): HTMLElement | null {
   const example = technique.example?.();
   if (!example) return null;
   const { problem, state, open = [] } = example;
@@ -40,8 +45,7 @@ export function renderExample(def: PuzzleDefinition<Problem>, technique: Techniq
   const { grid } = problem;
   const svg = new SvgBuilder(grid.cols, grid.rows, 48, MARGIN);
   def.draw(svg, { problem, state: after, cursor: null, hypothetical: false, isTrial: () => false });
-  // The description does not refer to the labels, which name places for the hint text.
-  const highlights = [...deduction.reasons, ...highlightsOfChanges(deduction.changes, "target")].map(({ label: _, ...h }) => h);
+  const { paragraphs, highlights } = explainDeduction(def, deduction);
   drawHighlights(svg, grid, highlights);
 
   // A frame on a side cut out of a larger board would read as the border of the board.
@@ -56,10 +60,10 @@ export function renderExample(def: PuzzleDefinition<Problem>, technique: Techniq
 
   const needed = highlights.map((h) => extentOf(grid, h));
   const view: Box = {
-    left: open.includes("left") ? Math.min(...needed.map((b) => b.left)) - MARGIN : -MARGIN,
-    top: open.includes("top") ? Math.min(...needed.map((b) => b.top)) - MARGIN : -MARGIN,
-    right: open.includes("right") ? Math.max(...needed.map((b) => b.right)) + MARGIN : grid.cols + MARGIN,
-    bottom: open.includes("bottom") ? Math.max(...needed.map((b) => b.bottom)) + MARGIN : grid.rows + MARGIN,
+    left: (open.includes("left") ? Math.min(...needed.map((b) => b.left)) : 0) - VIEW_MARGIN,
+    top: (open.includes("top") ? Math.min(...needed.map((b) => b.top)) : 0) - VIEW_MARGIN,
+    right: (open.includes("right") ? Math.max(...needed.map((b) => b.right)) : grid.cols) + VIEW_MARGIN,
+    bottom: (open.includes("bottom") ? Math.max(...needed.map((b) => b.bottom)) : grid.rows) + VIEW_MARGIN,
   };
   const u = svg.unit;
   const width = view.right - view.left;
@@ -68,5 +72,10 @@ export function renderExample(def: PuzzleDefinition<Problem>, technique: Techniq
   svg.root.setAttribute("width", String(width * CELL_SIZE));
   svg.root.setAttribute("height", String(height * CELL_SIZE));
   svg.root.classList.add("technique-example");
-  return svg.root;
+  const figure = document.createElement("figure");
+  figure.className = "technique-example";
+  const caption = document.createElement("figcaption");
+  caption.append(...paragraphs.map((text) => Object.assign(document.createElement("p"), { textContent: text })));
+  figure.append(svg.root, caption);
+  return figure;
 }

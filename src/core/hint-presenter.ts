@@ -80,6 +80,15 @@ function describe(def: PuzzleDefinition<Problem>, layer: Layer, value: number): 
  * @param level 1-based hint level.
  * @param step For hypotheses at the last level, number of replayed deductions (defaults to all).
  */
+/** What a deduction decides and why, with the labeled places the text refers to. */
+export function explainDeduction(def: PuzzleDefinition<Problem>, deduction: Deduction): { paragraphs: string[]; highlights: Highlight[] } {
+  const values = [...new Set(deduction.changes.map((ch) => describe(def, ch.layer, ch.value)))].join("・");
+  return {
+    paragraphs: [`${deduction.message}。`, `${TARGET_LABEL} は ${values} に決まります。`],
+    highlights: [...deduction.reasons, ...labelAll(highlightsOfChanges(deduction.changes, "target"), TARGET_LABEL)],
+  };
+}
+
 export function presentHint(
   def: PuzzleDefinition<Problem>,
   problem: Problem,
@@ -128,11 +137,11 @@ export function presentHint(
           techniqueIds: [technique.id],
         };
       }
-      const values = [...new Set(deduction.changes.map((ch) => describe(def, ch.layer, ch.value)))].join("・");
+      const explained = explainDeduction(def, deduction);
       return {
         title: `${TECHNIQUE_KIND_LABELS[technique.kind]}「${technique.name}」`,
-        paragraphs: [`${deduction.message}。`, `${TARGET_LABEL} は ${values} に決まります。`, ...leadsToParagraph(def, hint.leadsTo, hint.stepsToKey)],
-        highlights: [...deduction.reasons, ...targets],
+        paragraphs: [...explained.paragraphs, ...leadsToParagraph(def, hint.leadsTo, hint.stepsToKey)],
+        highlights: explained.highlights,
         applicable: deduction.changes,
         techniqueIds: [technique.id],
       };
