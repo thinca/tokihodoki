@@ -428,10 +428,6 @@ svg.technique-example {
   border-radius: 4px;
 }
 
-#hint-panel svg.technique-example {
-  margin-left: 0;
-}
-
 #techniques details p {
   margin: 0.3rem 0 0.2rem 1rem;
   line-height: 1.5;

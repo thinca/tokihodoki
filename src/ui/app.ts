@@ -792,9 +792,7 @@ export class App {
       controls.append(el("div", { class: "steps" }, prev, el("span", {}, `${steps.current} / ${steps.total} 手`), next));
     }
     const children: Node[] = [controls, el("h3", {}, view.title), ...view.paragraphs.map((p) => el("p", {}, p))];
-    const technique = view.example ? this.session!.def.techniques.find((t) => t.id === view.example) : undefined;
-    const example = technique && renderExample(this.session!.def, technique);
-    if (example) children.push(example);
+    const technique = view.explains ? this.session!.def.techniques.find((t) => t.id === view.explains) : undefined;
     if (technique) children.push(...sourceOf(technique));
     panel.replaceChildren(...children);
     panel.classList.add("visible", "showing-hint");
