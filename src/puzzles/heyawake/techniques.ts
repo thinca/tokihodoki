@@ -55,6 +55,7 @@ const zero: HeyawakeTechnique = {
         pointers: pointTo(this.lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋を見てみましょう。"),
         reasons: labeled("A", cellHighlights(room.cells, "reason")),
         changes: setAll(unknown, WHITE),
+        guide: "A の部屋に黒マスを置けるか考えてみましょう",
         message: "A は 0 の部屋なので、部屋の中 ? はすべて白マス",
       };
     }
@@ -79,6 +80,7 @@ const adjacent: HeyawakeTechnique = {
         pointers: pointTo(this.lookFor, cellHighlights([c], "focus"), "枠で囲んだ黒マスの上下左右を見てみましょう。"),
         reasons: labeled("A", cellHighlights([c], "reason")),
         changes: setAll(unknown, WHITE),
+        guide: "黒マス A の上下左右の ? を黒にできるか考えてみましょう",
         message: "黒マス A の上下左右 ? は白マス",
       };
     }
@@ -102,6 +104,7 @@ const roomFull: HeyawakeTechnique = {
         pointers: pointTo(this.lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋の黒マスを数えてみましょう。"),
         reasons: labeled("A", cellHighlights(room.cells, "reason")),
         changes: setAll(unknown, WHITE),
+        guide: `A の部屋の黒マスを数えて、${room.clue} と比べてみましょう`,
         message: `A の部屋にはすでに黒マスが ${room.clue} 個あるので、残り ? は白マス`,
       };
     }
@@ -126,6 +129,7 @@ const roomNeedsAll: HeyawakeTechnique = {
         pointers: pointTo(this.lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋で、黒マスにできるマスを数えてみましょう。"),
         reasons: labeled("A", cellHighlights(room.cells, "reason")),
         changes: setAll(unknown, BLACK),
+        guide: `A の部屋に足りない黒マスの数と、未確定のマス ? の数を比べてみましょう`,
         message: `A の部屋にはあと ${room.clue - blacks} 個の黒マスが必要で、未確定のマス ? もちょうど ${unknown.length} 個`,
       };
     }
@@ -154,6 +158,7 @@ const threeRooms: HeyawakeTechnique = {
           pointers: pointTo(this.lookFor, cellHighlights(run.cells.filter((x) => x !== c), "focus"), "枠で囲んだ白マスの並びが、いくつの部屋にまたがりそうか見てみましょう。"),
           reasons: labeled("A", cellHighlights(run.cells.filter((x) => x !== c), "reason")),
           changes: setAll([c], BLACK),
+          guide: `? を白にすると、A の白マスと合わせていくつの部屋にまたがるか数えてみましょう`,
           message: `? を白にすると、A の白マスと${horizontal ? "横" : "縦"}につながって 3 つの部屋にまたがります`,
         };
         break;
@@ -179,6 +184,7 @@ const connectivity: HeyawakeTechnique = {
         pointers: pointTo(this.lookFor, cellHighlights([c], "focus"), "枠で囲んだマスのまわりで、白マスがどうつながっているか見てみましょう。"),
         reasons: cellHighlights(grid.cellNeighbors[c].filter((n) => state.cells[n] !== BLACK), "reason"),
         changes: setAll([c], WHITE),
+        guide: "? を黒にすると、まわりの白マスがつながったままでいられるか考えてみましょう",
         message: "? を黒にすると白マスが分断されてしまうので、白マス",
       };
     }
@@ -247,6 +253,7 @@ const roomPlacement: HeyawakeTechnique = {
         pointers: pointTo(this.lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋に、黒マスを置く方法を考えてみましょう。"),
         reasons: labeled("A", cellHighlights(room.cells, "reason")),
         changes: [...setAll(blacks, BLACK), ...setAll(whites, WHITE)],
+        guide: "A の部屋に黒マスを隣り合わせずに置く方法をすべて挙げて、? がどうなるか比べてみましょう",
         message: `A の部屋に黒マスを隣り合わせずに置く方法は ${result.count} 通りで、どの置き方でも ? は同じになります`,
       };
     }
@@ -308,6 +315,7 @@ const corner22: HeyawakeTechnique = {
           pointers: pointTo(this.lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋の形と、盤面の隅との位置を見てみましょう。"),
           reasons: labeled("A", cellHighlights(room.cells, "reason")),
           changes,
+          guide: "A の部屋で、隅のマスを白にすると、白マスがつながったままでいられるか考えてみましょう",
           message: "A は隅の 2×2 の部屋の 2 なので、隅のマスとその対角が黒マス、残りが白マス",
         };
         break;
@@ -357,6 +365,7 @@ const edge23: HeyawakeTechnique = {
           pointers: pointTo(this.lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋の形と、外周との位置を見てみましょう。"),
           reasons: labeled("A", cellHighlights(room.cells, "reason")),
           changes,
+          guide: "A の部屋に 3 つの黒マスを置く 2 通りの互い違いのうち、外周側の白マスが閉じ込められないのはどちらか考えてみましょう",
           message: "A は外周に接する 2×3 の部屋の 3 なので、外周側の中央と内側の両端が黒マス、残りが白マス",
         };
         break;
@@ -393,6 +402,7 @@ const steppingStones: HeyawakeTechnique = {
         pointers: pointTo(this.lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋のマスの数と、数字を比べてみましょう。"),
         reasons: labeled("A", cellHighlights(room.cells, "reason")),
         changes,
+        guide: `A の ${room.cells.length} マスに、黒マスを隣り合わせずに ${room.clue} 個置く方法を考えてみましょう`,
         message: `A は ${room.cells.length} マスの細長い部屋の ${room.clue} なので、両端から 1 マスおきに黒マス`,
       };
     }
@@ -429,6 +439,7 @@ const whiteCross: HeyawakeTechnique = {
         pointers: pointTo(this.lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋の形と、盤面の隅との位置を見てみましょう。"),
         reasons: labeled("A", cellHighlights(room.cells, "reason")),
         changes,
+        guide: "A の部屋に黒マスを 4 つ置く方法のうち、隅のあたりの白マスが閉じ込められないものを考えてみましょう",
         message: "A は隅の 3×3 の部屋の 4 なので、四隅が黒マス、残りの十字形が白マス",
       };
     }
@@ -470,6 +481,7 @@ const besideFoot: HeyawakeTechnique = {
           pointers: pointTo(this.lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋の形と、盤面の端との位置を見てみましょう。"),
           reasons: labeled("A", cellHighlights(room.cells, "reason")),
           changes,
+          guide: "? を黒にすると、A の部屋の盤面の端のマスがどうなるか考えてみましょう",
           message: `A は短い辺が盤面の端に接する 2×${room.clue} の部屋の ${room.clue} なので、端に沿って両隣の ? は白マス`,
         };
       }

@@ -122,7 +122,7 @@ export function presentHint(
       if (level === pointers.length + 1) {
         return {
           title: `${TECHNIQUE_KIND_LABELS[technique.kind]}「${technique.name}」`,
-          paragraphs: [technique.description],
+          paragraphs: [technique.description, `この盤面では、${deduction.guide}。`],
           highlights: [...deduction.reasons, ...targets],
           example: technique.id,
           techniqueIds: [technique.id],

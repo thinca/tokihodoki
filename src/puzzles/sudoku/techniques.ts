@@ -45,6 +45,7 @@ const fullHouse: SudokuTechnique = {
         techniqueId: this.id,
         reasons: labeled("A", cellHighlights(house.cells.filter((c) => c !== empties[0]), "reason")),
         changes: [{ layer: "cells", index: empties[0], value: digit }],
+        guide: `${houseLabel(house)}で空いているのは ? だけです。A に入っている数字と見比べて、足りない数字を探してみましょう`,
         message: `${houseLabel(house)}で空いているのは ? だけで、A にまだ入っていない数字は ${digit}`,
         pointers: pointTo(this.lookFor, cellHighlights(house.cells, "focus"), `枠で囲んだ${houseLabel(house)}で、まだ使われていない数字を探してみましょう。`),
       };
@@ -77,6 +78,7 @@ function hiddenSingle(id: string, name: string, kinds: HouseKind[], difficulty: 
               ...labeled("B", cellHighlights(blockers(problem, state, others, digit), "reason")),
             ],
             changes: [{ layer: "cells", index: places[0], value: digit }],
+            guide: `A の${houseLabel(house)}で、B の ${digit} と同じ列やブロックにあるマスを除いていくと、${digit} を置けるマスがどこに残るか考えてみましょう`,
             message: `A の${houseLabel(house)}のほかのマスは、B の ${digit} と同じ列かブロックにあるので、${digit} を置けるのは ? だけ`,
             pointers: digitPointers(
               String(digit),
@@ -129,6 +131,7 @@ const nakedSingle: SudokuTechnique = {
         techniqueId: this.id,
         reasons: labeled("A", cellHighlights(oneOfEachDigit(problem, state, cell), "reason")),
         changes: [{ layer: "cells", index: cell, value: cands[0] }],
+        guide: "? と同じタテ列・ヨコ列・ブロックにある A の数字を除いていくと、? に入れられる数字がいくつ残るか考えてみましょう",
         message: `? のタテ列・ヨコ列・ブロックには A の数字があり、${cands[0]} 以外の数字がすべてそろっています`,
         pointers: pointTo(this.lookFor, cellHighlights([cell], "focus"), "枠で囲んだマスに入る数字を、同じタテ列・ヨコ列・ブロックの数字から考えてみましょう。"),
       };
@@ -197,6 +200,7 @@ const lockedCandidates: SudokuTechnique = {
             techniqueId: this.id,
             reasons: [...labeled("A", cellHighlights(places, "reason")), ...labeled("B", cellHighlights(removed, "reason"))],
             changes: [{ layer: "cells", index: placement.cell, value: placement.digit }],
+            guide: `${houseLabel(source)}の ${digit} は A のどれかに入ります。A の並び方から B に ${digit} が入るかを考え、そこから ? に入る数字を考えてみましょう`,
             message:
               `${houseLabel(source)}の ${digit} は A のどれかに入ります。A は同じ${houseLabel(target)}に並んでいるので、` +
               `いずれにしても${houseLabel(target)}の B には ${digit} が入りません。${placement.message}`,
@@ -253,6 +257,7 @@ const hiddenPair: SudokuTechnique = {
           techniqueId: this.id,
           reasons: [...labeled("A", cellHighlights(house.cells, "reason")), ...labeled("B", cellHighlights(cells, "reason"))],
           changes: [{ layer: "cells", index: placement.cell, value: placement.digit }],
+          guide: `A の${houseLabel(house)}で ${a} と ${b} を置ける場所は B の 2 マスだけです。B にほかの数字が入るかを考え、そこから ? に入る数字を考えてみましょう`,
           message:
             `A の${houseLabel(house)}で ${a} と ${b} を置けるのは B の 2 マスだけなので、B は ${a} と ${b} で予約されていて、ほかの数字は入りません。` +
             placement.message,
@@ -312,6 +317,7 @@ const xWing: SudokuTechnique = {
               techniqueId: this.id,
               reasons: [...labeled("A", cellHighlights(corners, "reason")), ...labeled("B", cellHighlights(removed, "reason"))],
               changes: [{ layer: "cells", index: placement.cell, value: placement.digit }],
+              guide: `2 本の${houseKindLabel(kind)}で ${digit} を置ける場所は A の 4 マスだけです。${digit} が A のどのマスに入る場合も B に ${digit} が入るかを考え、そこから ? に入る数字を考えてみましょう`,
               message:
                 `2 本の${houseKindLabel(kind)}で ${digit} を置けるのは A の 4 マスだけで、A は 2 本の${houseKindLabel(cross)}に並んでいます。` +
                 `どちらの対角に入っても、その 2 本の${houseKindLabel(cross)}の ${digit} は A に入るので、B には ${digit} が入りません。${placement.message}`,

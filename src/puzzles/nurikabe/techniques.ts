@@ -63,6 +63,7 @@ const one: NurikabeTechnique = {
         pointers: pointTo(this.lookFor, cellHighlights([c], "focus"), "枠で囲んだ 1 のまわりを見てみましょう。"),
         reasons: labeled("A", cellHighlights([c], "reason")),
         changes: setAll(unknown, BLACK),
+        guide: "A の 1 のシマが、まわりの ? まで広がれるか考えてみましょう",
         message: "A の 1 のシマは A の 1 マスだけなので、まわり ? は黒マス",
       };
     }
@@ -93,6 +94,7 @@ const separate: NurikabeTechnique = {
         pointers: pointTo(this.lookFor, cellHighlights([c], "focus"), "枠で囲んだマスが、どのシマに接しているか見てみましょう。"),
         reasons: [...islands].flatMap((id, i) => labeled(String.fromCharCode(65 + i), cellHighlights(whites.list[id].cells, "reason"))),
         changes: setAll([c], BLACK),
+        guide: `? を白にすると、${[...islands].map((_, i) => String.fromCharCode(65 + i)).join(" と ")} のシマがどうなるか考えてみましょう`,
         message: `? は ${[...islands].map((_, i) => String.fromCharCode(65 + i)).join(" と ")} のシマに接しているので、黒マス`,
       };
     }
@@ -126,6 +128,7 @@ function cluePair(id: string, name: string, offsets: [number, number][], lookFor
             pointers: pointTo(this.lookFor, cellHighlights([a, b], "focus"), "枠で囲んだ 2 つの数字の間のマスを見てみましょう。"),
             reasons: labeled("A", cellHighlights([a, b], "reason")),
             changes: setAll(unknown, BLACK),
+            guide: "? を白にすると、A の 2 つの数字のシマがどうなるか考えてみましょう",
             message: "? は A の両方の数字に接しているので、白にすると 2 つのシマがつながってしまいます。黒マス",
           };
         }
@@ -175,6 +178,7 @@ const islandComplete: NurikabeTechnique = {
         pointers: pointTo(this.lookFor, cellHighlights(region.cells, "focus"), "枠で囲んだシマの大きさを、数字と比べてみましょう。"),
         reasons: labeled("A", cellHighlights(region.cells, "reason")),
         changes: setAll(region.exits, BLACK),
+        guide: `A のシマの大きさを ${size} と比べて、まわりの ? を白にできるか考えてみましょう`,
         message: `A のシマは ${size} マスで完成しているので、まわり ? は黒マス`,
       };
     }
@@ -199,6 +203,7 @@ const pool: NurikabeTechnique = {
         pointers: pointTo(this.lookFor, cellHighlights(blacks, "focus"), "枠で囲んだ黒マスのかたまりを見てみましょう。"),
         reasons: labeled("A", cellHighlights(blacks, "reason")),
         changes: setAll(unknown, WHITE),
+        guide: "? を黒にすると、A の黒マスと合わせてどんな形になるか考えてみましょう",
         message: "? を黒にすると A と合わせて 2×2 の黒マスができてしまうので、白マス",
       };
     }
@@ -225,6 +230,9 @@ const islandExit: NurikabeTechnique = {
         pointers: pointTo(this.lookFor, cellHighlights(region.cells, "focus"), "枠で囲んだ白マスが広がれる方向を探してみましょう。"),
         reasons: labeled("A", cellHighlights(region.cells, "reason")),
         changes: setAll(region.exits, WHITE),
+        guide: orphan
+            ? "A の白マスがどこかのシマにつながるには、どちらへ広がればよいか考えてみましょう"
+            : `A のシマはあと ${size! - region.cells.length} マス必要です。A が広がれる方向を数えてみましょう`,
         message:
           orphan
             ? "A の白マスは数字のあるシマにつながる必要があり、行き先は ? しかありません"
@@ -251,6 +259,7 @@ const wallExit: NurikabeTechnique = {
         pointers: pointTo(this.lookFor, cellHighlights(region.cells, "focus"), "枠で囲んだ黒マスのかたまりが、ほかの黒マスへつながる道を探してみましょう。"),
         reasons: labeled("A", cellHighlights(region.cells, "reason")),
         changes: setAll(region.exits, BLACK),
+        guide: "A の黒マスのかたまりが、ほかの黒マスとつながるための出口を数えてみましょう",
         message: "A の黒マスのかたまりがほかの黒マスとつながるには、? を通るしかありません",
       };
     }
@@ -303,19 +312,21 @@ interface IslandReach {
 }
 
 /** Names the island that comes closest, so that the player can check why it falls short. */
-function unreachableReason(islands: IslandReach[], cell: number): { reasons: Highlight[]; message: string } {
+function unreachableReason(islands: IslandReach[], cell: number): { reasons: Highlight[]; guide: string; message: string } {
   const blocked = islands.filter((i) => i.ignoring.has(cell));
   if (blocked.length > 0) {
     return {
       reasons: labeled("A", cellHighlights(blocked.flatMap((i) => i.region.cells), "reason")),
+      guide: "A のシマから ? までの道が、ほかの数字のシマに接しないで通れるか考えてみましょう",
       message: "A のシマは距離では届きますが、途中でほかの数字のシマに接してしまうので届きません。ほかのシマも届かないので、? は黒マス",
     };
   }
   const shortfall = (i: IslandReach) => i.avoiding.get(cell)! - i.budget;
   const nearest = islands.filter((i) => i.avoiding.has(cell)).sort((a, b) => shortfall(a) - shortfall(b))[0];
-  if (!nearest) return { reasons: [], message: "? へ通じる道がどのシマにもないので、黒マス" };
+  if (!nearest) return { reasons: [], guide: "? に届くシマがあるか考えてみましょう", message: "? へ通じる道がどのシマにもないので、黒マス" };
   return {
     reasons: labeled("A", cellHighlights(nearest.region.cells, "reason")),
+    guide: `A のシマがあと何マス広げられるかと、? まで何マスかかるかを比べてみましょう`,
     message:
       `A のシマはあと ${nearest.budget} マスしか広げられませんが、? まで届くには ${nearest.avoiding.get(cell)} マス必要です。` +
       "ほかのシマも届かないので、黒マス",
@@ -348,6 +359,7 @@ const lastCell: NurikabeTechnique = {
         pointers: pointTo(this.lookFor, cellHighlights(region.cells, "focus"), "枠で囲んだシマが、あと 1 マスでどこに広がれるか見てみましょう。"),
         reasons: [...labeled("A", cellHighlights(region.cells, "reason")), ...labeled("B", cellHighlights(region.exits, "reason"))],
         changes: setAll(shared, BLACK),
+        guide: "A のシマはあと 1 マスで完成します。B のどちらに広がった場合も、? がどうなるか考えてみましょう",
         message: "A のシマはあと 1 マスで完成します。B のどちらに広がっても、? は完成したシマに接するので黒マス",
       };
     }
@@ -380,6 +392,7 @@ const onlyRoute: NurikabeTechnique = {
         pointers: pointTo(this.lookFor, cellHighlights(cutOff.cells, "focus"), "枠で囲んだ白マスに、シマが届く道を探してみましょう。"),
         reasons: labeled("A", cellHighlights(cutOff.cells, "reason")),
         changes: setAll([c], WHITE),
+        guide: "? を黒にすると、A の白マスにシマが届くか考えてみましょう",
         message: "? を黒にすると、A の白マスにどのシマも届かなくなるので、白マス",
       };
     }

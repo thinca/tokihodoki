@@ -56,6 +56,7 @@ const zero: SlitherTechnique = {
         pointers: pointTo(this.lookFor, [cellHighlight(c)], "枠で囲んだ 0 のまわりの辺を見てみましょう。"),
         reasons: labeled("A", [cellHighlight(c)]),
         changes: setAll(unknown, CROSS),
+        guide: "A の 0 のまわりの辺 ? に線を引けるか考えてみましょう",
         message: "A の 0 のまわりには線を引けません",
       };
     }
@@ -81,6 +82,7 @@ const cellSatisfied: SlitherTechnique = {
         pointers: pointTo(this.lookFor, [cellHighlight(c)], "枠で囲んだ数字のまわりの線を数えてみましょう。"),
         reasons: [...labeled("A", [cellHighlight(c)]), ...edgeHighlights(edgesWith(state, edges, LINE), "reason")],
         changes: setAll(edgesWith(state, edges, UNKNOWN), CROSS),
+        guide: `A の ${clues[c]} のまわりの線を数えて、残りの辺 ? に線を引けるか考えてみましょう`,
         message: `A の ${clues[c]} のまわりにはすでに線が ${lines} 本あるので、残りの辺 ? は ×`,
       };
     }
@@ -106,6 +108,7 @@ const cellNeedsAll: SlitherTechnique = {
         pointers: pointTo(this.lookFor, [cellHighlight(c)], "枠で囲んだ数字のまわりで、線を引ける辺を数えてみましょう。"),
         reasons: [...labeled("A", [cellHighlight(c)]), ...edgeHighlights(edgesWith(state, edges, CROSS), "reason")],
         changes: setAll(edgesWith(state, edges, UNKNOWN), LINE),
+        guide: `A の ${clues[c]} に足りない線の本数と、線を引ける辺 ? の数を比べてみましょう`,
         message: `A の ${clues[c]} にはあと ${clues[c] - lines} 本の線が必要で、引ける辺 ? もちょうど ${unknowns} 本`,
       };
     }
@@ -130,6 +133,7 @@ const vertexFull: SlitherTechnique = {
         pointers: pointTo(this.lookFor, [vertexHighlight(v)], "枠で囲んだ点に集まっている線を見てみましょう。"),
         reasons: [...labeled("A", [vertexHighlight(v)]), ...edgeHighlights(edgesWith(state, edges, LINE), "reason")],
         changes: setAll(edgesWith(state, edges, UNKNOWN), CROSS),
+        guide: "点 A に集まっている線を数えて、ほかの方向 ? に線を出せるか考えてみましょう",
         message: "点 A にはすでに線が 2 本来ているので、ほかの方向 ? には線を出せません",
       };
     }
@@ -154,6 +158,7 @@ const deadEnd: SlitherTechnique = {
         pointers: pointTo(this.lookFor, [vertexHighlight(v)], "枠で囲んだ点から、線を通せる方向を数えてみましょう。"),
         reasons: [...labeled("A", [vertexHighlight(v)]), ...edgeHighlights(edgesWith(state, edges, CROSS), "reason")],
         changes: setAll(edgesWith(state, edges, UNKNOWN), CROSS),
+        guide: "点 A から出られる方向を数えて、? に線を引いたらどうなるか考えてみましょう",
         message: "点 A から出られる方向は ? の 1 つだけなので、? に線を引くと行き止まりになります",
       };
     }
@@ -178,6 +183,7 @@ const extend: SlitherTechnique = {
         pointers: pointTo(this.lookFor, [vertexHighlight(v)], "枠で囲んだ線の端から、進める方向を探してみましょう。"),
         reasons: [...labeled("A", [vertexHighlight(v)]), ...edgeHighlights(edges.filter((e) => state.edges[e] !== UNKNOWN), "reason")],
         changes: setAll(edgesWith(state, edges, UNKNOWN), LINE),
+        guide: "線の端 A から進める方向を数えてみましょう",
         message: "線の端 A から進める方向は ? の 1 つしかありません",
       };
     }
@@ -215,6 +221,9 @@ function cornerFor(clue: 1 | 3): SlitherTechnique {
             pointers: pointTo(this.lookFor, [cellHighlight(c)], `枠で囲んだ ${clue} の角で、線を通せる辺を見てみましょう。`),
             reasons: [...labeled("A", [cellHighlight(c)]), ...labeled("B", [vertexHighlight(vertex)]), ...edgeHighlights(others, "reason")],
             changes: setAll([a, b], clue === 1 ? CROSS : LINE),
+            guide: clue === 1
+                ? "角 B を線が通るとしたら、A の 1 の 2 辺 ? をどう使うか考えてみましょう"
+                : "角 B の 2 辺 ? をどちらも × にしたら、A の 3 に線を引けるか考えてみましょう",
             message:
               clue === 1
                 ? "角 B を通る線は A の 1 の 2 辺 ? を両方使ってしまうので、2 辺とも ×"
@@ -257,6 +266,7 @@ const adjacentThrees: SlitherTechnique = {
           pointers: pointTo(this.lookFor, [cellHighlight(a), cellHighlight(b)], "枠で囲んだ隣り合う 3 を見てみましょう。"),
           reasons: labeled("A", [cellHighlight(a), cellHighlight(b)]),
           changes: [...setAll(lines, LINE), ...setAll(crosses, CROSS)],
+          guide: "A の 2 つの 3 に線を引く方法を考えて、どの引き方でも同じになる辺 ? を探してみましょう",
           message: "A で隣り合う 3 の間の辺と外側の平行な辺は線、間の辺の延長は × になり、? が決まります",
         };
       }
@@ -312,6 +322,7 @@ const diagonalThrees: SlitherTechnique = {
           pointers: pointTo(this.lookFor, [cellHighlight(a), cellHighlight(b)], "枠で囲んだナナメに隣り合う 3 の、外側の角を見てみましょう。"),
           reasons: [...labeled("A", [cellHighlight(a)]), ...labeled("B", [cellHighlight(b)])],
           changes: [...setAll(lines, LINE), ...setAll(crosses, CROSS)],
+          guide: "A と B の 3 に線を引く方法を考えて、外側の角の辺 ? がどうなるか考えてみましょう",
           message: "ナナメに隣り合う 3 の A と B の外側の角は 2 辺とも線、角から外へ出る辺は × になり、? が決まります",
         };
       }
@@ -351,6 +362,7 @@ const avoidSmallLoop: SlitherTechnique = {
         pointers: pointTo(this.lookFor, edgeHighlights(group.edges, "focus"), "枠で囲んだ線の両端がどこで近づいているか見てみましょう。"),
         reasons: [...labeled("A", edgeHighlights([group.edges[0]], "reason")), ...edgeHighlights(group.edges.slice(1), "reason")],
         changes: setAll([e], CROSS),
+        guide: "? をつなぐと A の線がどうなるか考えてみましょう",
         message: otherLines
           ? "? をつなぐと A の線が輪になって閉じ、ほかの線が取り残されます"
           : "? をつなぐと A の線が輪になって閉じますが、まだ満たされていない数字があります",
@@ -413,6 +425,7 @@ function cornerEntryFor(clue: 1 | 3): SlitherTechnique {
             pointers: pointTo(this.lookFor, [cellHighlight(c), vertexHighlight(vertex)], `枠で囲んだ ${clue} の角に、外から入ってくる線を見てみましょう。`),
             reasons: [...labeled("A", [cellHighlight(c)]), ...labeled("B", [vertexHighlight(vertex)]), ...edgeHighlights(outside, "reason")],
             changes: setAll(targets, clue === 3 ? LINE : CROSS),
+            guide: `角 B から入ってきた線が、A の ${clue} の角の 2 辺をどう使うかを考えて、反対側の 2 辺 ? がどうなるか考えてみましょう`,
             message:
               clue === 3
                 ? "角 B から入った線は A の 3 の角の 2 辺のどちらか 1 本しか使わないので、反対側の 2 辺 ? は線"
@@ -522,6 +535,7 @@ const twoCorners: SlitherTechnique = {
               ...labeled("C", [vertexHighlight(corners[j].vertex)]),
             ],
             changes,
+            guide: "A の 2 の角 B での線の通り方から、反対側の角 C で 2 の辺がどうなるか考えてみましょう",
             message:
               relation === "diff"
                 ? "A の 2 の角 B と角 C の関係から、角 C では 2 の辺のうち 1 本だけが線になり、C を通る線 ? が決まる"

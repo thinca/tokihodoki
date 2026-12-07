@@ -54,6 +54,11 @@ export interface Deduction {
   /** Elements that justify the deduction. */
   reasons: Highlight[];
   changes: Change[];
+  /**
+   * How the technique applies to this occurrence, naming the labeled reasons and `?`, without
+   * telling what is decided. Shown along with the technique before the answer.
+   */
+  guide: string;
   /** Concrete explanation for this occurrence. */
   message: string;
   /**
