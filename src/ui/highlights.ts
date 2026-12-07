@@ -88,8 +88,9 @@ function extentOf(grid: Grid, h: Highlight): [number, number, number, number] {
     const { r, c, horizontal } = grid.edgePosition(h.index);
     return horizontal ? [c, r, c + 1, r] : [c, r, c, r + 1];
   }
+  // A point alone would get a frame too small to notice.
   const { r, c } = grid.vertexPosition(h.index);
-  return [c, r, c, r];
+  return [c - 0.3, r - 0.3, c + 0.3, r + 0.3];
 }
 
 /** Connected cells sharing role and label, each group sorted from the top-left. */

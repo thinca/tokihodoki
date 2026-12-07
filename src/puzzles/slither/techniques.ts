@@ -12,7 +12,7 @@ import {
   vertexHighlight,
   type SlitherProblem,
 } from "./model.ts";
-import { labeled } from "../common.ts";
+import { labeled, pointTo } from "../common.ts";
 import { shapeTechnique } from "./shapes.ts";
 
 type SlitherTechnique = Technique<SlitherProblem>;
@@ -47,6 +47,7 @@ const zero: SlitherTechnique = {
       if (unknown.length === 0) continue;
       yield {
         techniqueId: this.id,
+        pointers: pointTo(this.lookFor, [cellHighlight(c)], "枠で囲んだ 0 のまわりの辺を見てみましょう。"),
         reasons: labeled("A", [cellHighlight(c)]),
         changes: setAll(unknown, CROSS),
         message: "A の 0 のまわりには線を引けません",
@@ -70,6 +71,7 @@ const cellSatisfied: SlitherTechnique = {
       if (unknowns === 0 || lines !== clues[c]) continue;
       yield {
         techniqueId: this.id,
+        pointers: pointTo(this.lookFor, [cellHighlight(c)], "枠で囲んだ数字のまわりの線を数えてみましょう。"),
         reasons: [...labeled("A", [cellHighlight(c)]), ...edgeHighlights(edgesWith(state, edges, LINE), "reason")],
         changes: setAll(edgesWith(state, edges, UNKNOWN), CROSS),
         message: `A の ${clues[c]} のまわりにはすでに線が ${lines} 本あるので、残りの辺 ? は ×`,
@@ -93,6 +95,7 @@ const cellNeedsAll: SlitherTechnique = {
       if (unknowns === 0 || lines + unknowns !== clues[c]) continue;
       yield {
         techniqueId: this.id,
+        pointers: pointTo(this.lookFor, [cellHighlight(c)], "枠で囲んだ数字のまわりで、線を引ける辺を数えてみましょう。"),
         reasons: [...labeled("A", [cellHighlight(c)]), ...edgeHighlights(edgesWith(state, edges, CROSS), "reason")],
         changes: setAll(edgesWith(state, edges, UNKNOWN), LINE),
         message: `A の ${clues[c]} にはあと ${clues[c] - lines} 本の線が必要で、引ける辺 ? もちょうど ${unknowns} 本`,
@@ -115,6 +118,7 @@ const vertexFull: SlitherTechnique = {
       if (lines !== 2 || unknowns === 0) continue;
       yield {
         techniqueId: this.id,
+        pointers: pointTo(this.lookFor, [vertexHighlight(v)], "枠で囲んだ点に集まっている線を見てみましょう。"),
         reasons: [...labeled("A", [vertexHighlight(v)]), ...edgeHighlights(edgesWith(state, edges, LINE), "reason")],
         changes: setAll(edgesWith(state, edges, UNKNOWN), CROSS),
         message: "点 A にはすでに線が 2 本来ているので、ほかの方向 ? には線を出せません",
@@ -137,6 +141,7 @@ const deadEnd: SlitherTechnique = {
       if (lines !== 0 || unknowns !== 1) continue;
       yield {
         techniqueId: this.id,
+        pointers: pointTo(this.lookFor, [vertexHighlight(v)], "枠で囲んだ点から、線を通せる方向を数えてみましょう。"),
         reasons: [...labeled("A", [vertexHighlight(v)]), ...edgeHighlights(edgesWith(state, edges, CROSS), "reason")],
         changes: setAll(edgesWith(state, edges, UNKNOWN), CROSS),
         message: "点 A から出られる方向は ? の 1 つだけなので、? に線を引くと行き止まりになります",
@@ -159,6 +164,7 @@ const extend: SlitherTechnique = {
       if (lines !== 1 || unknowns !== 1) continue;
       yield {
         techniqueId: this.id,
+        pointers: pointTo(this.lookFor, [vertexHighlight(v)], "枠で囲んだ線の端から、進める方向を探してみましょう。"),
         reasons: [...labeled("A", [vertexHighlight(v)]), ...edgeHighlights(edges.filter((e) => state.edges[e] !== UNKNOWN), "reason")],
         changes: setAll(edgesWith(state, edges, UNKNOWN), LINE),
         message: "線の端 A から進める方向は ? の 1 つしかありません",
@@ -194,6 +200,7 @@ function cornerFor(clue: 1 | 3): SlitherTechnique {
           if (others.some((e) => state.edges[e] !== CROSS)) continue;
           yield {
             techniqueId: this.id,
+            pointers: pointTo(this.lookFor, [cellHighlight(c)], `枠で囲んだ ${clue} の角で、線を通せる辺を見てみましょう。`),
             reasons: [...labeled("A", [cellHighlight(c)]), ...labeled("B", [vertexHighlight(vertex)]), ...edgeHighlights(others, "reason")],
             changes: setAll([a, b], clue === 1 ? CROSS : LINE),
             message:
@@ -232,6 +239,7 @@ const adjacentThrees: SlitherTechnique = {
         if (unknown.length === 0) continue;
         yield {
           techniqueId: this.id,
+          pointers: pointTo(this.lookFor, [cellHighlight(a), cellHighlight(b)], "枠で囲んだ隣り合う 3 を見てみましょう。"),
           reasons: labeled("A", [cellHighlight(a), cellHighlight(b)]),
           changes: setAll(unknown, LINE),
           message: "A で隣り合う 3 の間の辺と、外側の平行な辺 ? は線になります",
@@ -276,6 +284,7 @@ const diagonalThrees: SlitherTechnique = {
         if (unknown.length === 0) continue;
         yield {
           techniqueId: this.id,
+          pointers: pointTo(this.lookFor, [cellHighlight(a), cellHighlight(b)], "枠で囲んだ斜めに並ぶ 3 の、外側の角を見てみましょう。"),
           reasons: [...labeled("A", [cellHighlight(a)]), ...labeled("B", [cellHighlight(b)])],
           changes: setAll(unknown, LINE),
           message: "斜めに並ぶ 3 の A と B の外側の角は、2 辺 ? とも線になります",
@@ -307,6 +316,7 @@ const avoidSmallLoop: SlitherTechnique = {
       if (!otherLines && wouldSatisfyAllClues(clues, state, grid, e)) continue;
       yield {
         techniqueId: this.id,
+        pointers: pointTo(this.lookFor, edgeHighlights(group.edges, "focus"), "枠で囲んだ線の両端がどこで近づいているか見てみましょう。"),
         reasons: [...labeled("A", edgeHighlights([group.edges[0]], "reason")), ...edgeHighlights(group.edges.slice(1), "reason")],
         changes: setAll([e], CROSS),
         message: otherLines
@@ -368,6 +378,7 @@ function cornerEntryFor(clue: 1 | 3): SlitherTechnique {
           if (targets.length === 0) continue;
           yield {
             techniqueId: this.id,
+            pointers: pointTo(this.lookFor, [cellHighlight(c), vertexHighlight(vertex)], `枠で囲んだ ${clue} の角に、外から入ってくる線を見てみましょう。`),
             reasons: [...labeled("A", [cellHighlight(c)]), ...labeled("B", [vertexHighlight(vertex)]), ...edgeHighlights(outside, "reason")],
             changes: setAll(targets, clue === 3 ? LINE : CROSS),
             message:
@@ -471,6 +482,7 @@ const twoCorners: SlitherTechnique = {
           if (changes.length === 0) continue;
           yield {
             techniqueId: this.id,
+            pointers: pointTo(this.lookFor, [cellHighlight(c)], "枠で囲んだ 2 の角で、線の通り方が分かっているところを探してみましょう。"),
             reasons: [
               ...labeled("A", [cellHighlight(c)]),
               ...labeled("B", [vertexHighlight(corners[i].vertex)]),

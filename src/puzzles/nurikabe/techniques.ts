@@ -1,6 +1,6 @@
 import { Grid } from "../../core/grid.ts";
 import type { Change, Highlight, Side, Technique, TechniqueExample } from "../../core/types.ts";
-import { cellHighlights, labeled } from "../common.ts";
+import { cellHighlights, labeled, pointTo } from "../common.ts";
 import {
   BLACK,
   UNKNOWN,
@@ -44,6 +44,7 @@ const one: NurikabeTechnique = {
       if (unknown.length === 0) continue;
       yield {
         techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights([c], "focus"), "枠で囲んだ 1 のまわりを見てみましょう。"),
         reasons: labeled("A", cellHighlights([c], "reason")),
         changes: setAll(unknown, BLACK),
         message: "A の 1 の島は A の 1 マスだけなので、まわり ? は黒マス",
@@ -72,6 +73,7 @@ const separate: NurikabeTechnique = {
       if (islands.size < 2) continue;
       yield {
         techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights([c], "focus"), "枠で囲んだマスが、どの島に接しているか見てみましょう。"),
         reasons: [...islands].flatMap((id, i) => labeled(String.fromCharCode(65 + i), cellHighlights(whites.list[id].cells, "reason"))),
         changes: setAll([c], BLACK),
         message: `? は ${[...islands].map((_, i) => String.fromCharCode(65 + i)).join(" と ")} の島に接しているので、黒マス`,
@@ -94,6 +96,7 @@ const islandComplete: NurikabeTechnique = {
       if (size === null || region.cells.length !== size || region.exits.length === 0) continue;
       yield {
         techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights(region.cells, "focus"), "枠で囲んだ島の大きさを、数字と比べてみましょう。"),
         reasons: labeled("A", cellHighlights(region.cells, "reason")),
         changes: setAll(region.exits, BLACK),
         message: `A の島は ${size} マスで完成しているので、まわり ? は黒マス`,
@@ -116,6 +119,7 @@ const pool: NurikabeTechnique = {
       if (blacks.length !== 3 || unknown.length !== 1) continue;
       yield {
         techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights(blacks, "focus"), "枠で囲んだ黒マスのかたまりを見てみましょう。"),
         reasons: labeled("A", cellHighlights(blacks, "reason")),
         changes: setAll(unknown, WHITE),
         message: "? を黒にすると A と合わせて 2×2 の黒マスができてしまうので、白マス",
@@ -141,6 +145,7 @@ const islandExit: NurikabeTechnique = {
       if (!orphan && !(size !== null && region.cells.length < size)) continue;
       yield {
         techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights(region.cells, "focus"), "枠で囲んだ白マスが広がれる方向を探してみましょう。"),
         reasons: labeled("A", cellHighlights(region.cells, "reason")),
         changes: setAll(region.exits, WHITE),
         message:
@@ -166,6 +171,7 @@ const wallExit: NurikabeTechnique = {
       if (region.exits.length !== 1) continue;
       yield {
         techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights(region.cells, "focus"), "枠で囲んだ黒マスのかたまりが、ほかの黒マスへつながる道を探してみましょう。"),
         reasons: labeled("A", cellHighlights(region.cells, "reason")),
         changes: setAll(region.exits, BLACK),
         message: "A の黒マスのかたまりがほかの黒マスとつながるには、? を通るしかありません",
@@ -200,7 +206,12 @@ const unreachable: NurikabeTechnique = {
     });
     for (let c = 0; c < problem.grid.cellCount; c++) {
       if (state.cells[c] !== UNKNOWN || reachable[c]) continue;
-      yield { techniqueId: this.id, ...unreachableReason(islands, c), changes: setAll([c], BLACK) };
+      yield {
+        techniqueId: this.id,
+        ...unreachableReason(islands, c),
+        changes: setAll([c], BLACK),
+        pointers: pointTo(this.lookFor, cellHighlights([c], "focus"), "枠で囲んだマスに、届く島があるか考えてみましょう。"),
+      };
     }
   },
 };
@@ -257,6 +268,7 @@ const lastCell: NurikabeTechnique = {
       if (shared.length === 0) continue;
       yield {
         techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights(region.cells, "focus"), "枠で囲んだ島が、あと 1 マスでどこに広がれるか見てみましょう。"),
         reasons: [...labeled("A", cellHighlights(region.cells, "reason")), ...labeled("B", cellHighlights(region.exits, "reason"))],
         changes: setAll(shared, BLACK),
         message: "A の島はあと 1 マスで完成します。B のどちらに広がっても、? は完成した島に接するので黒マス",
@@ -288,6 +300,7 @@ const onlyRoute: NurikabeTechnique = {
       if (!cutOff) continue;
       yield {
         techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights(cutOff.cells, "focus"), "枠で囲んだ白マスに、島が届く道を探してみましょう。"),
         reasons: labeled("A", cellHighlights(cutOff.cells, "reason")),
         changes: setAll([c], WHITE),
         message: "? を黒にすると、A の白マスにどの島も届かなくなるので、白マス",

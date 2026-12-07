@@ -1,5 +1,5 @@
 import type { Grid } from "../core/grid.ts";
-import type { Highlight, InputAction, InputHandler, Layer, Problem, ViewContext } from "../core/types.ts";
+import type { Highlight, HintPointer, InputAction, InputHandler, Layer, Problem, ViewContext } from "../core/types.ts";
 import type { SvgBuilder } from "../ui/svg.ts";
 
 export function drawGridLines(svg: SvgBuilder, grid: Grid): void {
@@ -13,6 +13,14 @@ export function drawGridLines(svg: SvgBuilder, grid: Grid): void {
 /** CSS class for an answer element, marking values entered in trial mode. */
 export function answerClass(base: string, view: ViewContext<Problem>, layer: Layer, index: number): string {
   return view.isTrial(layer, index) ? `${base} trial` : base;
+}
+
+/** Hints that tell what to look for, then frame where to look without showing what gets decided. */
+export function pointTo(lookFor: string, focus: Highlight[], message: string): HintPointer[] {
+  return [
+    { message: lookFor, highlights: [] },
+    { message, highlights: focus.map(({ kind, index }) => ({ kind, index, role: "focus" })) },
+  ];
 }
 
 export function cellHighlights(cells: Iterable<number>, role: Highlight["role"]): Highlight[] {

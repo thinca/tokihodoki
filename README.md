@@ -30,8 +30,8 @@ The page works on phones. Puzzles with two kinds of marks (e.g. shaded / unshade
 ## Hints
 
 A hint for a rule or pattern first narrows down where to look, then names the rule or pattern, and finally shows the concrete deduction.
-How best to narrow down depends on the puzzle and the technique, so a deduction may bring its own steps (`pointers`), as many as it needs. In sudoku, a hint names the digit to follow, then frames the row, column or box to look in.
-Without them, a hint tells what to look for on the board without telling where, then frames the area to look at.
+How best to narrow down depends on the puzzle and the technique, so a deduction may bring its own steps (`pointers`), as many as it needs. In sudoku, a hint names the digit to follow, then frames the row, column or box to look in. In the other puzzles, it tells what to look for, then frames what the deduction starts from (a clue, a point, an island, a room, ...) without showing what gets decided (`pointTo` in `src/puzzles/common.ts`).
+Without them, a hint tells what to look for on the board without telling where, then frames everything the deduction involves.
 The last of these steps mentions when the player's last move made it possible.
 
 A hint for an assumption has three levels: the area, with why it is worth assuming (`describeAssumption`, e.g. a room with few ways to place its black cells); the value to assume, with the first rule or pattern it enables; and the hypothetical board, which can be replayed step by step until the contradiction.

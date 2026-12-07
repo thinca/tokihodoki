@@ -8,6 +8,14 @@ describe.each(puzzles)("$name", (def) => {
     expect([...technique.find(problem, state)].length).toBeGreaterThan(0);
   });
 
+  it.each(withExamples.map((t) => [t.name, t] as const))("%s leads the player to the place before naming itself", (_, technique) => {
+    const { problem, state } = technique.example!();
+    for (const deduction of technique.find(problem, state)) {
+      expect(deduction.pointers?.length).toBeGreaterThan(0);
+      expect(deduction.pointers!.at(-1)!.highlights.length).toBeGreaterThan(0);
+    }
+  });
+
   it("has an example for every pattern", () => {
     expect(def.techniques.filter((t) => t.kind === "pattern" && !t.example).map((t) => t.id)).toEqual([]);
   });
