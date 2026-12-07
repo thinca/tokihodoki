@@ -60,6 +60,10 @@ export function candidates(problem: SudokuProblem, state: BoardState, cell: numb
   return result;
 }
 
+export function houseKindLabel(kind: HouseKind): string {
+  return kind === "row" ? "行" : kind === "column" ? "列" : "ブロック";
+}
+
 export function houseLabel(house: House): string {
-  return house.kind === "row" ? "行" : house.kind === "column" ? "列" : "ブロック";
+  return houseKindLabel(house.kind);
 }

@@ -1,5 +1,5 @@
 import { highlightsOfChanges, type Hint } from "./engine.ts";
-import { TECHNIQUE_KIND_LABELS, cloneState, type BoardState, type Change, type Deduction, type Highlight, type Layer, type Problem, type PuzzleDefinition } from "./types.ts";
+import { TECHNIQUE_KIND_LABELS, cloneState, type BoardState, type Change, type Deduction, type Highlight, type HintPointer, type Layer, type Problem, type PuzzleDefinition } from "./types.ts";
 
 export interface HintView {
   title: string;
@@ -21,7 +21,7 @@ export interface HintView {
 export function hintLevels(hint: Hint): number {
   switch (hint.type) {
     case "deduction":
-      return 4;
+      return pointersOf(hint.deduction, hint.technique.lookFor).length + 2;
     case "hypothesis":
       return 3;
     default:
@@ -49,6 +49,15 @@ function labelAll(highlights: Highlight[], label: string): Highlight[] {
 
 function asFocus(highlights: Highlight[]): Highlight[] {
   return highlights.map((h) => ({ ...h, role: "focus" }));
+}
+
+function pointersOf(deduction: Deduction, lookFor: string): HintPointer[] {
+  if (deduction.pointers) return deduction.pointers;
+  const targets = labelAll(highlightsOfChanges(deduction.changes, "target"), TARGET_LABEL);
+  return [
+    { message: lookFor, highlights: [] },
+    { message: "枠で囲んだあたりがそうです。", highlights: asFocus([...deduction.reasons, ...targets]) },
+  ];
 }
 
 function leadsToParagraph(def: PuzzleDefinition<Problem>, next: Deduction | undefined, steps = 1): string[] {
@@ -99,27 +108,18 @@ export function presentHint(
     case "deduction": {
       const { deduction, technique } = hint;
       const targets = labelAll(highlightsOfChanges(deduction.changes, "target"), TARGET_LABEL);
-      if (level <= 1) {
+      const pointers = pointersOf(deduction, technique.lookFor);
+      if (level <= pointers.length) {
+        const pointer = pointers[Math.max(level, 1) - 1];
+        const last = level === pointers.length;
         return {
-          title: "探してみましょう",
-          paragraphs: [technique.lookFor],
-          highlights: [],
+          title: pointer.title ?? (pointer.highlights.length > 0 ? "ここに注目" : "探してみましょう"),
+          paragraphs: [pointer.message, ...(last && hint.followsLastMove ? ["直前の手によって、ここが進められるようになりました。"] : [])],
+          highlights: pointer.highlights,
           techniqueIds: [],
         };
       }
-      if (level === 2) {
-        return {
-          title: "ここに注目",
-          paragraphs: [
-            hint.followsLastMove
-              ? "枠で囲んだあたりがそうです。直前の手によって、ここが進められるようになりました。"
-              : "枠で囲んだあたりがそうです。",
-          ],
-          highlights: asFocus([...deduction.reasons, ...targets]),
-          techniqueIds: [],
-        };
-      }
-      if (level === 3) {
+      if (level === pointers.length + 1) {
         return {
           title: `${TECHNIQUE_KIND_LABELS[technique.kind]}「${technique.name}」`,
           paragraphs: [technique.description],

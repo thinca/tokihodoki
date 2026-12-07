@@ -29,12 +29,10 @@ The page works on phones. Puzzles with two kinds of marks (e.g. shaded / unshade
 
 ## Hints
 
-A hint for a rule or pattern has four levels:
-
-1. Tells what to look for on the board, without telling where.
-2. Frames the area to look at, mentioning when the player's last move made it possible.
-3. Names the rule or pattern.
-4. Shows the concrete deduction.
+A hint for a rule or pattern first narrows down where to look, then names the rule or pattern, and finally shows the concrete deduction.
+How best to narrow down depends on the puzzle and the technique, so a deduction may bring its own steps (`pointers`), as many as it needs. In sudoku, a hint names the digit to follow, then frames the row, column or box to look in.
+Without them, a hint tells what to look for on the board without telling where, then frames the area to look at.
+The last of these steps mentions when the player's last move made it possible.
 
 A hint for an assumption has three levels: the area, with why it is worth assuming (`describeAssumption`, e.g. a room with few ways to place its black cells); the value to assume, with the first rule or pattern it enables; and the hypothetical board, which can be replayed step by step until the contradiction.
 Candidates for assumptions are tried in the order a player would consider them (`assumptionCandidates`, e.g. rooms with few placements or line ends with few ways to go on first), and the first one reaching a contradiction within a few steps is taken; otherwise the one reaching it soonest.

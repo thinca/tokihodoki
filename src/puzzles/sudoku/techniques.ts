@@ -1,7 +1,7 @@
 import { Grid } from "../../core/grid.ts";
-import type { BoardState, Technique } from "../../core/types.ts";
+import type { BoardState, HintPointer, Technique } from "../../core/types.ts";
 import { cellHighlights, labeled } from "../common.ts";
-import { EMPTY, candidates, createSudokuProblem, houseLabel, type HouseKind, type SudokuProblem } from "./model.ts";
+import { EMPTY, candidates, createSudokuProblem, houseKindLabel, houseLabel, type House, type HouseKind, type SudokuProblem } from "./model.ts";
 
 type SudokuTechnique = Technique<SudokuProblem>;
 
@@ -12,6 +12,14 @@ function blockers(problem: SudokuProblem, state: BoardState, cells: number[], di
     for (const p of problem.peers[cell]) if (state.cells[p] === digit) result.add(p);
   }
   return [...result];
+}
+
+/** Solving sudoku starts from a digit, so the hint names it before showing where to look. */
+function digitPointers(digit: number, lookFor: string, house: House, lookAt: string): HintPointer[] {
+  return [
+    { message: `${digit} に注目してみましょう。${lookFor}` },
+    { message: `枠で囲んだ${houseLabel(house)}で、${lookAt}`, highlights: cellHighlights(house.cells, "focus") },
+  ].map((p) => ({ highlights: [], ...p }));
 }
 
 function hiddenSingle(id: string, name: string, kinds: HouseKind[], difficulty: number, description: string, lookFor: string): SudokuTechnique {
@@ -40,6 +48,12 @@ function hiddenSingle(id: string, name: string, kinds: HouseKind[], difficulty: 
             ],
             changes: [{ layer: "cells", index: places[0], value: digit }],
             message: `A の${houseLabel(house)}のほかのマスは、B の ${digit} と同じ行・列・ブロックにあるので、${digit} を置けるのは ? だけ`,
+            pointers: digitPointers(
+              digit,
+              `${digit} がまだ入っていない${kinds.map(houseKindLabel).join("や")}で、${digit} を置ける場所を探します。`,
+              house,
+              `${digit} を置ける場所を探してみましょう。`,
+            ),
           };
         }
       }
@@ -81,6 +95,10 @@ const nakedSingle: SudokuTechnique = {
         reasons: labeled("A", cellHighlights(oneOfEachDigit(problem, state, cell), "reason")),
         changes: [{ layer: "cells", index: cell, value: cands[0] }],
         message: `? の行・列・ブロックには A の数字があり、${cands[0]} 以外の数字がすべてそろっています`,
+        pointers: [
+          { message: this.lookFor, highlights: [] },
+          { message: "枠で囲んだマスに入る数字を、同じ行・列・ブロックの数字から考えてみましょう。", highlights: cellHighlights([cell], "focus") },
+        ],
       };
     }
   },
@@ -140,6 +158,12 @@ const lockedCandidates: SudokuTechnique = {
             message:
               `${houseLabel(source)}の ${digit} は A にしか置けません。A は${houseLabel(target)}にも含まれるので、` +
               `${houseLabel(target)}の B には ${digit} が入りません。${placement.message}`,
+            pointers: digitPointers(
+              digit,
+              `${digit} を置ける場所が、ブロックと行（または列）の重なりだけに限られているところを探します。`,
+              source,
+              `${digit} を置ける場所がどこに限られるかを見てみましょう。`,
+            ),
           };
         }
       }

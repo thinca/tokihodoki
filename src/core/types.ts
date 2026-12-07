@@ -56,6 +56,19 @@ export interface Deduction {
   changes: Change[];
   /** Concrete explanation for this occurrence. */
   message: string;
+  /**
+   * Hints that lead to this deduction before the technique is named, the vaguest first. How to
+   * narrow down depends on the puzzle and the technique. Without them, the hint tells what to look
+   * for and then frames the reasons and the decided elements.
+   */
+  pointers?: HintPointer[];
+}
+
+export interface HintPointer {
+  /** Defaults to one telling whether the pointer is about what or where to look. */
+  title?: string;
+  message: string;
+  highlights: Highlight[];
 }
 
 /**
