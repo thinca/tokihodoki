@@ -19,10 +19,16 @@ const NIKOLI_SUDOKU: TechniqueSource = {
   url: "https://www.nikoli.co.jp/ja/wp-content/uploads/2023/02/sd41_rule.pdf",
 };
 
-/** Solving sudoku starts from a digit, so the hint names it before showing where to look. */
-function digitPointers(digits: string, lookFor: string, cells: number[], lookAt: string): HintPointer[] {
+/**
+ * Solving sudoku starts from a digit, so the hint names it before showing where to look. When
+ * narrowing the digit down decides another digit, the hint says so, lest the player look for a
+ * place of the named digit.
+ */
+function digitPointers(digits: number[], decided: number, lookFor: string, cells: number[], lookAt: string): HintPointer[] {
+  const named = digits.join(" と ");
+  const note = digits.includes(decided) ? "" : `ここで決まるのは ${named} ではなく、別の数字です。${named} の入る場所を絞り込むと、その手がかりになります。`;
   return [
-    { message: `${digits} に注目してみましょう。${lookFor}`, highlights: [] },
+    { message: `${named} に注目してみましょう。${lookFor}${note}`, highlights: [] },
     { message: lookAt, highlights: cellHighlights(cells, "focus") },
   ];
 }
@@ -81,7 +87,8 @@ function hiddenSingle(id: string, name: string, kinds: HouseKind[], difficulty: 
             guide: `A の${houseLabel(house)}で、B の ${digit} と同じ列やブロックにあるマスを除いていくと、${digit} を置けるマスがどこに残るか考えてみましょう`,
             message: `A の${houseLabel(house)}のほかのマスは、B の ${digit} と同じ列かブロックにあるので、${digit} を置けるのは ? だけ`,
             pointers: digitPointers(
-              String(digit),
+              [digit],
+              digit,
               `${digit} がまだ入っていない${kinds.map(houseKindLabel).join("や")}で、${digit} を置ける場所を探します。`,
               house.cells,
               `枠で囲んだ${houseLabel(house)}で、${digit} を置ける場所を探してみましょう。`,
@@ -205,7 +212,8 @@ const lockedCandidates: SudokuTechnique = {
               `${houseLabel(source)}の ${digit} は A のどれかに入ります。A は同じ${houseLabel(target)}に並んでいるので、` +
               `いずれにしても${houseLabel(target)}の B には ${digit} が入りません。${placement.message}`,
             pointers: digitPointers(
-              String(digit),
+              [digit],
+              placement.digit,
               `${digit} を置ける場所が、ブロックと列の重なりだけに限られているところを探します。`,
               source.cells,
               `枠で囲んだ${houseLabel(source)}で、${digit} を置ける場所がどこに限られるかを見てみましょう。`,
@@ -262,7 +270,8 @@ const hiddenPair: SudokuTechnique = {
             `A の${houseLabel(house)}で ${a} と ${b} を置けるのは B の 2 マスだけなので、B は ${a} と ${b} で予約されていて、ほかの数字は入りません。` +
             placement.message,
           pointers: digitPointers(
-            `${a} と ${b}`,
+            [a, b],
+            placement.digit,
             "2 つの数字を置ける場所が、同じ 2 マスだけに限られているところを探します。",
             house.cells,
             `枠で囲んだ${houseLabel(house)}で、${a} と ${b} を置ける場所を探してみましょう。`,
@@ -322,7 +331,8 @@ const xWing: SudokuTechnique = {
                 `2 本の${houseKindLabel(kind)}で ${digit} を置けるのは A の 4 マスだけで、A は 2 本の${houseKindLabel(cross)}に並んでいます。` +
                 `どちらの対角に入っても、その 2 本の${houseKindLabel(cross)}の ${digit} は A に入るので、B には ${digit} が入りません。${placement.message}`,
               pointers: digitPointers(
-                String(digit),
+                [digit],
+                placement.digit,
                 `${digit} を置ける場所が 2 マスずつしかない${houseKindLabel(kind)}を 2 本探して、その場所の並び方を比べます。`,
                 [...lines[i].cells, ...lines[j].cells],
                 `枠で囲んだ 2 本の${houseKindLabel(kind)}で、${digit} を置ける場所を比べてみましょう。`,

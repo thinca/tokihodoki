@@ -23,4 +23,12 @@ describe("sudoku hints", () => {
     expect(second.highlights).toHaveLength(9);
     expect(second.highlights.every((h) => h.role === "focus" && h.kind === "cell")).toBe(true);
   });
+
+  it("tell that another digit is decided when narrowing down the named one leads to it", () => {
+    const technique = def.techniques.find((t) => t.id === "sudoku.hidden-pair")!;
+    const { problem, state } = technique.example!();
+    const [deduction] = technique.find(problem, state);
+    expect(deduction.changes[0].value).toBe(1);
+    expect(deduction.pointers![0].message).toMatch(/^4 と 5 に注目.*ここで決まるのは 4 と 5 ではなく、別の数字です/);
+  });
 });
