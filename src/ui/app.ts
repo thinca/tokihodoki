@@ -1,3 +1,4 @@
+import { decodeBoard, encodeBoard } from "../core/board-code.ts";
 import { findHint, findMistakes, solve, type Hint } from "../core/engine.ts";
 import { hintLevels, presentHint, type HintView } from "../core/hint-presenter.ts";
 import { PlayHistory, type SavedProgress } from "../core/play-history.ts";
@@ -119,6 +120,7 @@ export class App {
     this.setupAbout();
     this.setupKeyboard();
     window.addEventListener("popstate", () => this.loadFromLocation("keep"));
+    window.addEventListener("hashchange", () => this.loadFromLocation("replace"));
     migrateStorage();
     this.setupTimer();
     document.body.classList.toggle("debug", DEBUG);
@@ -128,7 +130,7 @@ export class App {
   private loadFromLocation(historyMode: HistoryMode): void {
     const query = splitSearch(location.search).puzzle;
     if (query) {
-      this.load(query, historyMode);
+      this.load(query + location.hash, historyMode);
     } else {
       this.saveTime();
       this.session = null;
@@ -197,6 +199,7 @@ export class App {
     $("btn-undo").addEventListener("click", () => this.undo());
     $("btn-redo").addEventListener("click", () => this.redo());
     $("btn-reset").addEventListener("click", () => this.reset());
+    $("btn-share").addEventListener("click", () => this.shareBoard());
     $("btn-mode-primary").addEventListener("click", () => this.setInputMode("primary"));
     $("btn-mode-secondary").addEventListener("click", () => this.setInputMode("secondary"));
     $("btn-mode-cycle").addEventListener("click", () => this.setInputMode("cycle"));
@@ -233,7 +236,10 @@ export class App {
     });
   }
 
-  /** `historyMode` tells how the browser history follows the loaded puzzle. */
+  /**
+   * `text` may carry a shared board after "#". `historyMode` tells how the browser history follows
+   * the loaded puzzle, whose URL drops the board, as the board is then kept as the progress.
+   */
   load(text: string, historyMode: HistoryMode = "push"): boolean {
     const url = parsePzprUrl(sudokuQueryFromText(text) ?? text);
     if (!url) {
@@ -253,7 +259,8 @@ export class App {
       return false;
     }
     const svg = new SvgBuilder(problem.grid.cols, problem.grid.rows);
-    const history = this.restoreProgress(url, def, problem) ?? new PlayHistory(def.createState(problem));
+    const shared = this.sharedBoard(def, problem, text);
+    const history = (shared && this.acceptShared(url, def, problem, shared)) || this.restoreProgress(url, def, problem) || new PlayHistory(def.createState(problem));
     const solved = def.check(problem, history.state).solved;
     const timer = new PlayTimer(this.restoreTime(url));
     if (solved) timer.finish(performance.now());
@@ -267,10 +274,43 @@ export class App {
     } else if (historyMode === "push") {
       window.history.pushState(null, "", pageSearch(url.query));
     }
+    if (location.hash) window.history.replaceState(null, "", pageSearch(url.query));
+    if (shared) this.saveProgress();
     this.setupBoard(svg);
     this.renderPanel();
     this.render();
     return true;
+  }
+
+  private sharedBoard(def: PuzzleDefinition<Problem>, problem: Problem, text: string): BoardState | null {
+    const hashIndex = text.indexOf("#");
+    const code = hashIndex >= 0 ? text.slice(hashIndex + 1) : "";
+    if (!code) return null;
+    const board = decodeBoard(def, problem, code);
+    if (!board) alert("共有された盤面を読み取れませんでした。問題だけを開きます。");
+    return board;
+  }
+
+  /** A history starting from the shared board, unless the player keeps their own board instead. */
+  private acceptShared(url: PzprUrl, def: PuzzleDefinition<Problem>, problem: Problem, shared: BoardState): PlayHistory | null {
+    const own = this.restoreProgress(url, def, problem)?.state;
+    const untouched = !own || statesEqual(own, def.createState(problem)) || statesEqual(own, shared);
+    if (!untouched && !confirm("共有された盤面を開きます。この問題を解いている途中の盤面は、共有された盤面に置き換わります。よろしいですか？")) return null;
+    return new PlayHistory(shared);
+  }
+
+  private async shareBoard(): Promise<void> {
+    const session = this.session;
+    if (!session) return;
+    const link = `${location.origin}${location.pathname}?${session.url.query}#${encodeBoard(session.def, session.problem, session.history.state)}`;
+    this.hint = null;
+    try {
+      await navigator.clipboard.writeText(link);
+      this.notice = { message: "今の盤面を開く URL をコピーしました。", highlights: [] };
+    } catch {
+      prompt("今の盤面を開く URL です。コピーしてください。", link);
+    }
+    this.render();
   }
 
   private progressKey(url: PzprUrl): string {
