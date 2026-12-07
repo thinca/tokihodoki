@@ -206,7 +206,7 @@ export const slither: PuzzleDefinition<SlitherProblem> = {
     return { grid, clues: decode4Cell(url.body, grid.cellCount) };
   },
   createState({ grid }) {
-    return { cells: new Array(grid.cellCount).fill(0), edges: new Array(grid.edgeCount).fill(UNKNOWN) };
+    return { cells: new Array(grid.cellCount).fill(0), edges: new Array(grid.edgeCount).fill(UNKNOWN), notes: [] };
   },
   isEditable(_problem, layer) {
     return layer === "edges";
@@ -222,7 +222,7 @@ export const slither: PuzzleDefinition<SlitherProblem> = {
   assumptionCandidates,
   describeAssumption,
   completeSolution(_problem, state) {
-    return { cells: state.cells.slice(), edges: state.edges.map((v) => (v === UNKNOWN ? CROSS : v)) };
+    return { cells: state.cells.slice(), edges: state.edges.map((v) => (v === UNKNOWN ? CROSS : v)), notes: state.notes.slice() };
   },
 
   draw(svg, view) {

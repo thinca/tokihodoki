@@ -179,7 +179,7 @@ function example(spec: ShapeSpec, base: Variant): TechniqueExample<SlitherProble
       if (ch !== ".") clues[grid.cell(r + top, c + left)] = Number(ch);
     }),
   );
-  const state: BoardState = { cells: new Array(grid.cellCount).fill(0), edges: new Array(grid.edgeCount).fill(UNKNOWN) };
+  const state: BoardState = { cells: new Array(grid.cellCount).fill(0), edges: new Array(grid.edgeCount).fill(UNKNOWN), notes: [] };
   return { problem: { grid, clues }, state, open };
 }
 

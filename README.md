@@ -23,6 +23,8 @@ The play time is measured while the page is visible and stops when the puzzle is
 
 Trial mode (仮置き) works like puzz.link: values entered in trial mode are drawn in orange, the first move of each stage is marked, and stages can be nested, rejected one by one, or accepted at once.
 
+In sudoku, メモ (or Shift with a digit) writes candidates small in a cell. Placing a digit removes it from the notes of its row, column and box. Hints and the solver ignore notes.
+
 The page works on phones. Puzzles with two kinds of marks (e.g. shaded / unshaded cells, lines / crosses) have an input switch. With a mouse, a left click toggles the first mark and a right click the second one by default. On touch devices, each tap cycles through none, the first mark and the second mark by default (a right click cycles backwards).
 
 ## Hints

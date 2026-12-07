@@ -55,7 +55,7 @@ function findContradiction(problem: HeyawakeProblem, state: BoardState): Contrad
 
 function check(problem: HeyawakeProblem, state: BoardState): CheckResult {
   const errors: Contradiction[] = [];
-  const filled: BoardState = { cells: state.cells.map((v) => (v === BLACK ? BLACK : WHITE)), edges: [] };
+  const filled: BoardState = { cells: state.cells.map((v) => (v === BLACK ? BLACK : WHITE)), edges: [], notes: [] };
   const pair = adjacentBlacks(problem, filled);
   if (pair) errors.push({ message: "黒マスが隣り合っています。", highlights: cellHighlights(pair, "error") });
   for (const room of problem.rooms) {
@@ -138,7 +138,7 @@ export const heyawake: PuzzleDefinition<HeyawakeProblem> = {
     return decodeHeyawake(new Grid(url.cols, url.rows), url.body);
   },
   createState({ grid }) {
-    return { cells: new Array(grid.cellCount).fill(UNKNOWN), edges: [] };
+    return { cells: new Array(grid.cellCount).fill(UNKNOWN), edges: [], notes: [] };
   },
   isEditable(_problem, layer) {
     return layer === "cells";
@@ -153,7 +153,7 @@ export const heyawake: PuzzleDefinition<HeyawakeProblem> = {
   assumptionCandidates,
   describeAssumption,
   completeSolution(_problem, state) {
-    return { cells: state.cells.map((v) => (v === UNKNOWN ? WHITE : v)), edges: state.edges.slice() };
+    return { cells: state.cells.map((v) => (v === UNKNOWN ? WHITE : v)), edges: state.edges.slice(), notes: state.notes.slice() };
   },
 
   draw(svg, view) {

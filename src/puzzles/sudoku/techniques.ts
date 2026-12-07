@@ -115,7 +115,7 @@ const lockedCandidates: SudokuTechnique = {
     clues[grid.cell(1, 0)] = 2;
     clues[grid.cell(1, 1)] = 3;
     clues[grid.cell(3, 2)] = 1;
-    return { problem: createSudokuProblem(grid, clues), state: { cells: clues.map((c) => (c === -1 ? EMPTY : c)), edges: [] } };
+    return { problem: createSudokuProblem(grid, clues), state: { cells: clues.map((c) => (c === -1 ? EMPTY : c)), edges: [], notes: [] } };
   },
   difficulty: 4,
   *find(problem, state) {

@@ -21,7 +21,7 @@ type SlitherTechnique = Technique<SlitherProblem>;
 export function slitherExample(rows: string[], open: Side[], setup?: (grid: Grid, state: BoardState) => void): TechniqueExample<SlitherProblem> {
   const grid = new Grid(rows[0].length, rows.length);
   const clues = rows.flatMap((row) => [...row].map((ch) => (ch === "." ? -1 : Number(ch))));
-  const state: BoardState = { cells: new Array(grid.cellCount).fill(0), edges: new Array(grid.edgeCount).fill(UNKNOWN) };
+  const state: BoardState = { cells: new Array(grid.cellCount).fill(0), edges: new Array(grid.edgeCount).fill(UNKNOWN), notes: [] };
   setup?.(grid, state);
   return { problem: { grid, clues }, state, open };
 }

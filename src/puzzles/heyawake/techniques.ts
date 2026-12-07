@@ -15,7 +15,7 @@ function heyawakeExample(rows: string[], clues: Record<string, number>, open: Si
   }
   const order = [...new Set(label)];
   const problem = createHeyawakeProblem(grid, borders, order.map((ch) => clues[ch] ?? -1));
-  return { problem, state: { cells: new Array(grid.cellCount).fill(UNKNOWN), edges: [] }, open };
+  return { problem, state: { cells: new Array(grid.cellCount).fill(UNKNOWN), edges: [], notes: [] }, open };
 }
 
 function setAll(cells: Iterable<number>, value: number): Change[] {

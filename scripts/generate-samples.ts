@@ -371,7 +371,7 @@ function generateHeyawake(cols: number, rows: number): string | null {
   split(0, 0, rows, cols);
   const base = createHeyawakeProblem(grid, borderEdges, null);
 
-  const state = { cells: new Array<number>(grid.cellCount).fill(WHITE), edges: [] as number[] };
+  const state = { cells: new Array<number>(grid.cellCount).fill(WHITE), edges: [] as number[], notes: [] as number[] };
   const canShade = (c: number) =>
     state.cells[c] === WHITE &&
     grid.cellNeighbors[c].every((n) => state.cells[n] !== BLACK) &&

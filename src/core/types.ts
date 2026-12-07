@@ -2,12 +2,19 @@ import type { ElementKind, Grid } from "./grid.ts";
 import type { PzprUrl } from "./pzpr-url.ts";
 import type { SvgBuilder } from "../ui/svg.ts";
 
-export type Layer = "cells" | "edges";
+export type Layer = "cells" | "edges" | "notes";
 
 /** Player's progress. Value 0 always means "undecided". Meanings of other values are puzzle-specific. */
 export interface BoardState {
   cells: number[];
   edges: number[];
+  /** Per cell, the bit set of digits noted as possible (bit `d` for digit `d`). Empty for puzzles without notes. */
+  notes: number[];
+}
+
+/** Notes belong to cells. */
+export function elementKind(layer: Layer): ElementKind {
+  return layer === "edges" ? "edge" : "cell";
 }
 
 export interface Change {
@@ -127,6 +134,8 @@ export interface InputContext<P extends Problem> {
   problem: P;
   state: BoardState;
   cursor: number | null;
+  /** Whether input goes to notes rather than values, for puzzles that take notes. */
+  notes: boolean;
   setCursor(cell: number | null): void;
   /** Sets values. Changes made during a single gesture are grouped in one undo step. */
   apply(changes: Change[]): void;
@@ -145,6 +154,8 @@ export interface InputHandler<P extends Problem> {
   modes?: { primary: string; secondary: string };
   /** Buttons shown in the side panel (e.g. digits for touch devices). */
   keypad?(problem: P): { label: string; key: string }[];
+  /** Whether the puzzle takes notes. The UI then offers a switch between values and notes. */
+  takesNotes?: boolean;
 }
 
 export interface PuzzleDefinition<P extends Problem = Problem> {
@@ -176,6 +187,8 @@ export interface PuzzleDefinition<P extends Problem = Problem> {
    * Null when nothing particular can be said.
    */
   describeAssumption?(problem: P, state: BoardState, assumption: Change): { message: string; highlights: Highlight[] } | null;
+  /** Changes that follow from the given ones and are made along with them (e.g. notes ruled out by a placed digit). */
+  impliedChanges?(problem: P, state: BoardState, changes: Change[]): Change[];
   /** Fills undecided elements of a solved board with their implied values (e.g. "no line"). */
   completeSolution(problem: P, state: BoardState): BoardState;
 
@@ -184,11 +197,11 @@ export interface PuzzleDefinition<P extends Problem = Problem> {
 }
 
 export function cloneState(state: BoardState): BoardState {
-  return { cells: state.cells.slice(), edges: state.edges.slice() };
+  return { cells: state.cells.slice(), edges: state.edges.slice(), notes: state.notes.slice() };
 }
 
 export function statesEqual(a: BoardState, b: BoardState): boolean {
-  return arraysEqual(a.cells, b.cells) && arraysEqual(a.edges, b.edges);
+  return arraysEqual(a.cells, b.cells) && arraysEqual(a.edges, b.edges) && arraysEqual(a.notes, b.notes);
 }
 
 function arraysEqual(a: number[], b: number[]): boolean {

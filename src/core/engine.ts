@@ -1,5 +1,6 @@
 import {
   cloneState,
+  elementKind,
   type BoardState,
   type Change,
   type Contradiction,
@@ -115,7 +116,7 @@ export interface ChosenDeduction<P extends Problem> extends Candidate<P> {
 }
 
 function* candidates<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, lastMove: readonly Change[]): Generator<Candidate<P>> {
-  const moved = new Set(lastMove.map((ch) => `${ch.layer === "cells" ? "cell" : "edge"}:${ch.index}`));
+  const moved = new Set(lastMove.map((ch) => `${elementKind(ch.layer)}:${ch.index}`));
   for (const technique of sortedTechniques(def)) {
     const found: Candidate<P>[] = [];
     for (const deduction of technique.find(problem, state)) {
@@ -136,7 +137,7 @@ function elementKey(kind: string, index: number): string {
 }
 
 function changeKey(change: Change): string {
-  return elementKey(change.layer === "cells" ? "cell" : "edge", change.index);
+  return elementKey(elementKind(change.layer), change.index);
 }
 
 /**
@@ -382,5 +383,5 @@ export function findMistakes(state: BoardState, solution: BoardState): Highlight
 }
 
 export function highlightsOfChanges(changes: Change[], role: Highlight["role"]): Highlight[] {
-  return changes.map((ch) => ({ kind: ch.layer === "cells" ? "cell" : "edge", index: ch.index, role }));
+  return changes.map((ch) => ({ kind: elementKind(ch.layer), index: ch.index, role }));
 }

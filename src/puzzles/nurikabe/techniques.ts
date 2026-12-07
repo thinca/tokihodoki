@@ -21,7 +21,7 @@ type NurikabeTechnique = Technique<NurikabeProblem>;
 function nurikabeExample(rows: string[], open: Side[]): TechniqueExample<NurikabeProblem> {
   const grid = new Grid(rows[0].length, rows.length);
   const clues = rows.flatMap((row) => [...row].map((ch) => (ch === "." ? -1 : Number(ch))));
-  return { problem: { grid, clues }, state: { cells: clues.map((clue) => (clue === -1 ? UNKNOWN : WHITE)), edges: [] }, open };
+  return { problem: { grid, clues }, state: { cells: clues.map((clue) => (clue === -1 ? UNKNOWN : WHITE)), edges: [], notes: [] }, open };
 }
 
 function setAll(cells: Iterable<number>, value: number): Change[] {
@@ -280,7 +280,7 @@ const onlyRoute: NurikabeTechnique = {
     if (strays.length === 0) return;
     for (let c = 0; c < grid.cellCount; c++) {
       if (state.cells[c] !== UNKNOWN) continue;
-      const blocked = { cells: state.cells.slice(), edges: state.edges };
+      const blocked = { ...state, cells: state.cells.slice() };
       blocked.cells[c] = BLACK;
       const whites = findRegions(problem, blocked, WHITE);
       const reachable = reachableCells(problem, blocked, whites);

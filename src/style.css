@@ -299,7 +299,8 @@ body.trial #board svg {
   min-width: 4.5rem;
 }
 
-#input-mode button[aria-pressed="true"] {
+#input-mode button[aria-pressed="true"],
+#btn-notes[aria-pressed="true"] {
   background: var(--accent);
   border-color: var(--accent);
   color: #fff;
@@ -513,7 +514,7 @@ svg.technique-example {
 
   #keypad {
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(6, 1fr);
     gap: 0.4rem;
   }
 
@@ -679,6 +680,16 @@ svg.technique-example {
   fill: rgba(245, 158, 11, 0.25);
 }
 
+.note {
+  font-size: 13px;
+  fill: var(--answer);
+}
+
+.note.size-2 {
+  font-size: 15px;
+}
+
+.note.trial,
 .answer.trial {
   fill: var(--trial);
 }
@@ -710,7 +721,7 @@ svg.hypothetical .answer {
 }
 
 .hl-label-text {
-  font-size: 18px;
+  font-size: 15px;
   font-weight: bold;
   fill: var(--hint);
   pointer-events: none;

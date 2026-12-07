@@ -4,7 +4,7 @@ import { PlayHistory } from "../src/core/play-history.ts";
 const set = (index: number, value: number) => [{ layer: "cells" as const, index, value }];
 
 function create() {
-  return new PlayHistory({ cells: [0, 0, 0, 0], edges: [] });
+  return new PlayHistory({ cells: [0, 0, 0, 0], edges: [], notes: [] });
 }
 
 describe("PlayHistory", () => {

@@ -40,7 +40,7 @@ function problemOf(rows: string[], clues: number[]) {
 function deduce(id: string, rows: string[], clues: number[]) {
   const problem = problemOf(rows, clues);
   const technique = heyawakeTechniques.find((t) => t.id === id)!;
-  const state = { cells: new Array<number>(problem.grid.cellCount).fill(0), edges: [] };
+  const state = { cells: new Array<number>(problem.grid.cellCount).fill(0), edges: [], notes: [] };
   const board = rows.map((row) => [...row].map(() => "."));
   for (const d of technique.find(problem, state)) {
     for (const ch of d.changes) {

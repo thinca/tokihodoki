@@ -104,6 +104,7 @@ export class App {
   /** Whether the last hint was just applied, to offer the next one in the same place. */
   private hintApplied = false;
   private inputMode: InputMode = DEFAULT_INPUT_MODE;
+  private noteMode = false;
 
   start(): void {
     this.setupImport();
@@ -218,7 +219,9 @@ export class App {
         return;
       }
       if (mod || e.altKey) return;
-      const handled = this.withGesture(() => this.session!.def.input.key?.(this.inputContext(), e.key) ?? false);
+      // With Shift, e.key is the symbol on the digit key, which depends on the keyboard layout.
+      const shiftedDigit = e.shiftKey && this.session.def.input.takesNotes ? /^(?:Digit|Numpad)(\d)$/.exec(e.code)?.[1] : undefined;
+      const handled = this.withGesture(() => this.session!.def.input.key?.(this.inputContext(shiftedDigit !== undefined), shiftedDigit ?? e.key) ?? false);
       if (handled) e.preventDefault();
     });
   }
@@ -273,8 +276,11 @@ export class App {
       if (!saved) return null;
       const progress = JSON.parse(saved) as SavedProgress;
       const initial = def.createState(problem);
-      const fits = (state: BoardState | undefined) =>
-        state?.cells?.length === initial.cells.length && state?.edges?.length === initial.edges.length;
+      const fits = (state: BoardState | undefined) => {
+        // Progress saved before notes existed has none.
+        if (state && !state.notes) state.notes = initial.notes.slice();
+        return state?.cells?.length === initial.cells.length && state?.edges?.length === initial.edges.length && state?.notes?.length === initial.notes.length;
+      };
       if (!fits(progress.state) || !Array.isArray(progress.trials) || !progress.trials.every((t) => fits(t.base))) return null;
       return PlayHistory.restore(progress);
     } catch {
@@ -391,12 +397,14 @@ export class App {
     }
   }
 
-  private inputContext(): InputContext<Problem> {
+  /** `switchNotes` turns to the other of values and notes for one input, as Shift does. */
+  private inputContext(switchNotes = false): InputContext<Problem> {
     const session = this.session!;
     return {
       problem: session.problem,
       state: session.history.state,
       cursor: session.cursor,
+      notes: (session.def.input.takesNotes ?? false) && this.noteMode !== switchNotes,
       setCursor: (cell) => {
         session.cursor = cell;
         this.render();
@@ -407,9 +415,12 @@ export class App {
 
   private applyChanges(changes: Change[]): void {
     const session = this.session!;
-    const editable = changes.filter((ch) => session.def.isEditable(session.problem, ch.layer, ch.index));
-    if (!session.history.apply(editable, !this.gestureStarted)) return;
-    session.lastMove = this.gestureStarted ? [...session.lastMove, ...editable] : editable;
+    const { def, problem, history } = session;
+    const editable = changes.filter((ch) => def.isEditable(problem, ch.layer, ch.index));
+    const implied = def.impliedChanges?.(problem, history.state, editable) ?? [];
+    if (!history.apply([...editable, ...implied], !this.gestureStarted)) return;
+    const moves = editable.filter((ch) => ch.layer !== "notes");
+    session.lastMove = this.gestureStarted ? [...session.lastMove, ...moves] : moves;
     this.gestureStarted = true;
     this.onStateChanged();
   }
@@ -637,6 +648,14 @@ export class App {
         return button;
       }),
     );
+    if (def.input.takesNotes) {
+      const notes = el("button", { type: "button", id: "btn-notes", "aria-pressed": String(this.noteMode), title: "数字の候補を小さく書き込みます（Shift + 数字でも書き込めます）" }, "メモ");
+      notes.addEventListener("click", () => {
+        this.noteMode = !this.noteMode;
+        notes.setAttribute("aria-pressed", String(this.noteMode));
+      });
+      keypad.append(notes);
+    }
 
     const sorted = def.techniques.slice().sort((a, b) => a.difficulty - b.difficulty);
     $("techniques").replaceChildren(
@@ -706,7 +725,7 @@ export class App {
     svg.group("trial-markers", () => {
       for (const { start } of history.trials) {
         if (!start) continue;
-        if (start.layer === "cells") {
+        if (start.layer !== "edges") {
           const { r, c } = grid.cellPosition(start.index);
           svg.rect(c + 0.06, r + 0.06, 0.88, 0.88, { class: "trial-marker" });
         } else {

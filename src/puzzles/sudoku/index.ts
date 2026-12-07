@@ -1,6 +1,6 @@
 import { Grid } from "../../core/grid.ts";
 import { decodeNumber16 } from "../../core/pzpr-url.ts";
-import type { AssumptionCandidate, BoardState, Change, CheckResult, Highlight, Contradiction, InputHandler, PuzzleDefinition } from "../../core/types.ts";
+import { cloneState, type AssumptionCandidate, type BoardState, type Change, type CheckResult, type Highlight, type Contradiction, type InputHandler, type PuzzleDefinition } from "../../core/types.ts";
 import { answerClass, cellHighlights, drawGridLines } from "../common.ts";
 import { EMPTY, candidates, createSudokuProblem, houseLabel, type SudokuProblem } from "./model.ts";
 import { sudokuTechniques } from "./techniques.ts";
@@ -70,10 +70,33 @@ function describeAssumption(problem: SudokuProblem, state: BoardState, assumptio
 
 const DIGIT_KEYS = "123456789abcdefg";
 
+/** Notes of the peers that a digit placed in a cell rules out. */
+function impliedChanges(problem: SudokuProblem, state: BoardState, changes: Change[]): Change[] {
+  const notes = new Map<number, number>();
+  for (const { layer, index, value } of changes) {
+    if (layer !== "cells" || value === EMPTY) continue;
+    for (const peer of problem.peers[index]) {
+      const current = notes.get(peer) ?? state.notes[peer];
+      if (current & (1 << value)) notes.set(peer, current & ~(1 << value));
+    }
+  }
+  return [...notes].map(([index, value]) => ({ layer: "notes", index, value }));
+}
+
 function createInput(): InputHandler<SudokuProblem> {
-  const setDigit = (ctx: Parameters<InputHandler<SudokuProblem>["pointerDown"]>[0], value: number) => {
+  type Context = Parameters<InputHandler<SudokuProblem>["pointerDown"]>[0];
+  const setDigit = (ctx: Context, value: number) => {
     if (ctx.cursor === null || ctx.problem.clues[ctx.cursor] > 0) return;
     ctx.apply([{ layer: "cells", index: ctx.cursor, value }]);
+  };
+  const toggleNote = (ctx: Context, digit: number) => {
+    if (ctx.cursor === null || ctx.state.cells[ctx.cursor] !== EMPTY) return;
+    ctx.apply([{ layer: "notes", index: ctx.cursor, value: ctx.state.notes[ctx.cursor] ^ (1 << digit) }]);
+  };
+  const clear = (ctx: Context) => {
+    if (ctx.cursor === null) return;
+    if (ctx.notes || ctx.state.cells[ctx.cursor] === EMPTY) ctx.apply([{ layer: "notes", index: ctx.cursor, value: 0 }]);
+    else setDigit(ctx, EMPTY);
   };
   return {
     pointerDown(ctx, pointer) {
@@ -91,12 +114,13 @@ function createInput(): InputHandler<SudokuProblem> {
         return true;
       }
       if (["Backspace", "Delete", "0", " "].includes(key)) {
-        setDigit(ctx, EMPTY);
+        clear(ctx);
         return true;
       }
       const digit = DIGIT_KEYS.indexOf(key.toLowerCase()) + 1;
       if (digit >= 1 && digit <= size) {
-        setDigit(ctx, digit);
+        if (ctx.notes) toggleNote(ctx, digit);
+        else setDigit(ctx, digit);
         return true;
       }
       return false;
@@ -105,6 +129,7 @@ function createInput(): InputHandler<SudokuProblem> {
       const keys = Array.from({ length: problem.size }, (_, i) => ({ label: String(i + 1), key: DIGIT_KEYS[i] }));
       return [...keys, { label: "消", key: "Delete" }];
     },
+    takesNotes: true,
   };
 }
 
@@ -113,7 +138,12 @@ export const sudoku: PuzzleDefinition<SudokuProblem> = {
   name: "数独",
   pzprIds: ["sudoku"],
   rules: ["空いているマスに数字を入れます。", "どの行・列・太線で囲まれたブロックにも、同じ数字は 1 つずつしか入りません。"],
-  inputHelp: ["マスをクリックして選び、キーボードまたは数字ボタンで入力します。", "矢印キーで移動、Delete / Backspace で消去します。"],
+  inputHelp: [
+    "マスをクリックして選び、キーボードまたは数字ボタンで入力します。",
+    "矢印キーで移動、Delete / Backspace で消去します。",
+    "「メモ」をオンにすると、入る数字の候補を小さく書き込めます。もう一度同じ数字を押すと消えます。Shift を押しながら数字を押しても書き込めます。",
+    "数字を入れると、同じ行・列・ブロックのメモからその数字が消えます。",
+  ],
 
   decode(url) {
     const size = Math.max(url.cols, url.rows);
@@ -121,11 +151,12 @@ export const sudoku: PuzzleDefinition<SudokuProblem> = {
     return createSudokuProblem(grid, decodeNumber16(url.body, grid.cellCount));
   },
   createState(problem) {
-    return { cells: problem.clues.map((v) => (v > 0 ? v : EMPTY)), edges: [] };
+    return { cells: problem.clues.map((v) => (v > 0 ? v : EMPTY)), edges: [], notes: problem.clues.map(() => 0) };
   },
   isEditable(problem, layer, index) {
-    return layer === "cells" && !(problem.clues[index] > 0);
+    return layer !== "edges" && !(problem.clues[index] > 0);
   },
+  impliedChanges,
   describeValue(_layer, value) {
     return value === EMPTY ? "空欄" : String(value);
   },
@@ -136,7 +167,7 @@ export const sudoku: PuzzleDefinition<SudokuProblem> = {
   assumptionCandidates,
   describeAssumption,
   completeSolution(_problem, state) {
-    return { cells: state.cells.slice(), edges: state.edges.slice() };
+    return cloneState(state);
   },
 
   draw(svg, view) {
@@ -150,6 +181,20 @@ export const sudoku: PuzzleDefinition<SudokuProblem> = {
     svg.group("box-lines", () => {
       for (let r = boxHeight; r < size; r += boxHeight) svg.line(0, r, size, r, { class: "box-line" });
       for (let c = boxWidth; c < size; c += boxWidth) svg.line(c, 0, c, size, { class: "box-line" });
+    });
+    svg.group("notes", () => {
+      const columns = Math.ceil(Math.sqrt(size));
+      const rows = Math.ceil(size / columns);
+      for (let cell = 0; cell < grid.cellCount; cell++) {
+        if (state.cells[cell] !== EMPTY || !state.notes[cell]) continue;
+        const { r, c } = grid.cellPosition(cell);
+        const noteClass = answerClass(`note size-${columns}`, view, "notes", cell);
+        for (let digit = 1; digit <= size; digit++) {
+          if (!(state.notes[cell] & (1 << digit))) continue;
+          const i = digit - 1;
+          svg.text(c + ((i % columns) + 0.5) / columns, r + (Math.floor(i / columns) + 0.5) / rows, String(digit), { class: noteClass });
+        }
+      }
     });
     svg.group("numbers", () => {
       for (let cell = 0; cell < grid.cellCount; cell++) {
