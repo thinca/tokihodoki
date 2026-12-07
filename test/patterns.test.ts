@@ -45,6 +45,19 @@ describe("sudoku locked candidates", () => {
   });
 });
 
+describe("sudoku full house", () => {
+  it("fills the last empty cell of a house with the missing digit", () => {
+    const grid = new Grid(4, 4);
+    const clues = new Array<number>(16).fill(-1);
+    clues[grid.cell(2, 0)] = 3;
+    clues[grid.cell(2, 1)] = 1;
+    clues[grid.cell(2, 3)] = 4;
+    const problem = createSudokuProblem(grid, clues);
+    const changes = changesOf(sudoku.techniques, "sudoku.full-house", problem, sudoku.createState(problem));
+    expect(changes).toEqual([{ layer: "cells", index: grid.cell(2, 2), value: 2 }]);
+  });
+});
+
 describe("slither shapes", () => {
   it("crosses the edge between two 1s along the border", () => {
     const grid = new Grid(4, 3);

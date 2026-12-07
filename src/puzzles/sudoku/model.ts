@@ -61,7 +61,7 @@ export function candidates(problem: SudokuProblem, state: BoardState, cell: numb
 }
 
 export function houseKindLabel(kind: HouseKind): string {
-  return kind === "row" ? "行" : kind === "column" ? "列" : "ブロック";
+  return kind === "row" ? "ヨコ列" : kind === "column" ? "タテ列" : "ブロック";
 }
 
 export function houseLabel(house: House): string {
