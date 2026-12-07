@@ -1,9 +1,19 @@
 import { Grid } from "../../core/grid.ts";
-import type { BoardState, Change, Side, Technique, TechniqueExample } from "../../core/types.ts";
+import type { BoardState, Change, Side, Technique, TechniqueExample, TechniqueSource } from "../../core/types.ts";
 import { cellHighlights, labeled, pointTo } from "../common.ts";
 import { BLACK, UNKNOWN, WHITE, countIn, createHeyawakeProblem, whiteRun, whitesConnected, type HeyawakeProblem, type Room } from "./model.ts";
 
 type HeyawakeTechnique = Technique<HeyawakeProblem>;
+
+const NIKOLI_HEYAWAKE: TechniqueSource = {
+  title: "ニコリ「へやわけ」旧公式ページ",
+  url: "https://web.archive.org/web/20120526193154/http://nikoli.co.jp/ja/puzzles/heyawake.html",
+};
+
+const WIKI_HEYAWAKE: TechniqueSource = {
+  title: "ペンシルパズル Wiki「へやわけ用語の基礎知識β」",
+  url: "https://seesaawiki.jp/pencilpuzzle/d/%A4%D8%A4%E4%A4%EF%A4%B1%CD%D1%B8%EC%A4%CE%B4%F0%C1%C3%C3%CE%BC%B1%A6%C2",
+};
 
 /** An example board from rows of room letters, with the clue of each letter. */
 function heyawakeExample(rows: string[], clues: Record<string, number>, open: Side[] = []): TechniqueExample<HeyawakeProblem> {
@@ -31,8 +41,9 @@ const zero: HeyawakeTechnique = {
   name: "0 の部屋",
   kind: "pattern",
   lookFor: "0 が書かれた部屋を探してみましょう。",
-  description: "0 の部屋には黒マスが入りません。部屋のマスはすべて白マスです。",
+  description: "解き始めの入り口です。0 の部屋には黒マスが入りません。部屋のマスはすべて白マスです。",
   example: () => heyawakeExample(["aab", "aab", "ccc"], { a: 0 }, ["bottom", "right"]),
+  source: NIKOLI_HEYAWAKE,
   difficulty: 1,
   *find(problem, state) {
     for (const room of problem.rooms) {
@@ -127,7 +138,9 @@ const threeRooms: HeyawakeTechnique = {
   kind: "rule",
   lookFor: "白マスが縦や横にまっすぐ並んで、部屋の境界線をまたいでいるところを探してみましょう。",
   description:
-    "白マスが縦または横にまっすぐ並んで、3 つ以上の部屋にまたがってはいけません。白にすると 2 本の境界線をまたぐ並びができてしまうマスは黒マスです。",
+    "白マスが縦または横にまっすぐ並んで、3 つ以上の部屋にまたがってはいけません。白にすると 2 本の境界線をまたぐ並びができてしまうマスは黒マスです。" +
+    "「三連禁」とも呼ばれます。",
+  source: WIKI_HEYAWAKE,
   difficulty: 3,
   *find(problem, state) {
     const { grid } = problem;
@@ -154,7 +167,8 @@ const connectivity: HeyawakeTechnique = {
   name: "白マスを分断しない",
   kind: "rule",
   lookFor: "黒マスに囲まれかけて、白マスの通り道が細くなっているところを探してみましょう。",
-  description: "白マスはすべてひとつながりです。黒にすると白マスが分断されてしまうマスは白マスになります。",
+  description: "白マスはすべてひとつながりです。黒にすると白マスが分断されてしまうマスは白マスになります。「分断禁」とも呼ばれます。",
+  source: WIKI_HEYAWAKE,
   difficulty: 4,
   *find(problem, state) {
     const { grid } = problem;
@@ -212,8 +226,8 @@ const roomPlacement: HeyawakeTechnique = {
   lookFor: "マスの数のわりに数字が大きい、小さな部屋を探してみましょう。",
   description:
     "小さな部屋では、黒マスを隣り合わせずに置く方法は限られます。考えられる置き方をすべて比べて、どの置き方でも黒（または白）になるマスを決めましょう。" +
-    "例えば 1×3 の部屋の 2 は両端が黒になります。",
-  example: () => heyawakeExample(["bbbbb", "baaab", "bbbbb"], { a: 2 }, ["top", "bottom", "left", "right"]),
+    "例えば 3×3 の部屋の 5 は、四隅と中央が黒になります。",
+  example: () => heyawakeExample(["bbbbb", "baaab", "baaab", "baaab", "bbbbb"], { a: 5 }, ["top", "bottom", "left", "right"]),
   difficulty: 5,
   *find(problem, state) {
     for (const room of problem.rooms) {
@@ -264,13 +278,14 @@ function fixedPlacement(state: BoardState, blacks: number[], whites: number[]): 
 
 const corner22: HeyawakeTechnique = {
   id: "heyawake.corner-2x2",
-  name: "隅の 2×2 の 2",
+  name: "砲台",
   kind: "pattern",
   lookFor: "盤面の隅にある、2 が書かれた 2×2 の部屋を探してみましょう。",
   description:
-    "盤面の隅にある 2×2 の部屋の 2 は、隅のマスとその対角のマスが黒マスになります。" +
+    "盤面の隅にある 2×2 の部屋の 2 は、隅のマスとその対角のマスが黒マスになります。黒マスの並びを砲台に見立てた呼び名です。" +
     "もう一方の対角に黒マスを置くと、隅のマスが黒マスに囲まれて白マスが分断されるためです。",
   example: () => heyawakeExample(["aab", "aab", "ccb"], { a: 2 }, ["bottom", "right"]),
+  source: WIKI_HEYAWAKE,
   difficulty: 3,
   *find(problem, state) {
     const { grid } = problem;
@@ -301,22 +316,27 @@ const corner22: HeyawakeTechnique = {
   },
 };
 
-/** Whether the cell beyond `cell`, seen from its neighbor `from`, is outside the board. */
-function onBorder({ grid }: HeyawakeProblem, cell: number, from: number): boolean {
+/** The cell beyond `cell`, seen from its neighbor `from`, or -1 outside the board. */
+function beyond({ grid }: HeyawakeProblem, cell: number, from: number): number {
   const p = grid.cellPosition(cell);
   const q = grid.cellPosition(from);
-  return grid.cell(2 * p.r - q.r, 2 * p.c - q.c) < 0;
+  return grid.cell(2 * p.r - q.r, 2 * p.c - q.c);
+}
+
+function onBorder(problem: HeyawakeProblem, cell: number, from: number): boolean {
+  return beyond(problem, cell, from) < 0;
 }
 
 const edge23: HeyawakeTechnique = {
   id: "heyawake.edge-2x3",
-  name: "外周に接する 2×3 の 3",
+  name: "天地開闢",
   kind: "pattern",
   lookFor: "長い辺が盤面の外周に接している、3 が書かれた 2×3 の部屋を探してみましょう。",
   description:
     "長い辺が盤面の外周に接している 2×3 の部屋の 3 は、外周側の中央と内側の両端が黒マスになります。" +
     "逆の互い違いに置くと、外周側の中央の白マスが黒マスと外周に囲まれて閉じ込められてしまうためです。",
   example: () => heyawakeExample(["bbbbb", "baaab", "baaab"], { a: 3 }, ["top", "left", "right"]),
+  source: WIKI_HEYAWAKE,
   difficulty: 3,
   *find(problem, state) {
     for (const room of problem.rooms) {
@@ -345,4 +365,129 @@ const edge23: HeyawakeTechnique = {
   },
 };
 
-export const heyawakeTechniques: HeyawakeTechnique[] = [zero, adjacent, roomFull, roomNeedsAll, threeRooms, corner22, edge23, connectivity, roomPlacement];
+const steppingStones: HeyawakeTechnique = {
+  id: "heyawake.stepping-stones",
+  name: "飛び石定理",
+  kind: "pattern",
+  lookFor: "1 列に並んだ細長い部屋で、数字がマスの数の半分より大きいものを探してみましょう。",
+  description:
+    "1×(2n−1) の部屋に n が書かれていると、黒マスは両端から 1 マスおきに入ります。例えば 1×3 の部屋の 2 は両端が黒、1×5 の部屋の 3 は両端と中央が黒です。" +
+    "黒マスが飛び石のように並ぶことからの呼び名です。",
+  example: () => heyawakeExample(["bbbbb", "baaab", "bbbbb"], { a: 2 }, ["top", "bottom", "left", "right"]),
+  source: WIKI_HEYAWAKE,
+  difficulty: 2,
+  *find(problem, state) {
+    for (const room of problem.rooms) {
+      if (room.clue <= 0 || room.cells.length !== 2 * room.clue - 1) continue;
+      const rows = roomRows(problem, room);
+      if (!rows || (rows.length !== 1 && rows[0].length !== 1)) continue;
+      const line = rows.flat();
+      const changes = fixedPlacement(
+        state,
+        line.filter((_, i) => i % 2 === 0),
+        line.filter((_, i) => i % 2 === 1),
+      );
+      if (!changes || changes.length === 0) continue;
+      yield {
+        techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋のマスの数と、数字を比べてみましょう。"),
+        reasons: labeled("A", cellHighlights(room.cells, "reason")),
+        changes,
+        message: `A は ${room.cells.length} マスの細長い部屋の ${room.clue} なので、両端から 1 マスおきに黒マス`,
+      };
+    }
+  },
+};
+
+const whiteCross: HeyawakeTechnique = {
+  id: "heyawake.white-cross",
+  name: "角の白十字",
+  kind: "pattern",
+  lookFor: "盤面の隅にある、4 が書かれた 3×3 の部屋を探してみましょう。",
+  description:
+    "盤面の隅にある 3×3 の部屋の 4 は、四隅が黒マス、残りの十字形のマスが白マスになります。" +
+    "ほかの置き方では、隅のあたりの白マスが黒マスと盤面の端に閉じ込められてしまうためです。",
+  example: () => heyawakeExample(["aaab", "aaab", "aaab", "bbbb"], { a: 4 }, ["bottom", "right"]),
+  source: WIKI_HEYAWAKE,
+  difficulty: 3,
+  *find(problem, state) {
+    const { grid } = problem;
+    for (const room of problem.rooms) {
+      if (room.clue !== 4 || room.cells.length !== 9) continue;
+      const rows = roomRows(problem, room);
+      if (!rows || rows.length !== 3) continue;
+      const corners = [rows[0][0], rows[0][2], rows[2][0], rows[2][2]];
+      if (!corners.some((c) => grid.cellNeighbors[c].length === 2)) continue;
+      const changes = fixedPlacement(
+        state,
+        corners,
+        room.cells.filter((c) => !corners.includes(c)),
+      );
+      if (!changes || changes.length === 0) continue;
+      yield {
+        techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋の形と、盤面の隅との位置を見てみましょう。"),
+        reasons: labeled("A", cellHighlights(room.cells, "reason")),
+        changes,
+        message: "A は隅の 3×3 の部屋の 4 なので、四隅が黒マス、残りの十字形が白マス",
+      };
+    }
+  },
+};
+
+/**
+ * In a 2×n room with n, each row across the room takes one black cell, alternating sides. Where the
+ * short side lies on the border, a black cell beside the room on the border would shut in a white cell.
+ */
+const besideFoot: HeyawakeTechnique = {
+  id: "heyawake.beside-foot",
+  name: "足下の白",
+  kind: "pattern",
+  lookFor: "幅 2 の細長い部屋で、数字が長さと同じで、短い辺が盤面の端に接しているものを探してみましょう。",
+  description:
+    "2×n の部屋に n が書かれ、短い辺が盤面の端に接していると、盤面の端に沿って部屋の両隣にあるマスは白マスです。" +
+    "そこを黒にすると、部屋の端の白マスが黒マスと盤面の端に閉じ込められてしまうためです。",
+  example: () => heyawakeExample(["bbaabb", "bbaabb", "bbaabb", "bbbbbb"], { a: 3 }, ["bottom", "left", "right"]),
+  source: WIKI_HEYAWAKE,
+  difficulty: 4,
+  *find(problem, state) {
+    for (const room of problem.rooms) {
+      if (room.clue < 2 || room.cells.length !== 2 * room.clue) continue;
+      const rows = roomRows(problem, room);
+      if (!rows) continue;
+      const across = rows[0].length === 2 ? rows : transpose(rows);
+      if (across[0].length !== 2) continue;
+      for (const [end, next] of [
+        [across[0], across[1]],
+        [across.at(-1)!, across.at(-2)!],
+      ]) {
+        if (!onBorder(problem, end[0], next[0])) continue;
+        const beside = [beyond(problem, end[0], end[1]), beyond(problem, end[1], end[0])].filter((c) => c >= 0);
+        const changes = fixedPlacement(state, [], beside);
+        if (!changes || changes.length === 0) continue;
+        yield {
+          techniqueId: this.id,
+          pointers: pointTo(this.lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋の形と、盤面の端との位置を見てみましょう。"),
+          reasons: labeled("A", cellHighlights(room.cells, "reason")),
+          changes,
+          message: `A は短い辺が盤面の端に接する 2×${room.clue} の部屋の ${room.clue} なので、端に沿って両隣の ? は白マス`,
+        };
+      }
+    }
+  },
+};
+
+export const heyawakeTechniques: HeyawakeTechnique[] = [
+  zero,
+  adjacent,
+  roomFull,
+  roomNeedsAll,
+  steppingStones,
+  threeRooms,
+  corner22,
+  edge23,
+  whiteCross,
+  besideFoot,
+  connectivity,
+  roomPlacement,
+];
