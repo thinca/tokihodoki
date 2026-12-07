@@ -438,6 +438,14 @@ svg.technique-example {
   color: #444;
 }
 
+p.technique-source {
+  font-size: 0.8rem;
+}
+
+#techniques details p.technique-source {
+  color: #777;
+}
+
 @media (pointer: coarse) {
   button,
   select {

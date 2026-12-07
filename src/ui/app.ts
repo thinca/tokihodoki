@@ -2,7 +2,7 @@ import { findHint, findMistakes, solve, type Hint } from "../core/engine.ts";
 import { hintLevels, presentHint, type HintView } from "../core/hint-presenter.ts";
 import { PlayHistory, type SavedProgress } from "../core/play-history.ts";
 import { parsePzprUrl, type PzprUrl } from "../core/pzpr-url.ts";
-import { TECHNIQUE_KIND_LABELS, statesEqual, type BoardState, type Change, type Highlight, type Layer, type InputAction, type InputContext, type Problem, type PuzzleDefinition } from "../core/types.ts";
+import { TECHNIQUE_KIND_LABELS, statesEqual, type BoardState, type Change, type Highlight, type Layer, type InputAction, type InputContext, type Problem, type PuzzleDefinition, type Technique } from "../core/types.ts";
 import { findPuzzleByPzprId, puzzles } from "../puzzles/registry.ts";
 import { sudokuQueryFromText } from "../puzzles/sudoku/text.ts";
 import { samples } from "../samples.ts";
@@ -36,6 +36,13 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string,
   for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
   node.append(...children);
   return node;
+}
+
+function sourceOf(technique: Technique<Problem>): HTMLElement[] {
+  const { source } = technique;
+  if (!source) return [];
+  const pdf = new URL(source.url).pathname.endsWith(".pdf") ? "（PDF）" : "";
+  return [el("p", { class: "technique-source" }, "出典: ", el("a", { href: source.url, target: "_blank", rel: "noopener" }, source.title), pdf)];
 }
 
 /** Matches the CSS breakpoint where the hint panel becomes a sheet over the bottom of the screen. */
@@ -666,7 +673,14 @@ export class App {
           el("h3", {}, TECHNIQUE_KIND_LABELS[kind]),
           ...techniques.map((t) => {
             const example = renderExample(def, t);
-            return el("details", { "data-technique": t.id }, el("summary", {}, t.name), el("p", {}, t.description), ...(example ? [example] : []));
+            return el(
+              "details",
+              { "data-technique": t.id },
+              el("summary", {}, t.name),
+              el("p", {}, t.description),
+              ...(example ? [example] : []),
+              ...sourceOf(t),
+            );
           }),
         ];
       }),
@@ -781,6 +795,7 @@ export class App {
     const technique = view.example ? this.session!.def.techniques.find((t) => t.id === view.example) : undefined;
     const example = technique && renderExample(this.session!.def, technique);
     if (example) children.push(example);
+    if (technique) children.push(...sourceOf(technique));
     panel.replaceChildren(...children);
     panel.classList.add("visible", "showing-hint");
   }

@@ -77,6 +77,7 @@ scripts/
    Set it to `"pattern"` (定石) for a conclusion worth memorizing for a particular number or shape, such as a 0 in Slitherlink or two adjacent 3s; these are special cases or combinations of the rules.
    Label the reasons a deduction message names, and refer to them and to `?` (the decided elements) in the message instead of "this" or "here".
    Give each pattern an `example` board; it is shown with the pattern applied in the technique list and in hints.
+   Name techniques as Nikoli explains them, or by the names commonly used among solvers when Nikoli does not, and link the explanation the name and the idea come from in `source`.
    Slitherlink patterns that depend only on an arrangement of clues can be written with `shapeTechnique` (`src/puzzles/slither/shapes.ts`), which derives what they decide.
 3. Register the definition in `src/puzzles/registry.ts` and add samples to `src/samples.ts`.
 

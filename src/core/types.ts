@@ -89,6 +89,11 @@ export interface TechniqueExample<P extends Problem> {
   open?: Side[];
 }
 
+export interface TechniqueSource {
+  title: string;
+  url: string;
+}
+
 export interface Technique<P extends Problem> {
   id: string;
   name: string;
@@ -97,6 +102,8 @@ export interface Technique<P extends Problem> {
   lookFor: string;
   description: string;
   example?(): TechniqueExample<P>;
+  /** Where the name and the idea of the technique are taken from. */
+  source?: TechniqueSource;
   /** Smaller is easier. Techniques are tried in ascending order. */
   difficulty: number;
   /** Yields deductions available on the given state. Every change must target an undecided element. */
