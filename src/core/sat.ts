@@ -419,6 +419,8 @@ export interface UniqueSolveResult {
   status: "solved" | "multiple" | "contradiction" | "stuck";
   /** The values of the variables asked for, in the (first) solution found. */
   values: boolean[] | null;
+  /** Those in another solution, when there is one. */
+  other: boolean[] | null;
 }
 
 /**
@@ -435,15 +437,15 @@ export function solveUniquely(
   let first: boolean[] | null = null;
   for (;;) {
     const found = performance.now() > deadline ? null : solver.solve(deadline);
-    if (found === null) return { status: "stuck", values: first };
-    if (!found) return { status: first ? "solved" : "contradiction", values: first };
+    if (found === null) return { status: "stuck", values: first, other: null };
+    if (!found) return { status: first ? "solved" : "contradiction", values: first, other: null };
     const clauses = cuts((v) => solver.value(v));
     if (clauses.length > 0) {
       for (const clause of clauses) solver.addClause(clause);
       continue;
     }
     const values = variables.map((v) => solver.value(v));
-    if (first) return { status: "multiple", values: first };
+    if (first) return { status: "multiple", values: first, other: values };
     first = values;
     solver.addClause(variables.map((v, i) => (values[i] ? negative(v) : positive(v))));
   }

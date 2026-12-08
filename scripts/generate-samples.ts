@@ -1,6 +1,8 @@
 /**
  * Generates sample puzzles that the engine can solve with sound deductions only, leaving nothing
  * that could take another value (see `hasOtherSolution`), which guarantees a unique solution.
+ * Candidates without a unique solution are told first by the SAT solver (`solveAnswer`), far
+ * faster than following the hints.
  *
  *   node scripts/generate-samples.ts <slither|nurikabe|sudoku|heyawake> <cols> <rows> <intro|standard|hard> [seed]
  *
@@ -11,7 +13,7 @@
  *
  * Environment variables (heyawake): ROOM (typical room area), SHADE (ratio of cells shaded at random).
  */
-import { propagate, solve } from "../src/core/engine.ts";
+import { propagate } from "../src/core/engine.ts";
 import { Grid } from "../src/core/grid.ts";
 import { encode4Cell, encodeNumber16 } from "../src/core/pzpr-url.ts";
 import type { Problem, PuzzleDefinition } from "../src/core/types.ts";
@@ -34,6 +36,10 @@ function withinTier(g: Grade, tier: Tier): boolean {
   if (!g.solved) return false;
   if (tier !== "hard") return g.hypotheses.length === 0;
   return g.hypotheses.length <= MAX_HYPOTHESES && g.hypotheses.every((n) => n <= MAX_HYPOTHESIS_STEPS);
+}
+
+function unique<P extends Problem>(def: PuzzleDefinition<P>, problem: P): boolean {
+  return def.solveAnswer(problem, def.createState(problem), 10000).status === "solved";
 }
 
 function gradeForTier<P extends Problem>(def: PuzzleDefinition<P>, problem: P): Grade {
@@ -160,6 +166,10 @@ function symmetricPairs(count: number): number[][] {
 /** Removes clues, a group at a time, while the puzzle stays within the tier. */
 function minimize<P extends Problem>(def: PuzzleDefinition<P>, make: (clues: number[]) => P, clues: number[], groups: number[][]): { clues: number[]; grade: Grade } | null {
   let current = clues.slice();
+  if (!unique(def, make(current))) {
+    console.error("not unique with all clues");
+    return null;
+  }
   let currentGrade = gradeForTier(def, make(current));
   if (!withinTier(currentGrade, tier)) {
     console.error(`not within the tier with all clues: ${currentGrade.solved ? `hypotheses [${currentGrade.hypotheses}]` : "unsolved"}`);
@@ -171,6 +181,7 @@ function minimize<P extends Problem>(def: PuzzleDefinition<P>, make: (clues: num
     if (group.every((c) => current[c] < 0)) continue;
     const trial = current.slice();
     for (const c of group) trial[c] = -1;
+    if (!unique(def, make(trial))) continue;
     const g = gradeForTier(def, make(trial));
     if (withinTier(g, tier)) {
       current = trial;
@@ -307,6 +318,10 @@ function generateNurikabe(cols: number, rows: number, maxIsland: number): string
   const clues = new Array<number>(grid.cellCount).fill(-1);
   for (const island of islands) clues[island[0]] = island.length;
   const problem = { grid, clues };
+  if (!unique(nurikabe, problem)) {
+    console.error("not unique");
+    return null;
+  }
   const g = gradeForTier(nurikabe, problem);
   if (!meetsTier(nurikabe, g, tier)) {
     console.error(`not in the tier: ${g.solved ? `hypotheses [${g.hypotheses}]` : "unsolved"}`);
@@ -420,16 +435,26 @@ function generateHeyawake(cols: number, rows: number): string | null {
     return Object.assign(p, { clues: cl });
   };
   const cluesOf = () => base.rooms.map((room) => room.cells.filter((c) => state.cells[c] === BLACK).length);
-  // Random solutions are rarely unique. Where the solver gets stuck, shade one more cell, or,
-  // where every cell is shaded or next to a shaded one, move a shaded cell, and retry.
+  // Random solutions are rarely unique. Where another solution differs, or, below the hard tier,
+  // where the techniques get stuck, shade one more cell, or, where every such cell is shaded or
+  // next to a shaded one, move a shaded cell, and retry.
   for (let repair = 0; ; repair++) {
     const problem = make(cluesOf());
-    const result =
-      tier === "hard"
-        ? solve(heyawake, problem, heyawake.createState(problem), { timeLimitMs: 3000 })
-        : { ...propagate(heyawake, problem, heyawake.createState(problem)), status: "" };
-    if (heyawake.check(problem, result.state).solved) break;
-    const undecided = shuffle(result.state.cells.flatMap((v, i) => (v === 0 ? [i] : [])));
+    const answer = heyawake.solveAnswer(problem, heyawake.createState(problem), 10000);
+    let undecided: number[];
+    if (answer.status === "multiple") {
+      undecided = answer.state.cells.flatMap((v, i) => (v === answer.other!.cells[i] ? [] : [i]));
+    } else if (answer.status !== "solved") {
+      console.error(`no solution to repair: ${answer.status}`);
+      return null;
+    } else if (tier === "hard") {
+      break;
+    } else {
+      const result = propagate(heyawake, problem, heyawake.createState(problem));
+      if (heyawake.check(problem, result.state).solved) break;
+      undecided = result.state.cells.flatMap((v, i) => (v === 0 ? [i] : []));
+    }
+    shuffle(undecided);
     if (repair >= 40 || undecided.length === 0) {
       console.error(`could not make the solution unique (repair ${repair}, undecided ${undecided.length})`);
       return null;

@@ -141,5 +141,10 @@ export function apartCuts(grid: Grid, member: (cell: number) => boolean, join: (
 /** The result of a puzzle solved by the SAT solver, with its values put back on the board. */
 export function satSolveResult(result: UniqueSolveResult, initial: BoardState, board: (values: boolean[]) => BoardState): SolveResult {
   const solved = result.values && result.status !== "stuck";
-  return { status: result.status, state: solved ? board(result.values!) : initial, hypotheses: 0 };
+  return {
+    status: result.status,
+    state: solved ? board(result.values!) : initial,
+    ...(result.other ? { other: board(result.other) } : {}),
+    hypotheses: 0,
+  };
 }

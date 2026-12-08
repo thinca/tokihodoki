@@ -432,6 +432,8 @@ export interface SolveResult {
   /** "multiple": the puzzle has another solution, so `state` is one of them. */
   status: "solved" | "multiple" | "contradiction" | "stuck";
   state: BoardState;
+  /** Another solution, when "multiple" and the solver tells it. */
+  other?: BoardState;
   /** Number of hypotheses needed (a rough difficulty indicator). */
   hypotheses: number;
 }
