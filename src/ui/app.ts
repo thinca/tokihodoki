@@ -673,7 +673,14 @@ export class App {
         }
         if (pinching || touches.size > 1) return;
       }
-      if (!this.session || activePointer !== null || this.replaying || this.currentHintView()?.hypotheticalState || this.notice?.board) return;
+      if (!this.session || activePointer !== null || this.replaying || this.notice?.board) return;
+      const view = this.currentHintView();
+      if (view?.hypotheticalState && !view.previewsChanges) return;
+      // Entering something on the board instead of applying the hint closes its preview.
+      if (view?.previewsChanges) {
+        this.hint = null;
+        this.render();
+      }
       e.preventDefault();
       activePointer = e.pointerId;
       try {
@@ -1042,7 +1049,9 @@ export class App {
     const view = this.currentHintView();
     const highlights = view?.highlights ?? this.notice?.highlights ?? [];
     const hypothetical = view?.hypotheticalState ?? this.notice?.board;
-    this.drawBoard(session, session.history, hypothetical ?? session.history.state, highlights, hypothetical !== undefined);
+    // A preview of what the hint decides keeps the board's colors, which would otherwise mark every
+    // value as assumed; the frames show where it decides.
+    this.drawBoard(session, session.history, hypothetical ?? session.history.state, highlights, hypothetical !== undefined && !view?.previewsChanges, view?.previewsChanges ? view.applicable : undefined);
     const panelWasOpen = $("hint-panel").classList.contains("visible");
     this.renderHintPanel(view);
     const panelOpen = $("hint-panel").classList.contains("visible");
@@ -1125,7 +1134,8 @@ export class App {
     return { root, play, first, back, slider, forward, end, status };
   }
 
-  private drawBoard(session: Session, history: PlayHistory, state: BoardState, highlights: Highlight[], hypothetical: boolean): void {
+  /** `previewed` are changes drawn on the board before they are applied, lighter than the rest. */
+  private drawBoard(session: Session, history: PlayHistory, state: BoardState, highlights: Highlight[], hypothetical: boolean, previewed: Change[] = []): void {
     const { svg, def, problem } = session;
     const { grid } = problem;
     svg.clear();
@@ -1134,6 +1144,18 @@ export class App {
       history.isTrial(layer, index) && state[layer][index] === history.state[layer][index];
     def.draw(svg, { problem, state, cursor: session.cursor, hypothetical, isTrial });
     if (!hypothetical) this.drawTrialMarkers(session, history);
+    // Painted by attributes: shapes the stylesheet does not reach are filled black by default.
+    svg.group("preview-veil", () => {
+      for (const ch of previewed) {
+        if (ch.layer === "edges") {
+          const [a, b] = grid.edgeVertices[ch.index].map((v) => grid.vertexPosition(v));
+          svg.line(a.c, a.r, b.c, b.r, { stroke: "#fff", "stroke-width": 6, "stroke-linecap": "round", opacity: 0.55 });
+        } else {
+          const { r, c } = grid.cellPosition(ch.index);
+          svg.rect(c, r, 1, 1, { fill: "#fff", opacity: 0.55 });
+        }
+      }
+    });
     drawHighlights(svg, grid, highlights);
   }
 

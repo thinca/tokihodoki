@@ -7,6 +7,8 @@ export interface HintView {
   highlights: Highlight[];
   /** Board to display instead of the player's board. */
   hypotheticalState?: BoardState;
+  /** Whether the hypothetical board only shows what the hint decides, so that input may go on. */
+  previewsChanges?: boolean;
   /** Changes that can be applied to the player's board at this level. */
   applicable?: Change[];
   /** Technique the view explains, whose source to cite. */
@@ -80,11 +82,20 @@ function describe(def: PuzzleDefinition<Problem>, layer: Layer, value: number): 
  * @param level 1-based hint level.
  * @param step For hypotheses at the last level, number of replayed deductions (defaults to all).
  */
-/** What a deduction decides and why, with the labeled places the text refers to. */
-export function explainDeduction(def: PuzzleDefinition<Problem>, deduction: Deduction): { paragraphs: string[]; highlights: Highlight[] } {
-  const values = [...new Set(deduction.changes.map((ch) => describe(def, ch.layer, ch.value)))].join("・");
+/**
+ * What a deduction decides and why, with the labeled places the text refers to. When it decides
+ * several values, naming them does not tell which goes where, so the text refers to the board,
+ * which is then to show the deduction applied.
+ */
+export function explainDeduction(def: PuzzleDefinition<Problem>, deduction: Deduction): { paragraphs: string[]; highlights: Highlight[]; showsBoard: boolean } {
+  const values = [...new Set(deduction.changes.map((ch) => describe(def, ch.layer, ch.value)))];
+  const showsBoard = values.length > 1;
+  const decided = showsBoard
+    ? `${TARGET_LABEL} は、盤面に示したとおり${values.length === 2 ? values.join("と") : values.join("・")}に決まります。`
+    : `${TARGET_LABEL} は${values[0]}に決まります。`;
   return {
-    paragraphs: [`${deduction.message}。`, `${TARGET_LABEL} は${values}に決まります。`],
+    showsBoard,
+    paragraphs: [`${deduction.message}。`, decided],
     highlights: [...deduction.reasons, ...labelAll(highlightsOfChanges(deduction.changes, "target"), TARGET_LABEL)],
   };
 }
@@ -138,10 +149,13 @@ export function presentHint(
         };
       }
       const explained = explainDeduction(def, deduction);
+      const preview = cloneState(state);
+      for (const ch of deduction.changes) preview[ch.layer][ch.index] = ch.value;
       return {
         title: `${TECHNIQUE_KIND_LABELS[technique.kind]}「${technique.name}」`,
         paragraphs: [...explained.paragraphs, ...leadsToParagraph(def, hint.leadsTo, hint.stepsToKey)],
         highlights: explained.highlights,
+        ...(explained.showsBoard ? { hypotheticalState: preview, previewsChanges: true } : {}),
         applicable: deduction.changes,
         techniqueIds: [technique.id],
       };

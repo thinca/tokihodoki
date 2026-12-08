@@ -5,6 +5,7 @@ import { heyawakeTechniques } from "../src/puzzles/heyawake/techniques.ts";
 import { solve } from "../src/core/engine.ts";
 import { parsePzprUrl } from "../src/core/pzpr-url.ts";
 import { heyawake } from "../src/puzzles/heyawake/index.ts";
+import { hintLevels, presentHint } from "../src/core/hint-presenter.ts";
 
 describe("heyawake decoding", () => {
   const body = "lll155007rs12222j";
@@ -92,4 +93,15 @@ it("tells a puzzle whose room without a number may take another shaded cell", ()
   // Shading the bottom right cell, in a room without a number, solves it as well.
   const problem = heyawake.decode(parsePzprUrl("heyawake/6/6/ii8ccc0fps1g0g0g20g0")!);
   expect(solve(heyawake, problem, heyawake.createState(problem)).status).toBe("multiple");
+});
+
+it("shows on the board where a hint decides black and white cells", () => {
+  const technique = heyawake.techniques.find((t) => t.id === "heyawake.corner-2x2")!;
+  const { problem, state } = technique.example!();
+  const deduction = [...technique.find(problem, state)][0];
+  const hint = { type: "deduction" as const, deduction, technique, followsLastMove: false };
+  const view = presentHint(heyawake as never, problem, state, hint as never, hintLevels(hint as never));
+  expect(view.paragraphs).toContain("? は、盤面に示したとおり「黒マス」と「白マス」に決まります。");
+  expect(view.previewsChanges).toBe(true);
+  expect(deduction.changes.every((ch) => view.hypotheticalState!.cells[ch.index] === ch.value)).toBe(true);
 });
