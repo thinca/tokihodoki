@@ -183,7 +183,8 @@ export function presentHint(
           paragraphs: [
             `${ASSUMPTION_LABEL} を${describe(def, assumption.layer, assumption.value)}だと仮定して、基本ルールや定石で進めてみましょう。`,
             ...firstStepParagraph(def, steps[0]),
-            `${steps.length + 1} 手ほどで矛盾が見つかるはずです。`,
+            // Counted as the steps of the next level, which shows the contradiction after the last one.
+            steps.length === 0 ? "すぐに矛盾が見つかるはずです。" : `${steps.length} 手ほど進めると矛盾が見つかるはずです。`,
           ],
           highlights: assumed,
           techniqueIds: [],
