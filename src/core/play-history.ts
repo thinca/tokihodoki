@@ -147,9 +147,12 @@ export class PlayHistory {
     return true;
   }
 
-  /** Starts over from the board as one undo step. The record starts over too. */
+  /**
+   * Starts over from the board, as one undo step unless the board stays as it is. The record starts
+   * over too.
+   */
   restart(state: BoardState): void {
-    this.undoStack.push(this.snapshot());
+    if (!statesEqual(state, this.state)) this.undoStack.push(this.snapshot());
     this.redoStack = [];
     this.state = state;
     this.origin = cloneState(state);

@@ -923,7 +923,7 @@ export class App {
     const session = this.session;
     if (!session || session.history.trialDepth > 0) return;
     const initial = session.def.createState(session.problem);
-    if (statesEqual(initial, session.history.state) || !confirm("盤面とプレイ時間を最初の状態に戻しますか？")) return;
+    if (!confirm("盤面とプレイ時間を最初の状態に戻しますか？")) return;
     session.history.restart(initial);
     session.timer.reset();
     this.updateTimer();

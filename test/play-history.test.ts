@@ -22,6 +22,17 @@ describe("PlayHistory", () => {
     expect(h.state.cells).toEqual([1, 1, 0, 0]);
   });
 
+  it("starts over on the board as it is without an undo step, forgetting the record", () => {
+    const h = create();
+    h.apply(set(0, 1), true);
+    h.undo();
+    h.showHint(1, 2);
+    h.restart({ cells: [0, 0, 0, 0], edges: [], notes: [] });
+    expect(h.record.moves).toEqual([]);
+    expect(h.canUndo).toBe(false);
+    expect(h.canRedo).toBe(false);
+  });
+
   it("marks values entered during a trial and remembers the first one", () => {
     const h = create();
     h.apply(set(0, 1), true);
