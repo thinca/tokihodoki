@@ -1,6 +1,6 @@
 /**
- * Generates sample puzzles that the engine can solve with sound deductions only,
- * which guarantees a unique solution.
+ * Generates sample puzzles that the engine can solve with sound deductions only, leaving nothing
+ * that could take another value (see `hasOtherSolution`), which guarantees a unique solution.
  *
  *   node scripts/generate-samples.ts <slither|nurikabe|sudoku|heyawake> <cols> <rows> <intro|standard|hard> [seed]
  *

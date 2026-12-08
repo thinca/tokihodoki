@@ -1,5 +1,5 @@
 import { decodeBoard, encodeBoard } from "../core/board-code.ts";
-import { findHint, findMistakes, highlightsOfChanges, solve, type Hint } from "../core/engine.ts";
+import { findHint, findMistakes, highlightsOfChanges, solve, type Hint, type SolveResult } from "../core/engine.ts";
 import { hintLevels, presentHint, type HintView } from "../core/hint-presenter.ts";
 import { PlayHistory, type PlayRecord, type SavedProgress } from "../core/play-history.ts";
 import { TIME_PRECISIONS, decodeRecord, encodeRecord, replay, type TimePrecision } from "../core/play-record.ts";
@@ -20,7 +20,8 @@ interface Session {
   history: PlayHistory;
   cursor: number | null;
   svg: SvgBuilder;
-  solution?: BoardState | null;
+  /** The result of solving the puzzle, once asked for. */
+  solveResult?: SolveResult;
   solved: boolean;
   /** Changes of the last gesture, to point out what they made possible. */
   lastMove: Change[];
@@ -748,13 +749,13 @@ export class App {
     return { message, highlights: [], success: true };
   }
 
-  private solution(): BoardState | null {
+  /** The solution, or why there is none to show. */
+  private solution(): { board: BoardState } | { reason: string } {
     const session = this.session!;
-    if (session.solution === undefined) {
-      const result = solve(session.def, session.problem, session.def.createState(session.problem));
-      session.solution = result.status === "solved" ? result.state : null;
-    }
-    return session.solution;
+    session.solveResult ??= solve(session.def, session.problem, session.def.createState(session.problem));
+    const { status, state } = session.solveResult;
+    if (status === "solved") return { board: state };
+    return { reason: status === "multiple" ? "この問題は答えが 1 つに決まりません" : "この問題の解を求められませんでした" };
   }
 
   private checkMistakes(): void {
@@ -763,10 +764,10 @@ export class App {
     this.hint = null;
     this.withBusy(() => {
       const solution = this.solution();
-      if (!solution) {
-        this.notice = { message: "この問題の解を求められなかったため、ミスを確認できませんでした。", highlights: [] };
+      if ("reason" in solution) {
+        this.notice = { message: `${solution.reason}。そのため、ミスを確認できませんでした。`, highlights: [] };
       } else {
-        const mistakes = findMistakes(session.history.state, solution);
+        const mistakes = findMistakes(session.history.state, solution.board);
         this.notice =
           mistakes.length === 0
             ? { message: "今のところ間違いはありません。", highlights: [] }
@@ -781,9 +782,8 @@ export class App {
     this.hint = null;
     this.withBusy(() => {
       const solution = this.solution();
-      this.notice = solution
-        ? { message: "答えを表示しています。", highlights: [], board: solution }
-        : { message: "この問題の解を求められませんでした。", highlights: [] };
+      this.notice =
+        "board" in solution ? { message: "答えを表示しています。", highlights: [], board: solution.board } : { message: `${solution.reason}。`, highlights: [] };
       this.render();
     });
   }

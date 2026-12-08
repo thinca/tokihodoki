@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { Grid } from "../src/core/grid.ts";
 import { BLACK, WHITE, createHeyawakeProblem, decodeHeyawake, encodeHeyawake } from "../src/puzzles/heyawake/model.ts";
 import { heyawakeTechniques } from "../src/puzzles/heyawake/techniques.ts";
+import { solve } from "../src/core/engine.ts";
+import { parsePzprUrl } from "../src/core/pzpr-url.ts";
+import { heyawake } from "../src/puzzles/heyawake/index.ts";
 
 describe("heyawake decoding", () => {
   const body = "lll155007rs12222j";
@@ -62,4 +65,10 @@ describe("heyawake patterns", () => {
     expect(deduce("heyawake.edge-2x3", ["bbbb", "aabb", "aabb", "aabb", "cccc"], [-1, 3, -1])).toEqual(["....", "o#..", "#o..", "o#..", "...."]);
     expect(deduce("heyawake.edge-2x3", ["bbbb", "aaab", "aaab", "bbbb"], [-1, 3])).toEqual(["....", "....", "....", "...."]);
   });
+});
+
+it("tells a puzzle whose room without a number may take another shaded cell", () => {
+  // Shading the bottom right cell, in a room without a number, solves it as well.
+  const problem = heyawake.decode(parsePzprUrl("heyawake/6/6/ii8ccc0fps1g0g0g20g0")!);
+  expect(solve(heyawake, problem, heyawake.createState(problem)).status).toBe("multiple");
 });

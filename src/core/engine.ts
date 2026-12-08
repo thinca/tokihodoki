@@ -338,7 +338,8 @@ export function findHint<P extends Problem>(
 }
 
 export interface SolveResult {
-  status: "solved" | "contradiction" | "stuck";
+  /** "multiple": the puzzle has another solution, so `state` is one of them. */
+  status: "solved" | "multiple" | "contradiction" | "stuck";
   state: BoardState;
   /** Number of hypotheses needed (a rough difficulty indicator). */
   hypotheses: number;
@@ -359,7 +360,7 @@ export function solve<P extends Problem>(
     state = result.state;
     if (result.contradiction) return { status: "contradiction", state, hypotheses };
     if (def.check(problem, state).solved) {
-      return { status: "solved", state: def.completeSolution(problem, state), hypotheses };
+      return { status: hasOtherSolution(def, problem, state) ? "multiple" : "solved", state: def.completeSolution(problem, state), hypotheses };
     }
     const remaining = deadline - performance.now();
     if (remaining <= 0) return { status: "stuck", state, hypotheses };
@@ -368,6 +369,29 @@ export function solve<P extends Problem>(
     hypotheses++;
     for (const ch of hypothesis.conclusion) state[ch.layer][ch.index] = ch.value;
   }
+}
+
+/**
+ * Whether a board that already passes the check is solved some other way too, by giving one of its
+ * undecided elements another value than `completeSolution` would. A check that passes with
+ * undecided elements fills them with values nothing forces, such as white for cells of a Heyawake
+ * room without a number.
+ *
+ * Trying one element at a time is enough for such fillings: in Heyawake, another solution shades
+ * some of these cells, and shading just one of them breaks no rule the other solution keeps, as a
+ * shaded cell only ever splits runs of white cells, and its white neighbours keep it from cutting
+ * the white cells apart.
+ */
+export function hasOtherSolution<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState): boolean {
+  const completed = def.completeSolution(problem, state);
+  return def.assumptionCandidates(problem, state).some(({ layer, index, values }) =>
+    values.some((value) => {
+      if (value === completed[layer][index]) return false;
+      const other = cloneState(state);
+      other[layer][index] = value;
+      return def.check(problem, other).solved;
+    }),
+  );
 }
 
 /** Elements the player decided differently from the solution. */

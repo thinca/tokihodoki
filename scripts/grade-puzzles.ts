@@ -4,7 +4,7 @@
  *
  *   node scripts/grade-puzzles.ts [url...]    (defaults to the samples)
  */
-import { findHypothesis, propagate } from "../src/core/engine.ts";
+import { findHypothesis, hasOtherSolution, propagate } from "../src/core/engine.ts";
 import { parsePzprUrl } from "../src/core/pzpr-url.ts";
 import { cloneState, type Problem, type PuzzleDefinition } from "../src/core/types.ts";
 import { findPuzzleByPzprId } from "../src/puzzles/registry.ts";
@@ -40,6 +40,7 @@ export function grade<P extends Problem>(def: PuzzleDefinition<P>, problem: P, l
     state = result.state;
     if (result.contradiction) break;
     if (def.check(problem, state).solved) {
+      if (hasOtherSolution(def, problem, state)) break;
       const maxDifficulty = Math.max(0, ...[...techniques.keys()].map((id) => def.techniques.find((t) => t.id === id)!.difficulty));
       return { solved: true, techniques, maxDifficulty, hypotheses };
     }
