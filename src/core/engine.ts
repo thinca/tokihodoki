@@ -328,22 +328,27 @@ function simplifyHypothesis<P extends Problem>(def: PuzzleDefinition<P>, problem
  * takes the easiest deduction first, which is one way to a contradiction among several: a
  * contradiction is where rules can no longer all hold, and another rule may get there sooner.
  * After each number of the steps, from none, every deduction available is tried for one that
- * leaves the board contradicting itself at once.
+ * leaves the board contradicting itself at once. Fewer steps are no easier when they take a harder
+ * technique, so the deduction may be no harder than the steps it cuts, and the contradiction has
+ * to show at once rather than to be checked way by way.
  */
 function shortcutHypothesis<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, hypothesis: Hypothesis): Hypothesis {
   const { assumption, steps } = hypothesis;
   if (steps.length > MAX_STEPS_TO_SIMPLIFY) return hypothesis;
   const board = cloneState(state);
   board[assumption.layer][assumption.index] = assumption.value;
+  const difficultyOf = (step: Deduction) => def.techniques.find((t) => t.id === step.techniqueId)?.difficulty ?? Infinity;
   for (let kept = 0; kept < steps.length - 1; kept++) {
+    const cut = Math.max(...steps.slice(kept).map(difficultyOf));
     for (const technique of sortedTechniques(def)) {
+      if (technique.difficulty > cut) break;
       for (const deduction of technique.find(problem, board)) {
         const changes = deduction.changes.filter((ch) => board[ch.layer][ch.index] !== ch.value);
         if (changes.length === 0 || changes.some((ch) => conflictOf(board, ch))) continue;
         const after = cloneState(board);
         for (const ch of changes) after[ch.layer][ch.index] = ch.value;
         const contradiction = def.findContradiction(problem, after);
-        if (contradiction) {
+        if (contradiction && !contradiction.cases) {
           return { ...hypothesis, steps: [...steps.slice(0, kept), { ...deduction, changes }], contradiction, hypotheticalState: after };
         }
       }
