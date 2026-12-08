@@ -1273,7 +1273,8 @@ export class App {
 
   private stepHypothesis(delta: number): void {
     if (!this.hint || this.hint.hint.type !== "hypothesis") return;
-    const total = this.hint.hint.hypothesis.steps.length;
+    const { steps, contradiction } = this.hint.hint.hypothesis;
+    const total = steps.length + (contradiction.cases?.length ?? 0);
     const current = this.hint.step ?? total;
     this.hint.step = Math.max(0, Math.min(total, current + delta));
     this.render();

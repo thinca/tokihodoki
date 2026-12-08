@@ -11,7 +11,10 @@ import {
   whitesConnected,
   type HeyawakeProblem,
 } from "./model.ts";
-import { heyawakeTechniques, placements } from "./techniques.ts";
+import { failedPlacements, heyawakeTechniques, placements } from "./techniques.ts";
+
+/** Ways to place black cells in a room that a hint goes through to show none of them holds. */
+const MAX_CHECKED_PLACEMENTS = 3;
 
 function adjacentBlacks(problem: HeyawakeProblem, state: BoardState): number[] | null {
   const { grid } = problem;
@@ -51,15 +54,21 @@ function findContradiction(problem: HeyawakeProblem, state: BoardState): Contrad
     return { message: "白マスが分断されています。", highlights: cellHighlights(whites, "error") };
   }
   // A room may be left no placement while each rule alone still holds, as when its black cells
-  // would have to touch or to cut the white cells apart.
+  // would have to touch or to cut the white cells apart. Only a few ways can be checked by hand.
   for (const room of problem.rooms) {
     if (room.clue <= 0 || countIn(state, room.cells, UNKNOWN) === 0) continue;
-    if (placements(problem, state, room)?.count === 0) {
-      return {
-        message: "この部屋には、黒マスを隣り合わせず、白マスを 3 つの部屋にまたがらせず、分断もしないように黒マスを置く方法がありません。",
-        highlights: cellHighlights(room.cells, "error"),
-      };
-    }
+    const cases = failedPlacements(problem, state, room, MAX_CHECKED_PLACEMENTS);
+    if (!cases) continue;
+    return {
+      message:
+        cases.length === 0
+          ? "この部屋には、黒マスを隣り合わせずに置く場所がありません。"
+          : cases.length === 1
+            ? "この部屋に黒マスを隣り合わせずに置く方法は 1 通りだけですが、その置き方はルールに反します。"
+            : `この部屋に黒マスを隣り合わせずに置く方法は ${cases.length} 通りですが、どれもルールに反します。`,
+      highlights: cellHighlights(room.cells, "error"),
+      cases,
+    };
   }
   return null;
 }

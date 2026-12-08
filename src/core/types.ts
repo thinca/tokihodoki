@@ -118,6 +118,17 @@ export interface Technique<P extends Problem> {
 export interface Contradiction {
   message: string;
   highlights: Highlight[];
+  /**
+   * The ways to check the contradiction one by one, when it is that every way something can go
+   * breaks a rule: each puts its changes on the board and tells the rule they break.
+   */
+  cases?: ContradictionCase[];
+}
+
+export interface ContradictionCase {
+  changes: Change[];
+  message: string;
+  highlights: Highlight[];
 }
 
 export interface CheckResult {

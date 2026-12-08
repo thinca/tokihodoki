@@ -1,5 +1,5 @@
 import { Grid } from "../../core/grid.ts";
-import type { BoardState, Change, Side, Technique, TechniqueExample, TechniqueSource } from "../../core/types.ts";
+import type { BoardState, Change, ContradictionCase, Side, Technique, TechniqueExample, TechniqueSource } from "../../core/types.ts";
 import { cellHighlights, labeled, pointTo } from "../common.ts";
 import { BLACK, UNKNOWN, WHITE, countIn, createHeyawakeProblem, whiteRun, whitesConnected, type HeyawakeProblem, type Room } from "./model.ts";
 
@@ -223,6 +223,78 @@ function threeRoomRun(problem: HeyawakeProblem, state: BoardState, room: Room, b
     }
   }
   return null;
+}
+
+/** White cells in groups joined through cells that are not black. */
+function whiteGroups(problem: HeyawakeProblem, state: BoardState): number[][] {
+  const { grid } = problem;
+  const seen = new Uint8Array(grid.cellCount);
+  const groups: number[][] = [];
+  for (let start = 0; start < grid.cellCount; start++) {
+    if (seen[start] || state.cells[start] !== WHITE) continue;
+    const group: number[] = [];
+    const stack = [start];
+    seen[start] = 1;
+    while (stack.length > 0) {
+      const c = stack.pop()!;
+      if (state.cells[c] === WHITE) group.push(c);
+      for (const n of grid.cellNeighbors[c]) {
+        if (!seen[n] && state.cells[n] !== BLACK) {
+          seen[n] = 1;
+          stack.push(n);
+        }
+      }
+    }
+    groups.push(group);
+  }
+  return groups;
+}
+
+/**
+ * When every way to place the missing black cells in a room apart from one another breaks a rule,
+ * those ways with the rule each breaks, to be checked one by one; null when one of them holds or
+ * when there are more than `limit`, too many to check by hand.
+ */
+export function failedPlacements(problem: HeyawakeProblem, state: BoardState, room: Room, limit: number): ContradictionCase[] | null {
+  const { grid } = problem;
+  const cells = unknownCells(state, room.cells).filter((c) => grid.cellNeighbors[c].every((n) => state.cells[n] !== BLACK));
+  const need = room.clue - countIn(state, room.cells, BLACK);
+  if (need <= 0 || binomial(cells.length, need) > MAX_PLACEMENTS) return null;
+  const ways: number[][] = [];
+  const chosen: number[] = [];
+  const walk = (from: number) => {
+    if (ways.length > limit) return;
+    if (chosen.length === need) {
+      ways.push([...chosen]);
+      return;
+    }
+    for (let i = from; i <= cells.length - (need - chosen.length); i++) {
+      if (chosen.some((c) => grid.cellNeighbors[cells[i]].includes(c))) continue;
+      chosen.push(cells[i]);
+      walk(i + 1);
+      chosen.pop();
+    }
+  };
+  walk(0);
+  if (ways.length > limit) return null;
+  const cases: ContradictionCase[] = [];
+  for (const blacks of ways) {
+    const placed = withPlacement(state, room, blacks);
+    const changes = setAll(blacks, BLACK);
+    const run = threeRoomRun(problem, state, room, blacks);
+    if (run) {
+      cases.push({ changes, message: "白マスがまっすぐ 3 つの部屋にまたがってしまいます", highlights: cellHighlights(run, "error") });
+      continue;
+    }
+    const groups = whiteGroups(problem, placed);
+    if (groups.length > 1) {
+      const shut = groups.reduce((a, b) => (a.length <= b.length ? a : b));
+      cases.push({ changes, message: "白マスが分断されてしまいます", highlights: cellHighlights(shut, "error") });
+      continue;
+    }
+    return null;
+  }
+  return cases;
 }
 
 /**

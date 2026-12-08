@@ -190,28 +190,41 @@ export function presentHint(
           techniqueIds: [],
         };
       }
-      const shown = Math.min(step ?? steps.length, steps.length);
+      // A contradiction that every way something can go breaks a rule is checked way by way, as
+      // further steps after the deductions.
+      const cases = contradiction.cases ?? [];
+      const total = steps.length + cases.length;
+      const shown = Math.min(step ?? total, total);
+      const played = Math.min(shown, steps.length);
       const board = cloneState(state);
       board[assumption.layer][assumption.index] = assumption.value;
-      for (const s of steps.slice(0, shown)) for (const ch of s.changes) board[ch.layer][ch.index] = ch.value;
-      const last = shown > 0 ? steps[shown - 1] : undefined;
-      const finished = shown === steps.length;
+      for (const s of steps.slice(0, played)) for (const ch of s.changes) board[ch.layer][ch.index] = ch.value;
+      const caseIndex = shown - steps.length - 1;
+      const shownCase = caseIndex >= 0 ? cases[caseIndex] : undefined;
+      if (shownCase) for (const ch of shownCase.changes) board[ch.layer][ch.index] = ch.value;
+      const last = !shownCase && played > 0 ? steps[played - 1] : undefined;
+      const reached = played === steps.length;
+      const finished = shown === total;
       const paragraphs = [`${ASSUMPTION_LABEL} を${describe(def, assumption.layer, assumption.value)}と仮定した場合の盤面です。`];
-      if (last) paragraphs.push(`${shown} 手目: ${last.message}。`);
-      if (finished) {
-        const marked = contradiction.highlights.some((h) => h.role === "error");
-        paragraphs.push(`矛盾${marked ? `（盤面の ${CONTRADICTION_LABEL}）` : ""}: ${contradiction.message}`);
-        paragraphs.push(`したがって、${ASSUMPTION_LABEL} は${describe(def, conclusion[0].layer, conclusion[0].value)}に決まります。`);
-      }
+      if (last) paragraphs.push(`${played} 手目: ${last.message}。`);
+      const marked = contradiction.highlights.some((h) => h.role === "error");
+      if (reached && (cases.length === 0 || shownCase)) paragraphs.push(`矛盾${marked && !shownCase ? `（盤面の ${CONTRADICTION_LABEL}）` : ""}: ${contradiction.message}`);
+      if (shownCase) paragraphs.push(`置き方 ${caseIndex + 1}（盤面の ${CONTRADICTION_LABEL}）: ${shownCase.message}。`);
+      if (finished) paragraphs.push(`したがって、${ASSUMPTION_LABEL} は${describe(def, conclusion[0].layer, conclusion[0].value)}に決まります。`);
       const lastTargets = last ? labelAll(highlightsOfChanges(last.changes, "target"), TARGET_LABEL) : [];
+      const contradictionHighlights = shownCase
+        ? [...contradiction.highlights.map((h) => ({ ...h, role: "focus" as const })), ...labelFirstError(shownCase.highlights)]
+        : reached && cases.length === 0
+          ? labelFirstError(contradiction.highlights)
+          : [];
       return {
         title: "仮定から矛盾を導く",
         paragraphs,
-        highlights: [...(last?.reasons ?? []), ...lastTargets, ...assumed, ...(finished ? labelFirstError(contradiction.highlights) : [])],
+        highlights: [...(last?.reasons ?? []), ...lastTargets, ...assumed, ...contradictionHighlights],
         hypotheticalState: board,
         applicable: finished ? conclusion : undefined,
-        techniqueIds: [...new Set(steps.slice(0, shown).map((s) => s.techniqueId))],
-        steps: { current: shown, total: steps.length },
+        techniqueIds: [...new Set(steps.slice(0, played).map((s) => s.techniqueId))],
+        steps: { current: shown, total },
       };
     }
   }
