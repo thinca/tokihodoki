@@ -103,6 +103,16 @@ main {
   justify-content: center;
 }
 
+#board.zoomed {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+#board.zoomed svg {
+  max-width: none;
+  margin: 0;
+}
+
 #board svg {
   max-width: 100%;
   height: auto;

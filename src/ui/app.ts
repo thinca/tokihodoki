@@ -9,6 +9,7 @@ import { findPuzzleByPzprId, puzzles } from "../puzzles/registry.ts";
 import { sudokuQueryFromText } from "../puzzles/sudoku/text.ts";
 import { samples } from "../samples.ts";
 import { renderExample } from "./example.ts";
+import { BoardZoom, type Point } from "./board-zoom.ts";
 import { drawHighlights } from "./highlights.ts";
 import { PlayTimer, formatDuration, type SavedTime } from "./play-timer.ts";
 import { SvgBuilder } from "./svg.ts";
@@ -638,12 +639,40 @@ export class App {
     root.style.setProperty("--aspect", String(width / height));
     this.boardResizeObserver?.disconnect();
     this.boardResizeObserver = new ResizeObserver(() => {
-      document.body.style.setProperty("--board-height", `${root.getBoundingClientRect().height}px`);
+      document.body.style.setProperty("--board-height", `${container.getBoundingClientRect().height}px`);
     });
-    this.boardResizeObserver.observe(root);
+    this.boardResizeObserver.observe(container);
     root.addEventListener("contextmenu", (e) => e.preventDefault());
+    const zoom = new BoardZoom(container, root);
+    zoom.reset();
     let activePointer: number | null = null;
+    const touches = new Map<number, Point>();
+    // Set while two fingers pinch, until all are lifted, so that the last one does not draw.
+    let pinching = false;
     root.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "touch") {
+        // A finger whose lift went unnoticed would turn later single touches into pinches; the
+        // first finger of new touches tells that none is left.
+        if (e.isPrimary) {
+          touches.clear();
+          pinching = false;
+        }
+        touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        try {
+          root.setPointerCapture(e.pointerId);
+        } catch {
+          // Without capture, a finger lifted off the board is noticed by the next first touch.
+        }
+        if (touches.size === 2) {
+          e.preventDefault();
+          this.cancelGesture(activePointer);
+          activePointer = null;
+          pinching = true;
+          const [a, b] = touches.values();
+          zoom.begin(a, b);
+        }
+        if (pinching || touches.size > 1) return;
+      }
       if (!this.session || activePointer !== null || this.replaying || this.currentHintView()?.hypotheticalState || this.notice?.board) return;
       e.preventDefault();
       activePointer = e.pointerId;
@@ -657,11 +686,24 @@ export class App {
       this.session.def.input.pointerDown(this.inputContext(), { x, y, action: this.pointerAction(e.button === 2) });
     });
     root.addEventListener("pointermove", (e) => {
+      if (touches.has(e.pointerId)) {
+        touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (pinching && touches.size === 2) {
+          const [a, b] = touches.values();
+          zoom.move(a, b);
+          return;
+        }
+      }
       if (!this.session || e.pointerId !== activePointer) return;
       const { x, y } = svg.toBoard(e.clientX, e.clientY);
       this.session.def.input.pointerMove?.(this.inputContext(), { x, y, action: this.pointerAction(e.buttons === 2) });
     });
     const end = (e: PointerEvent) => {
+      touches.delete(e.pointerId);
+      if (pinching) {
+        if (touches.size === 0) pinching = false;
+        return;
+      }
       if (!this.session || e.pointerId !== activePointer) return;
       activePointer = null;
       if (root.hasPointerCapture(e.pointerId)) root.releasePointerCapture(e.pointerId);
@@ -670,6 +712,21 @@ export class App {
     };
     root.addEventListener("pointerup", end);
     root.addEventListener("pointercancel", end);
+    root.addEventListener("lostpointercapture", (e) => {
+      if (!touches.has(e.pointerId)) return;
+      touches.delete(e.pointerId);
+      if (touches.size === 0) pinching = false;
+    });
+  }
+
+  /** Takes back what a finger entered before a second one turned the gesture into a pinch. */
+  private cancelGesture(pointer: number | null): void {
+    const session = this.session;
+    // The finger keeps its capture, as it goes on pinching.
+    if (!session || pointer === null) return;
+    session.def.input.pointerUp?.(this.inputContext());
+    if (this.gestureStarted && session.history.undo()) this.onHistoryMoved();
+    this.gestureStarted = false;
   }
 
   private withGesture<T>(body: () => T): T {
