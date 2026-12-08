@@ -13,7 +13,7 @@ const UNIT_MS: Record<Exclude<TimePrecision, "none" | "rough">, number> = { seco
 const ROUGH_SECONDS = [0, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192];
 
 const RECORD = "2";
-const KINDS: Move["kind"][] = ["changes", "trial", "accept", "reject"];
+const KINDS: Move["kind"][] = ["changes", "trial", "accept", "reject", "hint"];
 
 /**
  * Plays a move as the player made it: changes one by one, as a gesture may change an element more
@@ -23,6 +23,10 @@ function play<P extends Problem>(def: PuzzleDefinition<P>, problem: P, history: 
   history.clock = () => move.time;
   if (move.kind === "changes") {
     return move.changes.every((ch, i) => history.apply([ch], i === 0, def.impliedChanges?.(problem, history.state, [ch]) ?? []));
+  }
+  if (move.kind === "hint") {
+    history.showHint(move.level, move.levels);
+    return true;
   }
   if (move.kind === "trial") return history.enterTrial();
   if (history.trialDepth === 0) return false;
@@ -107,8 +111,8 @@ export function encodeRecord<P extends Problem>(def: PuzzleDefinition<P>, proble
   const { moves } = record;
   w.putUint(moves.length);
   if (moves.length === 0) return w.toText(RECORD);
-  const withTrials = moves.some((m) => m.kind !== "changes");
-  w.put(withTrials ? 1 : 0, 2);
+  const withKinds = moves.some((m) => m.kind !== "changes");
+  w.put(withKinds ? 1 : 0, 2);
   const maxChanges = Math.max(1, ...moves.map((m) => (m.kind === "changes" ? m.changes.length : 1)));
   w.putUint(maxChanges);
 
@@ -128,9 +132,13 @@ export function encodeRecord<P extends Problem>(def: PuzzleDefinition<P>, proble
 
   let next = 0;
   moves.forEach((move, m) => {
-    if (withTrials) w.put(KINDS.indexOf(move.kind), KINDS.length);
+    if (withKinds) w.put(KINDS.indexOf(move.kind), KINDS.length);
     if (precision === "rough") w.put(gaps[m], maxRough);
     else if (precision !== "none") w.putUint(gaps[m], gapBits);
+    if (move.kind === "hint") {
+      w.putUint(move.levels);
+      w.put(move.level - 1, move.levels);
+    }
     if (move.kind !== "changes") return;
     w.put(move.changes.length - 1, maxChanges);
     for (const ch of move.changes) {
@@ -162,7 +170,7 @@ export function decodeRecord<P extends Problem>(def: PuzzleDefinition<P>, proble
     const moves: Move[] = [];
     let precision: TimePrecision = "none";
     if (count > 0) {
-      const withTrials = r.take(2) === 1n;
+      const withKinds = r.take(2) === 1n;
       const maxChanges = r.takeUint();
       const byStep = r.take(2) === 1n;
       const stepBits = byStep ? r.takeUint() : 0;
@@ -172,9 +180,15 @@ export function decodeRecord<P extends Problem>(def: PuzzleDefinition<P>, proble
       let time = 0;
       let position = 0;
       for (let m = 0; m < count; m++) {
-        const kind = withTrials ? KINDS[Number(r.take(KINDS.length))] : "changes";
+        const kind = withKinds ? KINDS[Number(r.take(KINDS.length))] : "changes";
         if (precision === "rough") time += ROUGH_SECONDS[Number(r.take(maxRough))] * 1000;
         else if (precision !== "none") time += r.takeUint(gapBits) * UNIT_MS[precision];
+        if (kind === "hint") {
+          const levels = r.takeUint();
+          if (levels === 0) return null;
+          moves.push({ kind, time, level: Number(r.take(levels)) + 1, levels });
+          continue;
+        }
         if (kind !== "changes") {
           moves.push({ kind, time });
           continue;

@@ -13,7 +13,11 @@ export interface TrialStage {
  * A step of the way the board was solved. `time` is the play time in milliseconds when it was made.
  * Changes are those the player made; changes they imply (`impliedChanges`) are left out.
  */
-export type Move = { kind: "changes"; time: number; changes: Change[] } | { kind: "trial" | "accept" | "reject"; time: number };
+export type Move =
+  | { kind: "changes"; time: number; changes: Change[] }
+  | { kind: "trial" | "accept" | "reject"; time: number }
+  /** A hint was shown up to `level` of its `levels`. */
+  | { kind: "hint"; time: number; level: number; levels: number };
 
 /** The way the board was solved: the moves that lead from `origin` to the board. */
 export interface PlayRecord {
@@ -39,7 +43,8 @@ export interface SavedProgress {
  * to restore the board at its start, or all stages accepted at once.
  *
  * The moves leading to the board are recorded along with it. Undone moves leave the record, so that
- * it tells the way to the board rather than every attempt.
+ * it tells the way to the board rather than every attempt; hints shown stay, as they were seen all
+ * the same.
  */
 export class PlayHistory {
   state: BoardState;
@@ -223,6 +228,20 @@ export class PlayHistory {
     return first !== undefined && this.state[layer][index] !== first.base[layer][index];
   }
 
+  /**
+   * Records that a hint was shown up to `level`. Showing the hint recorded as `shown` again, while it
+   * is still the last move, keeps the highest level shown in it instead.
+   */
+  showHint(level: number, levels: number, shown?: Move): Move {
+    if (shown?.kind === "hint" && shown === this.moves.at(-1)) {
+      shown.level = Math.max(shown.level, level);
+      return shown;
+    }
+    const move: Move = { kind: "hint", time: this.clock(), level, levels };
+    this.addMove(move);
+    return move;
+  }
+
   /** Moves are appended to a new array, as snapshots share the arrays of earlier records. */
   private addMove(move: Move): void {
     this.moves = [...this.moves, move];
@@ -235,6 +254,8 @@ export class PlayHistory {
   private restoreSnapshot(snapshot: Snapshot): void {
     this.state = snapshot.state;
     this.trials = snapshot.trials;
-    this.moves = snapshot.moves;
+    const kept = new Set(snapshot.moves);
+    const hints = this.moves.filter((m) => m.kind === "hint" && !kept.has(m));
+    this.moves = hints.length > 0 ? [...snapshot.moves, ...hints] : snapshot.moves;
   }
 }

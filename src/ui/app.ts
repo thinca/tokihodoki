@@ -1,10 +1,10 @@
 import { decodeBoard, encodeBoard } from "../core/board-code.ts";
 import { findHint, findMistakes, highlightsOfChanges, type Hint, type SolveResult } from "../core/engine.ts";
 import { hintLevels, hintSteps, presentHint, type HintView } from "../core/hint-presenter.ts";
-import { PlayHistory, type PlayRecord, type SavedProgress } from "../core/play-history.ts";
+import { PlayHistory, type Move, type PlayRecord, type SavedProgress } from "../core/play-history.ts";
 import { TIME_PRECISIONS, decodeRecord, encodeRecord, replay, type TimePrecision } from "../core/play-record.ts";
 import { parsePzprUrl, type PzprUrl } from "../core/pzpr-url.ts";
-import { TECHNIQUE_KIND_LABELS, statesEqual, type BoardState, type Change, type Highlight, type Layer, type InputAction, type InputContext, type Problem, type PuzzleDefinition, type Technique } from "../core/types.ts";
+import { TECHNIQUE_KIND_LABELS, cloneState, statesEqual, type BoardState, type Change, type Highlight, type Layer, type InputAction, type InputContext, type Problem, type PuzzleDefinition, type Technique } from "../core/types.ts";
 import { findPuzzleByPzprId, puzzles } from "../puzzles/registry.ts";
 import { sudokuQueryFromText } from "../puzzles/sudoku/text.ts";
 import { samples } from "../samples.ts";
@@ -206,6 +206,11 @@ export class App {
   private gestureStarted = false;
   /** Whether the last hint was just applied, to offer the next one in the same place. */
   private hintApplied = false;
+  /**
+   * The record of the hint shown last and the board it was shown on. The same board gives the same
+   * hint, so showing it again, even after closing it, raises the level recorded instead.
+   */
+  private shownHint: { move: Move; state: BoardState } | null = null;
   private inputMode: InputMode = DEFAULT_INPUT_MODE;
   private noteMode = false;
 
@@ -1003,14 +1008,25 @@ export class App {
     if (this.hint && this.hint.level < hintLevels(this.hint.hint)) {
       this.hint.level++;
       this.hint.step = hintSteps(this.hint.hint, this.hint.level) > 0 ? 0 : undefined;
+      this.recordHint(this.hint);
       this.render();
       return;
     }
     if (this.hint) return;
     this.withBusy(() => {
       this.hint = { hint: findHint(session.def, session.problem, session.history.state, { lastMove: session.lastMove }), level: 1 };
+      this.recordHint(this.hint);
       this.render();
     });
+  }
+
+  /** Keeps in the record how far a hint was shown; telling that the board is solved is no hint. */
+  private recordHint(hint: HintSession): void {
+    if (hint.hint.type === "solved") return;
+    const { history } = this.session!;
+    const shown = this.shownHint && statesEqual(this.shownHint.state, history.state) ? this.shownHint.move : undefined;
+    this.shownHint = { move: history.showHint(hint.level, hintLevels(hint.hint), shown), state: cloneState(history.state) };
+    this.saveProgress();
   }
 
   private withBusy(body: () => void): void {
@@ -1285,7 +1301,8 @@ export class App {
     forward.disabled = end.disabled = step === total;
     slider.value = String(step);
     const texts = [`${step} / ${total} 手`];
-    if (last && last.kind !== "changes") texts.push({ trial: "仮置き開始", accept: "仮置き確定", reject: "仮置き破棄" }[last.kind]);
+    if (last?.kind === "hint") texts.push(last.levels > 1 ? `ヒントを表示（${last.level} / ${last.levels} 段階まで）` : "ヒントを表示");
+    else if (last && last.kind !== "changes") texts.push({ trial: "仮置き開始", accept: "仮置き確定", reject: "仮置き破棄" }[last.kind]);
     status.textContent = texts.join("　");
     this.renderTimer();
     panel.classList.add("visible", "showing-hint");
@@ -1306,6 +1323,20 @@ export class App {
     const end = button("⏭", "最後へ", () => this.moveReplay(replaying.record.moves.length));
     const slider = el("input", { type: "range", min: "0", max: String(replaying.record.moves.length), "aria-label": "再生位置" }) as HTMLInputElement;
     slider.addEventListener("input", () => this.moveReplay(Number(slider.value)));
+    const { moves } = replaying.record;
+    const hints = moves.flatMap((move, i) => (move.kind === "hint" ? [{ move, step: i + 1 }] : []));
+    const marks = el(
+      "div",
+      { class: "replay-hint-marks" },
+      ...hints.map(({ move, step }) => {
+        const mark = button("", `ヒント（${move.level} / ${move.levels} 段階まで）の手へ`, () => this.moveReplay(step));
+        mark.style.setProperty("--at", String(step / moves.length));
+        return mark;
+      }),
+    );
+    const complete = hints.filter(({ move }) => move.level === move.levels).length;
+    const hintSummary =
+      hints.length === 0 ? "ヒントなし" : `ヒント ${hints.length} 回${complete > 0 && hints.some(({ move }) => move.levels > 1) ? `（最後の段階まで ${complete} 回）` : ""}`;
     const speed = el("select", { "aria-label": "再生の速さ" }, ...[1, 2, 5, 10].map((x) => el("option", { value: String(x) }, `${x} 倍`))) as HTMLSelectElement;
     speed.value = String(replaying.speed);
     speed.addEventListener("change", () => (replaying.speed = Number(speed.value)));
@@ -1318,7 +1349,8 @@ export class App {
       "div",
       {},
       el("div", { class: "hint-controls" }, el("div", { class: "hint-level" }, replaying.code !== null ? "共有された手順" : "解いた手順", " ", playing), el("div", { class: "hint-actions" }, play, close)),
-      el("div", { class: "replay-steps" }, first, back, slider, forward, end),
+      el("div", { class: "replay-steps" }, first, back, el("div", { class: "replay-track" }, slider, marks), forward, end),
+      el("p", { class: "replay-hints" }, hintSummary),
       el("p", { class: "replay-status" }, status),
       // Apart from the status, whose text changes, so that they stay in place.
       el("p", { class: "replay-options" }, speed, el("label", { title: `手と手の間が ${REPLAY_MAX_PAUSE_MS / 1000} 秒より長いところを ${REPLAY_MAX_PAUSE_MS / 1000} 秒に縮めます` }, skip, " 長考をスキップ")),

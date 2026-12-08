@@ -329,9 +329,44 @@ body.replaying #trial-controls {
   margin: 0.5rem 0;
 }
 
-.replay-steps input[type="range"] {
+.replay-track {
+  position: relative;
   flex: 1;
   min-width: 0;
+}
+
+.replay-track input[type="range"] {
+  display: block;
+  width: 100%;
+  margin: 0;
+}
+
+/* Placed under the slider at the steps of the hints; the thumb's half width keeps the ends in line. */
+.replay-hint-marks {
+  --thumb: 16px;
+  position: relative;
+  height: 0.6rem;
+}
+
+.replay-hint-marks button {
+  position: absolute;
+  top: 0;
+  left: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--at));
+  width: 0.5rem;
+  height: 0.6rem;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: #d69e2e;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  transform: translateX(-50%);
+  cursor: pointer;
+}
+
+.replay-hints {
+  margin: 0.25rem 0;
+  color: #555;
 }
 
 .replay-status {

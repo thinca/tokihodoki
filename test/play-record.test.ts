@@ -13,7 +13,7 @@ function load(url: string): { def: PuzzleDefinition<Problem>; problem: Problem }
   return { def, problem: def.decode(parsed) };
 }
 
-/** Plays the hints' way, with a rejected and an accepted trial on the way. */
+/** Plays the hints' way, with a rejected and an accepted trial and hints shown on the way. */
 function play(def: PuzzleDefinition<Problem>, problem: Problem): PlayHistory {
   const history = new PlayHistory(def.createState(problem));
   let time = 0;
@@ -28,6 +28,8 @@ function play(def: PuzzleDefinition<Problem>, problem: Problem): PlayHistory {
     if (i === 4) history.enterTrial();
     history.apply(step.changes, true, def.impliedChanges?.(problem, history.state, step.changes) ?? []);
     if (i === 6) history.acceptTrial();
+    if (i === 1) history.showHint(1, 3);
+    if (i === 3) history.showHint(2, 2);
   });
   return history;
 }
@@ -65,6 +67,29 @@ describe("play record", () => {
     history.undo();
     history.redo();
     expect(history.record.moves).toHaveLength(2);
+  });
+
+  it("keeps the highest level of the hint shown last, and records a hint after a move apart", () => {
+    const history = new PlayHistory(def.createState(problem));
+    const hint = history.showHint(1, 3);
+    history.showHint(2, 3, hint);
+    history.showHint(1, 3, hint);
+    history.apply([{ layer: "cells", index: 0, value: 1 }], true);
+    history.showHint(3, 3, hint);
+    expect(history.record.moves.filter((m) => m.kind === "hint").map((m) => m.kind === "hint" && m.level)).toEqual([2, 3]);
+  });
+
+  it("keeps hints shown when undoing the moves before them", () => {
+    const history = new PlayHistory(def.createState(problem));
+    history.apply([{ layer: "cells", index: 0, value: 1 }], true);
+    history.showHint(1, 2);
+    history.apply([{ layer: "cells", index: 1, value: 1 }], true);
+    history.undo();
+    history.undo();
+    expect(history.record.moves.map((m) => m.kind)).toEqual(["hint"]);
+    history.redo();
+    expect(history.record.moves.map((m) => m.kind)).toEqual(["changes", "hint"]);
+    expect(decodeRecord(def, problem, encodeRecord(def, problem, history.record, "none"))!.record.moves.map((m) => m.kind)).toEqual(["changes", "hint"]);
   });
 
   it("keeps a trial accepted when undoing after it", () => {
