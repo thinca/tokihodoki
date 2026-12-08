@@ -86,6 +86,15 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string,
   return node;
 }
 
+/** Sites where players find puzzles to paste. */
+function puzzleSources(): HTMLElement[] {
+  const link = (href: string, text: string) => el("a", { href, target: "_blank", rel: "noopener" }, text);
+  return [
+    el("li", {}, link("https://puzsq.logicpuzzle.app/", "パズルスクエアJP"), ": 多くの作者がペンシルパズルを投稿しています。"),
+    el("li", {}, link("https://puzz.link/db/", "puzz.link puzzle index"), ": puzz.link で遊べる問題の一覧です。"),
+  ];
+}
+
 function sourceOf(technique: Technique<Problem>): HTMLElement[] {
   const { source } = technique;
   if (!source) return [];
@@ -207,7 +216,7 @@ export class App {
 
   private setupAbout(): void {
     $("supported-puzzles").textContent = puzzles.map((p) => p.name).join("、");
-    $("about-samples").replaceChildren(this.setupSampleSelect(el("select", { "aria-label": "サンプル問題" })));
+    $("puzzle-sources").replaceChildren(...puzzleSources());
     $("btn-about").addEventListener("click", () => this.showAbout());
   }
 
@@ -218,7 +227,10 @@ export class App {
     dialog.scrollTop = 0;
   }
 
-  /** Samples are for trying the app out, so they are offered on the first screen and in the dialog about it. */
+  /**
+   * Samples are for debugging only: they are too few and partly generated to offer as puzzles to
+   * solve, so players are pointed to sites with puzzles instead.
+   */
   private setupSampleSelect(select: HTMLSelectElement): HTMLSelectElement {
     select.replaceChildren(el("option", { value: "" }, "サンプル問題を選ぶ…"));
     for (const puzzle of puzzles) {
@@ -860,9 +872,9 @@ export class App {
         { class: "placeholder" },
         el("p", {}, "解きたい問題の URL か、数独の盤面を上の欄に貼り付けてください。"),
         el("ul", {}, el("li", {}, `対応パズル: ${puzzles.map((p) => p.name).join("、")}`), el("li", {}, "読み込める URL: puzz.link・pzplus・pzv.jp（数独は 81 マスの盤面も）")),
+        el("h2", {}, "問題の見つけ方"),
+        el("ul", {}, ...puzzleSources()),
         about,
-        el("h2", {}, "サンプルで試す"),
-        this.setupSampleSelect(el("select", { "aria-label": "サンプル問題" })),
       ),
     );
     $("puzzle-info").replaceChildren();
