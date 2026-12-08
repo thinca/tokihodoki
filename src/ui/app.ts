@@ -167,6 +167,9 @@ function $(id: string): HTMLElement {
 export class App {
   private session: Session | null = null;
   private hint: HintSession | null = null;
+  private boardZoom: BoardZoom | null = null;
+  /** The hint view last brought into view on an enlarged board, so that it is scrolled to once. */
+  private revealed: HintView | null = null;
   /** A gesture of a finger or the mouse on the board, until it ends, and whether it changed the board. */
   private boardGesture: { changed: boolean; solved: boolean } | null = null;
   /** The hint shown when a finger last touched the board, for a pinch to bring back. */
@@ -670,6 +673,8 @@ export class App {
     this.boardResizeObserver.observe(container);
     root.addEventListener("contextmenu", (e) => e.preventDefault());
     const zoom = new BoardZoom(container, root);
+    this.boardZoom = zoom;
+    this.revealed = null;
     zoom.reset();
     let activePointer: number | null = null;
     const touches = new Map<number, Point>();
@@ -1106,6 +1111,8 @@ export class App {
     // A preview of what the hint decides keeps the board's colors, which would otherwise mark every
     // value as assumed; the frames show where it decides.
     this.drawBoard(session, session.history, hypothetical ?? session.history.state, highlights, hypothetical !== undefined && !view?.previewsChanges, view?.previewsChanges ? view.applicable : undefined);
+    if (view && highlights.length > 0 && !this.sameView(view, this.revealed)) this.revealHighlights(session, highlights);
+    this.revealed = view;
     const panelWasOpen = $("hint-panel").classList.contains("visible");
     this.renderHintPanel(view);
     const panelOpen = $("hint-panel").classList.contains("visible");
@@ -1197,6 +1204,38 @@ export class App {
   }
 
   /** `previewed` are changes drawn on the board before they are applied, lighter than the rest. */
+  private sameView(a: HintView, b: HintView | null): boolean {
+    return b !== null && a.title === b.title && a.paragraphs.join() === b.paragraphs.join() && a.steps?.current === b.steps?.current;
+  }
+
+  /** Scrolls an enlarged board to the places a hint points at. */
+  private revealHighlights({ svg, problem }: Session, highlights: Highlight[]): void {
+    const { grid } = problem;
+    const boxes = highlights.map((h) => {
+      if (h.kind === "cell") {
+        const { r, c } = grid.cellPosition(h.index);
+        return [c, r, c + 1, r + 1];
+      }
+      if (h.kind === "edge") {
+        const { r, c, horizontal } = grid.edgePosition(h.index);
+        return horizontal ? [c, r, c + 1, r] : [c, r, c, r + 1];
+      }
+      const { r, c } = grid.vertexPosition(h.index);
+      return [c, r, c, r];
+    });
+    const rect = svg.root.getBoundingClientRect();
+    const viewBox = svg.root.viewBox.baseVal;
+    const scale = rect.width / viewBox.width;
+    const toX = (x: number) => rect.left + ((x + svg.margin) * svg.unit - viewBox.x) * scale;
+    const toY = (y: number) => rect.top + ((y + svg.margin) * svg.unit - viewBox.y) * scale;
+    this.boardZoom?.reveal({
+      left: toX(Math.min(...boxes.map((b) => b[0]))),
+      top: toY(Math.min(...boxes.map((b) => b[1]))),
+      right: toX(Math.max(...boxes.map((b) => b[2]))),
+      bottom: toY(Math.max(...boxes.map((b) => b[3]))),
+    });
+  }
+
   private drawBoard(session: Session, history: PlayHistory, state: BoardState, highlights: Highlight[], hypothetical: boolean, previewed: Change[] = []): void {
     const { svg, def, problem } = session;
     const { grid } = problem;

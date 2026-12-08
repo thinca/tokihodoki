@@ -55,6 +55,21 @@ export class BoardZoom {
     this.container.scrollTop += rect.top + start.fy * rect.height - mid.y;
   }
 
+  /**
+   * Scrolls an enlarged board so that the box, in client coordinates, comes into view, centered,
+   * unless it is in view already.
+   */
+  reveal(box: { left: number; top: number; right: number; bottom: number }): void {
+    if (this.scale === 1) return;
+    const view = this.container.getBoundingClientRect();
+    if (box.left >= view.left && box.right <= view.right && box.top >= view.top && box.bottom <= view.bottom) return;
+    this.container.scrollBy({
+      left: (box.left + box.right) / 2 - (view.left + view.right) / 2,
+      top: (box.top + box.bottom) / 2 - (view.top + view.bottom) / 2,
+      behavior: "smooth",
+    });
+  }
+
   reset(): void {
     this.start = null;
     this.apply(1);
