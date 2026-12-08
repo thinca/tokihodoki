@@ -323,6 +323,36 @@ function simplifyHypothesis<P extends Problem>(def: PuzzleDefinition<P>, problem
   return simplified ? { ...hypothesis, ...simplified } : hypothesis;
 }
 
+/**
+ * Cuts the steps short where another deduction already leads to a contradiction. Propagation
+ * takes the easiest deduction first, which is one way to a contradiction among several: a
+ * contradiction is where rules can no longer all hold, and another rule may get there sooner.
+ * After each number of the steps, from none, every deduction available is tried for one that
+ * leaves the board contradicting itself at once.
+ */
+function shortcutHypothesis<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, hypothesis: Hypothesis): Hypothesis {
+  const { assumption, steps } = hypothesis;
+  if (steps.length > MAX_STEPS_TO_SIMPLIFY) return hypothesis;
+  const board = cloneState(state);
+  board[assumption.layer][assumption.index] = assumption.value;
+  for (let kept = 0; kept < steps.length - 1; kept++) {
+    for (const technique of sortedTechniques(def)) {
+      for (const deduction of technique.find(problem, board)) {
+        const changes = deduction.changes.filter((ch) => board[ch.layer][ch.index] !== ch.value);
+        if (changes.length === 0 || changes.some((ch) => conflictOf(board, ch))) continue;
+        const after = cloneState(board);
+        for (const ch of changes) after[ch.layer][ch.index] = ch.value;
+        const contradiction = def.findContradiction(problem, after);
+        if (contradiction) {
+          return { ...hypothesis, steps: [...steps.slice(0, kept), { ...deduction, changes }], contradiction, hypotheticalState: after };
+        }
+      }
+    }
+    for (const ch of steps[kept].changes) board[ch.layer][ch.index] = ch.value;
+  }
+  return hypothesis;
+}
+
 export function findHint<P extends Problem>(
   def: PuzzleDefinition<P>,
   problem: P,
@@ -344,7 +374,10 @@ export function findHint<P extends Problem>(
     };
   }
   const hypothesis = findHypothesis(def, problem, state, options);
-  if (hypothesis) return { type: "hypothesis", hypothesis: simplifyHypothesis(def, problem, state, hypothesis) };
+  if (hypothesis) {
+    const simplified = simplifyHypothesis(def, problem, state, hypothesis);
+    return { type: "hypothesis", hypothesis: simplifyHypothesis(def, problem, state, shortcutHypothesis(def, problem, state, simplified)) };
+  }
   return { type: "stuck" };
 }
 

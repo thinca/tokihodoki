@@ -50,6 +50,17 @@ function findContradiction(problem: HeyawakeProblem, state: BoardState): Contrad
     const whites = state.cells.flatMap((v, i) => (v === WHITE ? [i] : []));
     return { message: "白マスが分断されています。", highlights: cellHighlights(whites, "error") };
   }
+  // A room may be left no placement while each rule alone still holds, as when its black cells
+  // would have to touch or to cut the white cells apart.
+  for (const room of problem.rooms) {
+    if (room.clue <= 0 || countIn(state, room.cells, UNKNOWN) === 0) continue;
+    if (placements(problem, state, room)?.count === 0) {
+      return {
+        message: "この部屋には、黒マスを隣り合わせず、白マスを 3 つの部屋にまたがらせず、分断もしないように黒マスを置く方法がありません。",
+        highlights: cellHighlights(room.cells, "error"),
+      };
+    }
+  }
   return null;
 }
 
