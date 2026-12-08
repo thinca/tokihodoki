@@ -39,6 +39,8 @@ interface ReplaySession {
   step: number;
   board: PlayHistory;
   speed: number;
+  /** Whether long pauses between moves are cut short. */
+  skipPauses: boolean;
   timeout: number | null;
   /** The wait for the next move while playing, over which the time shown runs on. */
   waiting?: { since: number; duration: number; from: number; to: number };
@@ -73,7 +75,7 @@ const PRECISION_LABELS: Record<TimePrecision, string> = {
 
 /** Pause between moves in replays without time. */
 const REPLAY_INTERVAL_MS = 600;
-/** Longest pause in replays at the recorded pace, so that long thoughts do not stall them. */
+/** Longest pause in replays at the recorded pace when skipping long thoughts. */
 const REPLAY_MAX_PAUSE_MS = 3000;
 
 interface HintSession {
@@ -450,7 +452,7 @@ export class App {
     this.stopReplay();
     this.hint = null;
     this.notice = null;
-    this.replaying = { record, precision, code, step: 0, board: replay(this.session!.def, this.session!.problem, record, 0), speed: 1, timeout: null };
+    this.replaying = { record, precision, code, step: 0, board: replay(this.session!.def, this.session!.problem, record, 0), speed: 1, skipPauses: true, timeout: null };
     this.seekReplay(step);
   }
 
@@ -496,19 +498,20 @@ export class App {
     }
     if (replaying.step === replaying.record.moves.length) this.seekReplay(0);
     const next = () => {
-      const { record, step, precision, speed } = replaying;
+      const { record, step, precision, speed, skipPauses } = replaying;
       if (step >= record.moves.length) {
         replaying.timeout = null;
         this.render();
         return;
       }
       const from = record.moves[step - 1]?.time ?? 0;
-      const gap = precision === "none" ? REPLAY_INTERVAL_MS : Math.min(record.moves[step].time - from, REPLAY_MAX_PAUSE_MS);
-      replaying.waiting = { since: performance.now(), duration: gap / speed, from, to: record.moves[step].time };
+      const wait = (precision === "none" ? REPLAY_INTERVAL_MS : record.moves[step].time - from) / speed;
+      const duration = skipPauses ? Math.min(wait, REPLAY_MAX_PAUSE_MS) : wait;
+      replaying.waiting = { since: performance.now(), duration, from, to: record.moves[step].time };
       replaying.timeout = window.setTimeout(() => {
         this.seekReplay(replaying.step + 1);
         next();
-      }, gap / speed);
+      }, duration);
     };
     next();
     this.render();
@@ -1134,13 +1137,18 @@ export class App {
     const speed = el("select", { "aria-label": "再生の速さ" }, ...[1, 2, 5, 10].map((x) => el("option", { value: String(x) }, `${x} 倍`))) as HTMLSelectElement;
     speed.value = String(replaying.speed);
     speed.addEventListener("change", () => (replaying.speed = Number(speed.value)));
+    const skip = el("input", { type: "checkbox" }) as HTMLInputElement;
+    skip.checked = replaying.skipPauses;
+    skip.addEventListener("change", () => (replaying.skipPauses = skip.checked));
     const status = el("span", {});
     const root = el(
       "div",
       {},
       el("div", { class: "hint-controls" }, el("div", { class: "hint-level" }, replaying.code !== null ? "共有された手順" : "解いた手順"), el("div", { class: "hint-actions" }, play, close)),
       el("div", { class: "replay-steps" }, first, back, slider, forward, end),
-      el("p", { class: "replay-status" }, status, " ", speed),
+      el("p", { class: "replay-status" }, status),
+      // Apart from the status, whose text changes, so that they stay in place.
+      el("p", { class: "replay-options" }, speed, el("label", { title: `手と手の間が ${REPLAY_MAX_PAUSE_MS / 1000} 秒より長いところを ${REPLAY_MAX_PAUSE_MS / 1000} 秒に縮めます` }, skip, " 長考をスキップ")),
       ...(replaying.code !== null ? [el("p", {}, button("この盤面から解く", "再生している盤面を自分の盤面にして解き進めます", () => this.solveFromReplay()))] : []),
     );
     return { root, play, first, back, slider, forward, end, status };
