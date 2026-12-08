@@ -251,15 +251,14 @@ function whiteGroups(problem: HeyawakeProblem, state: BoardState): number[][] {
 }
 
 /**
- * When every way to place the missing black cells in a room apart from one another breaks a rule,
- * those ways with the rule each breaks, to be checked one by one; null when one of them holds or
- * when there are more than `limit`, too many to check by hand.
+ * Ways to place the missing black cells among the undecided cells of a room apart from one another
+ * and from black cells, or null when there are more than `limit`.
  */
-export function failedPlacements(problem: HeyawakeProblem, state: BoardState, room: Room, limit: number): ContradictionCase[] | null {
+function placementWays(problem: HeyawakeProblem, state: BoardState, room: Room, limit: number): number[][] | null {
   const { grid } = problem;
   const cells = unknownCells(state, room.cells).filter((c) => grid.cellNeighbors[c].every((n) => state.cells[n] !== BLACK));
   const need = room.clue - countIn(state, room.cells, BLACK);
-  if (need <= 0 || binomial(cells.length, need) > MAX_PLACEMENTS) return null;
+  if (need < 0 || binomial(cells.length, need) > MAX_PLACEMENTS) return null;
   const ways: number[][] = [];
   const chosen: number[] = [];
   const walk = (from: number) => {
@@ -276,23 +275,36 @@ export function failedPlacements(problem: HeyawakeProblem, state: BoardState, ro
     }
   };
   walk(0);
-  if (ways.length > limit) return null;
+  return ways.length > limit ? null : ways;
+}
+
+/** The rule a way to place black cells in a room breaks beyond the room, with where, or null. */
+function brokenRule(problem: HeyawakeProblem, state: BoardState, room: Room, blacks: number[]): ContradictionCase | null {
+  const changes = setAll(blacks, BLACK);
+  const run = threeRoomRun(problem, state, room, blacks);
+  if (run) return { changes, message: "白マスがまっすぐ 3 つの部屋にまたがってしまいます", highlights: cellHighlights(run, "error") };
+  const groups = whiteGroups(problem, withPlacement(state, room, blacks));
+  if (groups.length > 1) {
+    const shut = groups.reduce((a, b) => (a.length <= b.length ? a : b));
+    return { changes, message: "白マスが分断されてしまいます", highlights: cellHighlights(shut, "error") };
+  }
+  return null;
+}
+
+/**
+ * When every way to place the missing black cells in a room apart from one another breaks a rule,
+ * those ways with the rule each breaks, to be checked one by one; null when one of them holds or
+ * when there are more than `limit`, too many to check by hand.
+ */
+export function failedPlacements(problem: HeyawakeProblem, state: BoardState, room: Room, limit: number): ContradictionCase[] | null {
+  if (room.clue - countIn(state, room.cells, BLACK) <= 0) return null;
+  const ways = placementWays(problem, state, room, limit);
+  if (!ways) return null;
   const cases: ContradictionCase[] = [];
   for (const blacks of ways) {
-    const placed = withPlacement(state, room, blacks);
-    const changes = setAll(blacks, BLACK);
-    const run = threeRoomRun(problem, state, room, blacks);
-    if (run) {
-      cases.push({ changes, message: "白マスがまっすぐ 3 つの部屋にまたがってしまいます", highlights: cellHighlights(run, "error") });
-      continue;
-    }
-    const groups = whiteGroups(problem, placed);
-    if (groups.length > 1) {
-      const shut = groups.reduce((a, b) => (a.length <= b.length ? a : b));
-      cases.push({ changes, message: "白マスが分断されてしまいます", highlights: cellHighlights(shut, "error") });
-      continue;
-    }
-    return null;
+    const broken = brokenRule(problem, state, room, blacks);
+    if (!broken) return null;
+    cases.push(broken);
   }
   return cases;
 }
@@ -395,38 +407,89 @@ const roomPlacement: HeyawakeTechnique = {
   kind: "pattern",
   lookFor: "黒マスの置き方が限られる部屋を探してみましょう。マスの数のわりに数字が大きい部屋や、まわりの白マスに挟まれた部屋がねらい目です。",
   description:
-    "部屋に黒マスを置く方法は、黒マスを隣り合わせず、白マスを 3 つの部屋にまたがらせず、白マスを分断しないように置こうとすると限られます。" +
-    "考えられる置き方をすべて比べて、どの置き方でも黒マス（または白マス）になるマスを決めましょう。" +
+    "部屋に黒マスを隣り合わせずに置く方法は限られます。考えられる置き方をすべて比べて、どの置き方でも黒マス（または白マス）になるマスを決めましょう。" +
+    "置き方が少なければ、白マスが 3 つの部屋にまたがったり分断されたりする置き方を除いて比べることもできます。" +
     "例えば 3×3 の部屋の 5 は、四隅と中央が黒マスになります。",
   example: () => heyawakeExample(["bbbbb", "baaab", "baaab", "baaab", "bbbbb"], { a: 5 }, ["top", "bottom", "left", "right"]),
   difficulty: 5,
   *find(problem, state) {
+    const { grid } = problem;
     for (const room of problem.rooms) {
       if (room.clue <= 0) continue;
       const unknown = unknownCells(state, room.cells);
       if (unknown.length === 0) continue;
-      const result = placements(problem, state, room);
-      if (!result || result.count === 0) continue;
-      const blacks = result.cells.filter((_, i) => result.blackIn[i] === result.count);
-      const whites = unknown.filter((c) => {
-        const i = result.cells.indexOf(c);
-        return i < 0 || result.blackIn[i] === 0;
+      const ways = placementWays(problem, state, room, MAX_PLACEMENTS);
+      if (!ways || ways.length === 0) continue;
+      const decided = (valid: number[][]) => ({
+        blacks: unknown.filter((c) => valid.every((w) => w.includes(c))),
+        whites: unknown.filter((c) => valid.every((w) => !w.includes(c))),
       });
-      if (blacks.length === 0 && whites.length === 0) continue;
+      const pointers = pointTo(this.lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋に、黒マスを置く方法を考えてみましょう。");
+      const reasons = labeled("A", cellHighlights(room.cells, "reason"));
+      // Within the room alone first. A few ways are shown one by one; with more, a cell is decided
+      // only where the other value leaves no way at all, which shows at once.
+      const plain = decided(ways);
+      if (plain.blacks.length + plain.whites.length > 0) {
+        if (ways.length <= MAX_CHECKED_WAYS) {
+          yield {
+            techniqueId: this.id,
+            pointers,
+            reasons,
+            cases: ways.length > 1 ? ways.map((w) => ({ changes: setAll(w, BLACK), message: "この置き方でも ? は同じになります", highlights: [] })) : undefined,
+            changes: [...setAll(plain.blacks, BLACK), ...setAll(plain.whites, WHITE)],
+            guide: "A の部屋に黒マスを隣り合わせずに置く方法を挙げて、? がどうなるか比べてみましょう",
+            message:
+              ways.length === 1
+                ? "A の部屋に黒マスを隣り合わせずに置く方法は 1 通りしかありません"
+                : `A の部屋に黒マスを隣り合わせずに置く方法は ${ways.length} 通りあり、どの置き方でも ? は同じになります`,
+          };
+          continue;
+        }
+        for (const [cell, value] of [...plain.blacks.map((c) => [c, WHITE] as const), ...plain.whites.map((c) => [c, BLACK] as const)]) {
+          if (value === BLACK && grid.cellNeighbors[cell].some((n) => state.cells[n] === BLACK)) continue;
+          const tried = { ...state, cells: state.cells.slice() };
+          tried.cells[cell] = value;
+          if (placementWays(problem, tried, room, 0)?.length !== 0) continue;
+          const other = value === BLACK ? "黒マス" : "白マス";
+          const need = room.clue - countIn(tried, room.cells, BLACK);
+          yield {
+            techniqueId: this.id,
+            pointers,
+            reasons,
+            cases: [{ changes: [{ layer: "cells", index: cell, value }], message: `? を${other}にすると、残りの黒マス ${need} 個を隣り合わせずに置く場所が足りません`, highlights: [] }],
+            changes: [{ layer: "cells", index: cell, value: value === BLACK ? WHITE : BLACK }],
+            guide: `? を${other}にしたとき、A の部屋に残りの黒マスを隣り合わせずに置けるか考えてみましょう`,
+            message: `? を${other}にすると、A の部屋に残りの黒マス ${need} 個を隣り合わせずに置く場所が足りなくなります`,
+          };
+        }
+        continue;
+      }
+      // Ruling out ways by rules beyond the room takes checking them one by one, so only a few.
+      if (ways.length > MAX_CHECKED_WAYS) continue;
+      const broken = ways.map((w) => brokenRule(problem, state, room, w));
+      const valid = ways.filter((_, i) => !broken[i]);
+      if (valid.length === 0) continue;
+      const kept = decided(valid);
+      if (kept.blacks.length + kept.whites.length === 0) continue;
+      const cases = broken.filter((b): b is ContradictionCase => b !== null);
       yield {
         techniqueId: this.id,
-        pointers: pointTo(this.lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋に、黒マスを置く方法を考えてみましょう。"),
-        reasons: labeled("A", cellHighlights(room.cells, "reason")),
-        changes: [...setAll(blacks, BLACK), ...setAll(whites, WHITE)],
-        guide: "A の部屋に黒マスを置く方法を、黒マスが隣り合わず、白マスが 3 つの部屋にまたがらず、分断もされないものに絞って挙げ、? がどうなるか比べてみましょう",
+        pointers,
+        reasons,
+        cases,
+        changes: [...setAll(kept.blacks, BLACK), ...setAll(kept.whites, WHITE)],
+        guide: `A の部屋に黒マスを隣り合わせずに置く方法は ${ways.length} 通りです。それぞれ、白マスが 3 つの部屋にまたがったり分断されたりしないか確かめて、残る置き方で ? がどうなるか比べてみましょう`,
         message:
-          result.count === 1
-            ? "A の部屋に、黒マスを隣り合わせず、白マスを 3 つの部屋にまたがらせず、分断もしないように黒マスを置く方法は 1 通りしかありません"
-            : `A の部屋に、黒マスを隣り合わせず、白マスを 3 つの部屋にまたがらせず、分断もしないように黒マスを置く方法は ${result.count} 通りあり、どの置き方でも ? は同じになります`,
+          valid.length === 1
+            ? `A の部屋に黒マスを隣り合わせずに置く方法は ${ways.length} 通りですが、${cases.length} 通りはルールに反するので、残るのは 1 通りだけです`
+            : `A の部屋に黒マスを隣り合わせずに置く方法は ${ways.length} 通りですが、${cases.length} 通りはルールに反します。残る ${valid.length} 通りの置き方では、どれでも ? は同じになります`,
       };
     }
   },
 };
+
+/** Ways to place black cells in a room that a hint goes through one by one. */
+const MAX_CHECKED_WAYS = 3;
 
 /** Cells of a rectangular room as rows of cells, or null if the room is not a rectangle. */
 function roomRows(problem: HeyawakeProblem, room: Room): number[][] | null {

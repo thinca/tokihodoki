@@ -67,6 +67,11 @@ export interface Deduction {
    * for and then frames the reasons and the decided elements.
    */
   pointers?: HintPointer[];
+  /**
+   * Ways ruled out on the way, each put on the board with the rule it breaks, for a deduction
+   * that compares the ways something can go. The hint goes through them before the answer.
+   */
+  cases?: ContradictionCase[];
 }
 
 export interface HintPointer {

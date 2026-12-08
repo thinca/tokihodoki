@@ -17,18 +17,31 @@ export interface HintView {
   techniqueIds: string[];
   /** Step navigation for hypothesis replay. */
   steps?: { current: number; total: number };
+  /** What the next step shows, for the button going on. */
+  stepLabel?: string;
 }
 
 /** How many levels a hint has. Each level reveals more of the answer. */
 export function hintLevels(hint: Hint): number {
   switch (hint.type) {
     case "deduction":
-      return pointersOf(hint.deduction, hint.technique.lookFor).length + 2;
+      return pointersOf(hint.deduction, hint.technique.lookFor).length + (hint.deduction.cases?.length ? 3 : 2);
     case "hypothesis":
       return 3;
     default:
       return 1;
   }
+}
+
+/** How many steps the level goes through, one at a time. */
+export function hintSteps(hint: Hint, level: number): number {
+  if (hint.type === "hypothesis") {
+    return level === hintLevels(hint) ? hint.hypothesis.steps.length + (hint.hypothesis.contradiction.cases?.length ?? 0) : 0;
+  }
+  if (hint.type === "deduction" && hint.deduction.cases?.length) {
+    return level === hintLevels(hint) - 1 ? hint.deduction.cases.length : 0;
+  }
+  return 0;
 }
 
 /** Names the assumed element. Not a letter, which deductions use for their reasons. */
@@ -148,6 +161,30 @@ export function presentHint(
           techniqueIds: [technique.id],
         };
       }
+      const cases = deduction.cases ?? [];
+      if (cases.length > 0 && level === pointers.length + 2) {
+        const shown = Math.min(step ?? cases.length, cases.length);
+        const shownCase = shown > 0 ? cases[shown - 1] : undefined;
+        const board = cloneState(state);
+        if (shownCase) for (const ch of shownCase.changes) board[ch.layer][ch.index] = ch.value;
+        return {
+          title: "置き方を確かめる",
+          paragraphs: shownCase
+            ? [`置き方 ${shown}${shownCase.highlights.length > 0 ? `（盤面の ${CONTRADICTION_LABEL}）` : ""}: ${shownCase.message}。`]
+            : [
+                cases.every((c) => c.highlights.length > 0)
+                  ? `ルールに反する置き方 ${cases.length} 通りを、順に盤面に置いてみましょう。`
+                  : cases.length === 1
+                    ? "置き方を盤面で確かめてみましょう。"
+                    : `${cases.length} 通りの置き方を順に見てみましょう。`,
+              ],
+          highlights: [...deduction.reasons, ...targets, ...(shownCase ? labelFirstError(shownCase.highlights) : [])],
+          hypotheticalState: board,
+          techniqueIds: [technique.id],
+          steps: { current: shown, total: cases.length },
+          stepLabel: "次の置き方",
+        };
+      }
       const explained = explainDeduction(def, deduction);
       const preview = cloneState(state);
       for (const ch of deduction.changes) preview[ch.layer][ch.index] = ch.value;
@@ -225,6 +262,7 @@ export function presentHint(
         applicable: finished ? conclusion : undefined,
         techniqueIds: [...new Set(steps.slice(0, played).map((s) => s.techniqueId))],
         steps: { current: shown, total },
+        stepLabel: shown >= steps.length ? "次の置き方" : "次の手",
       };
     }
   }

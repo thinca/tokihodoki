@@ -1,6 +1,6 @@
 import { decodeBoard, encodeBoard } from "../core/board-code.ts";
 import { findHint, findMistakes, highlightsOfChanges, solve, type Hint, type SolveResult } from "../core/engine.ts";
-import { hintLevels, presentHint, type HintView } from "../core/hint-presenter.ts";
+import { hintLevels, hintSteps, presentHint, type HintView } from "../core/hint-presenter.ts";
 import { PlayHistory, type PlayRecord, type SavedProgress } from "../core/play-history.ts";
 import { TIME_PRECISIONS, decodeRecord, encodeRecord, replay, type TimePrecision } from "../core/play-record.ts";
 import { parsePzprUrl, type PzprUrl } from "../core/pzpr-url.ts";
@@ -903,7 +903,7 @@ export class App {
     this.notice = null;
     if (this.hint && this.hint.level < hintLevels(this.hint.hint)) {
       this.hint.level++;
-      if (this.hint.hint.type === "hypothesis" && this.hint.level === hintLevels(this.hint.hint)) this.hint.step = 0;
+      this.hint.step = hintSteps(this.hint.hint, this.hint.level) > 0 ? 0 : undefined;
       this.render();
       return;
     }
@@ -1189,8 +1189,8 @@ export class App {
     if (!view) return { label: this.hintApplied && !this.notice ? "次のヒント" : "ヒント", run: () => this.nextHint() };
     const hint = this.hint!;
     const { steps, applicable } = view;
+    if (steps && steps.current < steps.total) return { label: view.stepLabel ?? "次の手", run: () => this.stepHint(1) };
     if (hint.level < hintLevels(hint.hint)) return { label: "もっとヒント", run: () => this.nextHint() };
-    if (steps && steps.current < steps.total) return { label: "次の手", run: () => this.stepHypothesis(1) };
     if (applicable) return { label: "盤面に反映", run: () => this.applyHint(applicable) };
     return { label: "もっとヒント", run: null };
   }
@@ -1260,9 +1260,9 @@ export class App {
   private previousHint(): void {
     const hint = this.hint;
     if (!hint) return;
-    const steps = hint.hint.type === "hypothesis" && hint.level === hintLevels(hint.hint) ? hint.step : undefined;
+    const steps = hintSteps(hint.hint, hint.level) > 0 ? hint.step : undefined;
     if (steps !== undefined && steps > 0) {
-      this.stepHypothesis(-1);
+      this.stepHint(-1);
       return;
     }
     if (hint.level === 1) return;
@@ -1271,10 +1271,10 @@ export class App {
     this.render();
   }
 
-  private stepHypothesis(delta: number): void {
-    if (!this.hint || this.hint.hint.type !== "hypothesis") return;
-    const { steps, contradiction } = this.hint.hint.hypothesis;
-    const total = steps.length + (contradiction.cases?.length ?? 0);
+  private stepHint(delta: number): void {
+    if (!this.hint) return;
+    const total = hintSteps(this.hint.hint, this.hint.level);
+    if (total === 0) return;
     const current = this.hint.step ?? total;
     this.hint.step = Math.max(0, Math.min(total, current + delta));
     this.render();

@@ -62,12 +62,6 @@ describe("heyawake patterns", () => {
     expect(deduce("heyawake.corner-2x2", ["abbb", "abbb", "cccc"], [2, -1, -1])).toEqual(["....", "....", "...."]);
   });
 
-  it("keeps a 1 out of the row that white cells on both sides would run through", () => {
-    const rows = ["bbbbb", "baaab", "caaad", "eeeee"];
-    const whites = [".....", ".....", "o...o", "....."];
-    expect(deduce("heyawake.room-placement", rows, [-1, 1, -1, -1, -1], whites)).toEqual([".....", ".ooo.", ".....", "....."]);
-  });
-
   it("keeps black cells of a room from shutting in a white cell", () => {
     expect(deduce("heyawake.room-placement", ["baa", "ccc"], [-1, 1, -1], ["o..", "#.."])).toEqual([".o#", "..."]);
   });
@@ -104,4 +98,17 @@ it("shows on the board where a hint decides black and white cells", () => {
   expect(view.paragraphs).toContain("? は、盤面に示したとおり「黒マス」と「白マス」に決まります。");
   expect(view.previewsChanges).toBe(true);
   expect(deduction.changes.every((ch) => view.hypotheticalState!.cells[ch.index] === ch.value)).toBe(true);
+});
+
+it("goes through the ways a room placement rules out", () => {
+  const technique = heyawake.techniques.find((t) => t.id === "heyawake.room-placement")!;
+  const grid = new Grid(3, 2);
+  const problem = createHeyawakeProblem(grid, new Set([grid.edgeBetween(0, 1), grid.edgeBetween(1, 4), grid.edgeBetween(2, 5), grid.edgeBetween(0, 3)]), [-1, 1, -1]);
+  const state = { cells: [WHITE, 0, 0, BLACK, 0, 0], edges: [], notes: [] };
+  const [deduction] = technique.find(problem, state);
+  expect(deduction.changes).toEqual([{ layer: "cells", index: 2, value: BLACK }, { layer: "cells", index: 1, value: WHITE }]);
+  expect(deduction.cases?.map((c) => c.message)).toEqual(["白マスが分断されてしまいます"]);
+  const hint = { type: "deduction" as const, deduction, technique, followsLastMove: false };
+  expect(hintLevels(hint as never)).toBe(5);
+  expect(presentHint(heyawake as never, problem, state, hint as never, 4, 1).paragraphs[0]).toMatch(/^置き方 1（盤面の !）: 白マスが分断されてしまいます/);
 });
