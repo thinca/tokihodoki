@@ -175,6 +175,8 @@ export class App {
   private noteMode = false;
 
   start(): void {
+    // The fixed controls on narrow screens leave the content above them.
+    new ResizeObserver(([entry]) => document.body.style.setProperty("--controls-height", `${entry.target.getBoundingClientRect().height}px`)).observe($("controls"));
     this.setupImport();
     this.setupToolbar();
     this.setupAbout();
@@ -290,7 +292,7 @@ export class App {
     $("btn-check").addEventListener("click", () => this.checkAnswer());
     $("btn-mistakes").addEventListener("click", () => this.checkMistakes());
     $("btn-answer").addEventListener("click", () => this.showAnswer());
-    $("btn-hint").addEventListener("click", () => this.nextHint());
+    $("btn-hint").addEventListener("click", () => this.hintAction().run?.());
     $("btn-trial").addEventListener("click", () => this.trialAction((h) => h.enterTrial()));
     $("btn-trial-further").addEventListener("click", () => this.trialAction((h) => h.enterTrial()));
     $("btn-trial-accept").addEventListener("click", () => this.trialAction((h) => h.acceptTrial()));
@@ -1063,9 +1065,9 @@ export class App {
     ($("btn-redo") as HTMLButtonElement).disabled = !history.canRedo;
     ($("btn-reset") as HTMLButtonElement).disabled = history.trialDepth > 0;
     this.renderTrialControls(history);
-    ($("btn-hint") as HTMLButtonElement).textContent =
-      this.hint && this.hint.level < hintLevels(this.hint.hint) ? "もっとヒント" : "ヒント";
-    ($("btn-hint") as HTMLButtonElement).disabled = this.hint !== null && this.hint.level >= hintLevels(this.hint.hint);
+    const action = this.hintAction(view);
+    ($("btn-hint") as HTMLButtonElement).textContent = action.label;
+    ($("btn-hint") as HTMLButtonElement).disabled = !action.run;
     for (const details of document.querySelectorAll<HTMLDetailsElement>("#techniques details")) {
       details.classList.toggle("active", view?.techniqueIds.includes(details.dataset.technique!) ?? false);
     }
@@ -1176,18 +1178,33 @@ export class App {
     });
   }
 
+  /**
+   * What the hint button does next. One button leads through a whole hint and on to the next one:
+   * more levels, the steps of an assumption, applying it, then the next hint, so that it can be
+   * pressed again and again without moving.
+   */
+  private hintAction(view = this.currentHintView()): { label: string; run: (() => void) | null } {
+    const answer = this.notice?.board;
+    if (!view && answer) return { label: "盤面に反映", run: () => this.applyAnswer(answer) };
+    if (!view) return { label: this.hintApplied && !this.notice ? "次のヒント" : "ヒント", run: () => this.nextHint() };
+    const hint = this.hint!;
+    const { steps, applicable } = view;
+    if (hint.level < hintLevels(hint.hint)) return { label: "もっとヒント", run: () => this.nextHint() };
+    if (steps && steps.current < steps.total) return { label: "次の手", run: () => this.stepHypothesis(1) };
+    if (applicable) return { label: "盤面に反映", run: () => this.applyHint(applicable) };
+    return { label: "もっとヒント", run: null };
+  }
+
   private renderHintPanel(view: HintView | null): void {
     const panel = $("hint-panel");
     if (!view && !this.notice && this.hintApplied) {
-      const next = this.hintButton("次のヒント", () => this.nextHint());
-      panel.replaceChildren(this.hintControls("ヒント", next), el("p", {}, "盤面に反映しました。"));
+      panel.replaceChildren(this.hintControls("ヒント"), el("p", {}, "盤面に反映しました。"));
       panel.classList.add("visible", "showing-hint");
       return;
     }
     const answer = this.notice?.board;
     if (!view && answer) {
-      const apply = this.hintButton("盤面に反映", () => this.applyAnswer(answer));
-      panel.replaceChildren(this.hintControls("答え", apply), el("p", {}, this.notice!.message));
+      panel.replaceChildren(this.hintControls("答え"), el("p", {}, this.notice!.message));
       panel.classList.add("visible", "showing-hint");
       return;
     }
@@ -1199,22 +1216,14 @@ export class App {
     }
     const hint = this.hint!;
     const levels = hintLevels(hint.hint);
-    const { steps, applicable } = view;
-    // One button leads through the whole hint: more levels, then the replay, then applying it.
-    let main: HTMLButtonElement;
-    if (hint.level < levels) main = this.hintButton("もっとヒント", () => this.nextHint());
-    else if (steps && steps.current < steps.total) main = this.hintButton("次の手 ▶", () => this.stepHypothesis(1));
-    else if (applicable) main = this.hintButton("盤面に反映", () => this.applyHint(applicable));
-    else main = this.hintButton("もっとヒント", null);
-    const controls = this.hintControls(levels > 1 ? `ヒント ${hint.level} / ${levels}` : "ヒント", main);
+    const { steps } = view;
+    const controls = this.hintControls(levels > 1 ? `ヒント ${hint.level} / ${levels}` : "ヒント");
+    // Going forward is the hint button's; going back stays here.
     if (steps) {
       const prev = el("button", { type: "button" }, "◀ 前の手") as HTMLButtonElement;
-      const next = el("button", { type: "button" }, "次の手 ▶") as HTMLButtonElement;
       prev.disabled = steps.current === 0;
-      next.disabled = steps.current === steps.total;
       prev.addEventListener("click", () => this.stepHypothesis(-1));
-      next.addEventListener("click", () => this.stepHypothesis(1));
-      controls.append(el("div", { class: "steps" }, prev, el("span", {}, `${steps.current} / ${steps.total} 手`), next));
+      controls.append(el("div", { class: "steps" }, prev, el("span", {}, `${steps.current} / ${steps.total} 手`)));
     }
     const children: Node[] = [controls, el("h3", {}, view.title), ...view.paragraphs.map((p) => el("p", {}, p))];
     const technique = view.explains ? this.session!.def.techniques.find((t) => t.id === view.explains) : undefined;
@@ -1232,7 +1241,7 @@ export class App {
   }
 
   /** Controls come first, so that they stay in place while stepping through. */
-  private hintControls(level: string, main: HTMLButtonElement): HTMLElement {
+  private hintControls(level: string): HTMLElement {
     const close = el("button", { type: "button" }, "閉じる");
     close.addEventListener("click", () => {
       this.hint = null;
@@ -1240,7 +1249,7 @@ export class App {
       this.notice = null;
       this.render();
     });
-    return el("div", { class: "hint-controls" }, el("div", { class: "hint-level" }, level), el("div", { class: "hint-actions" }, main, close));
+    return el("div", { class: "hint-controls" }, el("div", { class: "hint-level" }, level), el("div", { class: "hint-actions" }, close));
   }
 
   private applyHint(changes: Change[]): void {

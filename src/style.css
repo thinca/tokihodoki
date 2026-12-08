@@ -423,6 +423,15 @@ body.trial #board svg {
 
 .hint-controls {
   background: var(--panel);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: 0.5rem;
+}
+
+.hint-controls .steps {
+  flex-basis: 100%;
 }
 
 .hint-main {
@@ -563,8 +572,22 @@ p.technique-source {
     padding-inline: 0.5rem;
   }
 
+  /* Fixed at the bottom of the screen like the menu bar of an app: within reach of the thumb, and
+     with the hint panel opening above it, the hint button stays where it is through a whole hint. */
   #controls {
     align-items: stretch;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 11;
+    padding: 0.5rem 0.75rem calc(0.5rem + env(safe-area-inset-bottom, 0px));
+    background: var(--bg);
+    border-top: 1px solid #ddd;
+  }
+
+  main {
+    padding-bottom: calc(var(--controls-height, 0px) + 0.5rem);
   }
 
   /* Stretched to the height of the other buttons; its own padding and larger text would make the row taller. */
@@ -632,14 +655,14 @@ p.technique-source {
 
   /* The panel covers the bottom of the screen and takes the space below the board, so that the board stays in view above it. */
   body {
-    --sheet-height: min(60dvh, max(30dvh, calc(100dvh - var(--board-height, 0px) - 1rem)));
+    --sheet-height: min(60dvh, max(30dvh, calc(100dvh - var(--board-height, 0px) - var(--controls-height, 0px) - 1rem)));
   }
 
   #hint-panel.visible {
     position: fixed;
     left: 0;
     right: 0;
-    bottom: 0;
+    bottom: var(--controls-height, 0px);
     z-index: 10;
     max-height: var(--sheet-height);
     overflow-y: auto;
@@ -662,7 +685,7 @@ p.technique-source {
   }
 
   body.panel-open main {
-    padding-bottom: calc(var(--sheet-height) + 0.5rem);
+    padding-bottom: calc(var(--sheet-height) + var(--controls-height, 0px) + 0.5rem);
   }
 
   /* Controls used while solving come right below the board; reading material goes last. */

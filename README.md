@@ -27,6 +27,7 @@ Trial mode (仮置き) works like puzz.link: values entered in trial mode are dr
 
 In sudoku, メモ (or Shift with a digit) writes candidates small in a cell. Placing a digit removes it from the notes of its row, column and box. Hints and the solver ignore notes.
 
+One button leads through hints: it shows the next level, steps through an assumption, applies the hint and starts the next one, so that it can be pressed again and again in place. On phones the controls stay at the bottom of the screen, above which the hint panel opens.
 The page works on phones. As one finger enters marks on the board, two fingers zoom and move it, and pinching it back restores its size (`src/ui/board-zoom.ts`); a mark the first finger entered before the second one came is taken back. Puzzles with two kinds of marks (e.g. shaded / unshaded cells, lines / crosses) have an input switch. With a mouse, a left click toggles the first mark and a right click the second one by default. On touch devices, each tap cycles through none, the first mark and the second mark by default (a right click cycles backwards).
 
 ## Hints
