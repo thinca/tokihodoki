@@ -12,6 +12,7 @@ import {
   type HeyawakeProblem,
 } from "./model.ts";
 import { failedPlacements, heyawakeTechniques, placements } from "./techniques.ts";
+import type { SvgBuilder } from "../../ui/svg.ts";
 
 /** Ways to place black cells in a room that a hint goes through to show none of them holds. */
 const MAX_CHECKED_PLACEMENTS = 3;
@@ -141,6 +142,32 @@ function describeAssumption(problem: HeyawakeProblem, state: BoardState, assumpt
   return assumptionInfo(problem, state, assumption.index).reason;
 }
 
+/** Inset of the white line along a border, in cells: just inside the half of the border line. */
+const MARGIN_OFFSET = 0.0625;
+
+/**
+ * A thin white line inside shaded cells along borders, as puzz.link draws: without it a shaded
+ * cell merges with the border beside it, and thick borders are hard to tell from thin ones.
+ * Along thin lines shaded cells stay joined.
+ */
+function drawShadedMargins(svg: SvgBuilder, problem: HeyawakeProblem, state: BoardState): void {
+  const { grid, borderEdges } = problem;
+  const bordered = (edge: number) => grid.edgeCells[edge].length < 2 || borderEdges.has(edge);
+  svg.group("shaded-margins", () => {
+    for (let cell = 0; cell < grid.cellCount; cell++) {
+      if (state.cells[cell] !== BLACK) continue;
+      const { r, c } = grid.cellPosition(cell);
+      const [top, bottom, left, right] = grid.cellEdges[cell].map(bordered);
+      const m = MARGIN_OFFSET;
+      const attrs = { stroke: "#fff", "stroke-width": 1 };
+      if (top) svg.line(c + (left ? m : 0), r + m, c + 1 - (right ? m : 0), r + m, attrs);
+      if (bottom) svg.line(c + (left ? m : 0), r + 1 - m, c + 1 - (right ? m : 0), r + 1 - m, attrs);
+      if (left) svg.line(c + m, r + (top ? m : 0), c + m, r + 1 - (bottom ? m : 0), attrs);
+      if (right) svg.line(c + 1 - m, r + (top ? m : 0), c + 1 - m, r + 1 - (bottom ? m : 0), attrs);
+    }
+  });
+}
+
 export const heyawake: PuzzleDefinition<HeyawakeProblem> = {
   id: "heyawake",
   name: "へやわけ",
@@ -179,6 +206,7 @@ export const heyawake: PuzzleDefinition<HeyawakeProblem> = {
   draw(svg, view) {
     const { problem, state } = view;
     const { grid, rooms } = problem;
+    svg.root.classList.add("with-rooms");
     svg.group("cells", () => {
       for (let c = 0; c < grid.cellCount; c++) {
         const { r, c: col } = grid.cellPosition(c);
@@ -194,6 +222,7 @@ export const heyawake: PuzzleDefinition<HeyawakeProblem> = {
         else svg.line(c, r, c, r + 1, { class: "room-border" });
       }
     });
+    drawShadedMargins(svg, problem, state);
     svg.group("clues", () => {
       for (const room of rooms) {
         if (room.clue === -1) continue;
