@@ -167,6 +167,10 @@ function $(id: string): HTMLElement {
 export class App {
   private session: Session | null = null;
   private hint: HintSession | null = null;
+  /** A gesture of a finger or the mouse on the board, until it ends, and whether it changed the board. */
+  private boardGesture: { changed: boolean; solved: boolean } | null = null;
+  /** The hint shown when a finger last touched the board, for a pinch to bring back. */
+  private hintBeforeGesture: { hint: HintSession | null; hintApplied: boolean; notice: App["notice"] } | null = null;
   private replaying: ReplaySession | null = null;
   /** Pending update of the page history with the replay position, which reloading keeps. */
   private replayUrlTimeout: number | null = null;
@@ -696,6 +700,8 @@ export class App {
         if (pinching || touches.size > 1) return;
       }
       if (!this.session || activePointer !== null || this.replaying || this.notice?.board) return;
+      this.hintBeforeGesture = { hint: this.hint, hintApplied: this.hintApplied, notice: this.notice };
+      this.boardGesture = { changed: false, solved: false };
       const view = this.currentHintView();
       if (view?.hypotheticalState && !view.previewsChanges) return;
       // Entering something on the board instead of applying the hint closes its preview.
@@ -738,6 +744,12 @@ export class App {
       if (root.hasPointerCapture(e.pointerId)) root.releasePointerCapture(e.pointerId);
       this.session.def.input.pointerUp?.(this.inputContext());
       this.endGesture();
+      const gesture = this.boardGesture;
+      this.boardGesture = null;
+      if (gesture?.changed) {
+        this.closeHint(gesture.solved);
+        this.render();
+      }
     };
     root.addEventListener("pointerup", end);
     root.addEventListener("pointercancel", end);
@@ -756,6 +768,13 @@ export class App {
     session.def.input.pointerUp?.(this.inputContext());
     if (this.gestureStarted && session.history.undo()) this.onHistoryMoved();
     this.gestureStarted = false;
+    this.boardGesture = null;
+    // Touching the board closed a preview of the hint; a pinch is only looking closer.
+    const before = this.hintBeforeGesture;
+    if (before) {
+      ({ hint: this.hint, hintApplied: this.hintApplied, notice: this.notice } = before);
+      this.render();
+    }
   }
 
   private withGesture<T>(body: () => T): T {
@@ -807,14 +826,27 @@ export class App {
     const session = this.session!;
     const wasSolved = session.solved;
     session.solved = session.def.check(session.problem, session.history.state).solved;
-    this.hint = null;
-    this.hintApplied = false;
-    if (session.solved && !wasSolved) session.timer.finish(performance.now());
-    this.notice = session.solved && !wasSolved ? this.solvedNotice() : null;
+    const justSolved = session.solved && !wasSolved;
+    if (justSolved) session.timer.finish(performance.now());
+    // A gesture on the board may still turn into a pinch, which takes its changes back, so the
+    // hint closes once the gesture ends with them; closing at once would flicker.
+    if (this.boardGesture) {
+      this.boardGesture.changed = true;
+      this.boardGesture.solved ||= justSolved;
+    } else {
+      this.closeHint(justSolved);
+    }
     this.saveProgress();
     this.saveTime();
     this.renderTimer();
     this.render();
+  }
+
+  /** Puts the hint away after the board changed. */
+  private closeHint(solved: boolean): void {
+    this.hint = null;
+    this.hintApplied = false;
+    this.notice = solved ? this.solvedNotice() : null;
   }
 
   private undo(): void {
