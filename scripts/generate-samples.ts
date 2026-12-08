@@ -20,6 +20,7 @@ import type { Problem, PuzzleDefinition } from "../src/core/types.ts";
 import { heyawake } from "../src/puzzles/heyawake/index.ts";
 import { BLACK, WHITE, createHeyawakeProblem, encodeHeyawake, whiteRun, whitesConnected } from "../src/puzzles/heyawake/model.ts";
 import { nurikabe } from "../src/puzzles/nurikabe/index.ts";
+import { WHITE as ISLAND } from "../src/puzzles/nurikabe/model.ts";
 import { slither } from "../src/puzzles/slither/index.ts";
 import { createSudokuProblem } from "../src/puzzles/sudoku/model.ts";
 import { sudoku } from "../src/puzzles/sudoku/index.ts";
@@ -315,11 +316,17 @@ function generateNurikabe(cols: number, rows: number, maxIsland: number): string
     console.error("islands too small");
     return null;
   }
-  const clues = new Array<number>(grid.cellCount).fill(-1);
-  for (const island of islands) clues[island[0]] = island.length;
+  const layout = new Array<number>(grid.cellCount).fill(-1);
+  for (const island of islands) layout[island[0]] = island.length;
+  const clues = setNurikabeClues(grid, layout, maxIsland);
+  if (!clues) {
+    console.error("no clue to put where the techniques get stuck");
+    return null;
+  }
   const problem = { grid, clues };
-  if (!unique(nurikabe, problem)) {
-    console.error("not unique");
+  const answer = nurikabe.solveAnswer(problem, nurikabe.createState(problem), 10000).state;
+  if (!everyLineUnshaded(grid, answer.cells)) {
+    console.error("a line left all shaded");
     return null;
   }
   const g = gradeForTier(nurikabe, problem);
@@ -327,8 +334,61 @@ function generateNurikabe(cols: number, rows: number, maxIsland: number): string
     console.error(`not in the tier: ${g.solved ? `hypotheses [${g.hypotheses}]` : "unsolved"}`);
     return null;
   }
-  console.error(`hypotheses: [${g.hypotheses}]`);
+  console.error(`hypotheses: [${g.hypotheses}], clues: ${clues.filter((v) => v >= 0).length}`);
   return `nurikabe/${cols}/${rows}/${encodeNumber16(clues)}`;
+}
+
+/** Whether every row and column has an unshaded cell, so that no part of the board is left plain. */
+function everyLineUnshaded(grid: Grid, cells: number[]): boolean {
+  for (let r = 0; r < grid.rows; r++) if ([...Array(grid.cols).keys()].every((c) => cells[grid.cell(r, c)] !== ISLAND)) return false;
+  for (let c = 0; c < grid.cols; c++) if ([...Array(grid.rows).keys()].every((r) => cells[grid.cell(r, c)] !== ISLAND)) return false;
+  return true;
+}
+
+/**
+ * Puts clues as a setter would. A rough layout comes first: the clues of a random solution, one
+ * at a time, until they leave some solution. Then the puzzle is solved with the techniques, and
+ * where they get stuck, preferably where two solutions differ, a clue is put, or one next to it
+ * changed, that leaves some solution, until the techniques solve it all, or, in the hard tier, the
+ * solution is unique.
+ */
+function setNurikabeClues(grid: Grid, layout: number[], maxIsland: number): number[] | null {
+  const clues = new Array<number>(grid.cellCount).fill(-1);
+  const answer = (cl: number[]) => {
+    const problem = { grid, clues: cl };
+    return nurikabe.solveAnswer(problem, nurikabe.createState(problem), 10000);
+  };
+  for (const c of shuffle(layout.flatMap((v, i) => (v >= 0 ? [i] : [])))) {
+    clues[c] = layout[c];
+    if (answer(clues).status !== "contradiction") break;
+  }
+  for (let added = 0; added < grid.cellCount; added++) {
+    const problem = { grid, clues: clues.slice() };
+    const result = answer(clues);
+    const stuck = propagate(nurikabe, problem, nurikabe.createState(problem));
+    if (result.status === "solved" && (tier === "hard" || nurikabe.check(problem, stuck.state).solved)) return clues;
+    const undecided = stuck.state.cells.flatMap((v, i) => (v === 0 ? [i] : []));
+    const other = result.other;
+    const differing = other ? undecided.filter((c) => result.state.cells[c] !== other.cells[c]) : [];
+    // A clue on an unshaded cell of the solution found would join two clues, so shaded ones go first.
+    const shadedFirst = shuffle(undecided.filter((c) => !differing.includes(c))).sort(
+      (a, b) => Number(result.state.cells[b] === BLACK) - Number(result.state.cells[a] === BLACK),
+    );
+    // Changing a clue next to where the techniques get stuck is what a setter does when adding fails.
+    const nearStuck = shuffle(clues.flatMap((v, c) => (v >= 0 && grid.cellNeighbors[c].some((n) => undecided.includes(n)) ? [c] : [])));
+    const placed = [...shuffle(differing), ...shadedFirst, ...nearStuck].some((c) =>
+      shuffle(Array.from({ length: maxIsland }, (_, i) => i + 1)).some((size) => {
+        if (size === clues[c]) return false;
+        const trial = clues.slice();
+        trial[c] = size;
+        if (answer(trial).status === "contradiction") return false;
+        clues[c] = size;
+        return true;
+      }),
+    );
+    if (!placed) return null;
+  }
+  return null;
 }
 
 function generateSudoku(size: number): string | null {
