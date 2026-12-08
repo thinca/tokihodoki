@@ -40,11 +40,11 @@ function problemOf(rows: string[], clues: number[]) {
   return createHeyawakeProblem(grid, borders, clues);
 }
 
-/** `whites` are rows with "o" for cells already white. */
-function deduce(id: string, rows: string[], clues: number[], whites?: string[]) {
+/** `decided` are rows with "o" and "#" for cells already white and black. */
+function deduce(id: string, rows: string[], clues: number[], decided?: string[]) {
   const problem = problemOf(rows, clues);
   const technique = heyawakeTechniques.find((t) => t.id === id)!;
-  const state = { cells: (whites ?? rows).flatMap((row) => [...row].map((ch) => (whites && ch === "o" ? WHITE : 0))), edges: [], notes: [] };
+  const state = { cells: (decided ?? rows).flatMap((row) => [...row].map((ch) => (!decided ? 0 : ch === "o" ? WHITE : ch === "#" ? BLACK : 0))), edges: [], notes: [] };
   const board = rows.map((row) => [...row].map(() => "."));
   for (const d of technique.find(problem, state)) {
     for (const ch of d.changes) {
@@ -65,6 +65,16 @@ describe("heyawake patterns", () => {
     const rows = ["bbbbb", "baaab", "caaad", "eeeee"];
     const whites = [".....", ".....", "o...o", "....."];
     expect(deduce("heyawake.room-placement", rows, [-1, 1, -1, -1, -1], whites)).toEqual([".....", ".ooo.", ".....", "....."]);
+  });
+
+  it("puts the black cell of a 1 in the row white cells on both sides would run through", () => {
+    const rows = ["bbbbb", "baaab", "caaad", "eeeee"];
+    expect(deduce("heyawake.one-theorem", rows, [-1, 1, -1, -1, -1], [".....", ".....", "o...o", "....."])).toEqual([".....", ".ooo.", ".....", "....."]);
+  });
+
+  it("takes a room with one black cell missing as a 1", () => {
+    const rows = ["bbbbb", "baaab", "caaad", "eeeee"];
+    expect(deduce("heyawake.one-theorem", rows, [-1, 2, -1, -1, -1], [".....", ".#...", "o...o", "....."])).toEqual([".....", "..oo.", ".o...", "....."]);
   });
 
   it("shades the border side middle of a 2x3 room with 3 on the border", () => {

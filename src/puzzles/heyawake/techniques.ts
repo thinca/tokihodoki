@@ -15,8 +15,8 @@ const WIKI_HEYAWAKE: TechniqueSource = {
   url: "https://seesaawiki.jp/pencilpuzzle/d/%A4%D8%A4%E4%A4%EF%A4%B1%CD%D1%B8%EC%A4%CE%B4%F0%C1%C3%C3%CE%BC%B1%A6%C2",
 };
 
-/** An example board from rows of room letters, with the clue of each letter. */
-function heyawakeExample(rows: string[], clues: Record<string, number>, open: Side[] = []): TechniqueExample<HeyawakeProblem> {
+/** An example board from rows of room letters, with the clue of each letter, and "o" in `whites` for white cells. */
+function heyawakeExample(rows: string[], clues: Record<string, number>, open: Side[] = [], whites: string[] = []): TechniqueExample<HeyawakeProblem> {
   const grid = new Grid(rows[0].length, rows.length);
   const label = rows.join("");
   const borders = new Set<number>();
@@ -25,7 +25,8 @@ function heyawakeExample(rows: string[], clues: Record<string, number>, open: Si
   }
   const order = [...new Set(label)];
   const problem = createHeyawakeProblem(grid, borders, order.map((ch) => clues[ch] ?? -1));
-  return { problem, state: { cells: new Array(grid.cellCount).fill(UNKNOWN), edges: [], notes: [] }, open };
+  const cells = rows.flatMap((row, r) => [...row].map((_, c) => (whites[r]?.[c] === "o" ? WHITE : UNKNOWN)));
+  return { problem, state: { cells, edges: [], notes: [] }, open };
 }
 
 function setAll(cells: Iterable<number>, value: number): Change[] {
@@ -200,6 +201,25 @@ function binomial(n: number, k: number): number {
 }
 
 /**
+ * A run of white cells through three rooms that shading `blacks` in the room and leaving its other
+ * undecided cells white would make, or null.
+ */
+function threeRoomRun(problem: HeyawakeProblem, state: BoardState, room: Room, blacks: number[]): number[] | null {
+  const unknown = unknownCells(state, room.cells);
+  const placed = { ...state, cells: state.cells.slice() };
+  for (const c of unknown) placed.cells[c] = WHITE;
+  for (const c of blacks) placed.cells[c] = BLACK;
+  for (const c of unknown) {
+    if (placed.cells[c] !== WHITE) continue;
+    for (const horizontal of [true, false]) {
+      const run = whiteRun(problem, placed, c, horizontal);
+      if (run.borders >= 2) return run.cells;
+    }
+  }
+  return null;
+}
+
+/**
  * Enumerates placements of the missing black cells in a room that keep black cells apart and leave
  * no white cells running straight through three rooms, the rest of the room being white.
  */
@@ -211,19 +231,10 @@ export function placements(problem: HeyawakeProblem, state: BoardState, room: Ro
   if (need < 0 || need > cells.length || binomial(cells.length, need) > MAX_PLACEMENTS) return null;
   const blackIn = new Array<number>(cells.length).fill(0);
   const chosen: number[] = [];
-  const board = state.cells.slice();
-  const placed = { ...state, cells: board };
-  const runsThroughThreeRooms = () => {
-    for (const c of unknown) board[c] = WHITE;
-    for (const i of chosen) board[cells[i]] = BLACK;
-    const blocked = unknown.some((c) => board[c] === WHITE && [true, false].some((horizontal) => whiteRun(problem, placed, c, horizontal).borders >= 2));
-    for (const c of unknown) board[c] = UNKNOWN;
-    return blocked;
-  };
   let count = 0;
   const walk = (from: number) => {
     if (chosen.length === need) {
-      if (runsThroughThreeRooms()) return;
+      if (threeRoomRun(problem, state, room, chosen.map((i) => cells[i]))) return;
       count++;
       for (const i of chosen) blackIn[i]++;
       return;
@@ -239,6 +250,65 @@ export function placements(problem: HeyawakeProblem, state: BoardState, room: Ro
   return { count, blackIn, cells };
 }
 
+/**
+ * In a room that needs one more black cell, the cells it can take are narrowed down by the white
+ * runs a black cell elsewhere would leave through three rooms (the 1 theorems of Heyawake solvers,
+ * such as 前倒しの１ and 押し出しの１). A room with a larger number counts once the other black
+ * cells are in, and the hint says so first.
+ */
+const oneTheorem: HeyawakeTechnique = {
+  id: "heyawake.one-theorem",
+  name: "1 の定理",
+  kind: "pattern",
+  lookFor: "黒マスがあと 1 つだけ入る部屋で、部屋のそばに白マスが並んでいるところを探してみましょう。",
+  description:
+    "黒マスがあと 1 つだけ入る部屋で、部屋のある列を全部白マスにすると、外側の白マスとつながって 3 つの部屋にまたがってしまうことがあります。" +
+    "そのときは黒マスがその列のどこかに入るので、部屋のほかのマスは白マスに決まります。" +
+    "列の両端の外側が白マスの形は「前倒しの 1」、片側に白マスが続く形は「押し出しの 1」と呼ばれます。" +
+    "2 の部屋に黒マスがすでに 1 つあるときなど、黒マスがあと 1 つの部屋なら同じように使えます。",
+  example: () => heyawakeExample(["bbbbb", "baaab", "caaad", "eeeee"], { a: 1 }, ["top", "bottom", "left", "right"], ["", "", "o...o"]),
+  source: WIKI_HEYAWAKE,
+  difficulty: 4,
+  *find(problem, state) {
+    const { grid } = problem;
+    for (const room of problem.rooms) {
+      const blacks = countIn(state, room.cells, BLACK);
+      if (room.clue - blacks !== 1) continue;
+      const unknown = unknownCells(state, room.cells);
+      const candidates = unknown.filter((c) => grid.cellNeighbors[c].every((n) => state.cells[n] !== BLACK));
+      if (candidates.length < 2) continue;
+      const runs = new Map(candidates.map((c) => [c, threeRoomRun(problem, state, room, [c])]));
+      const allowed = candidates.filter((c) => !runs.get(c));
+      if (allowed.length === 0 || allowed.length === candidates.length) continue;
+      const outside = new Set([...runs.values()].flatMap((run) => (run ?? []).filter((c) => !room.cells.includes(c))));
+      const reduced = blacks > 0 || candidates.length < room.cells.length;
+      const room1 = blacks > 0 ? `A の部屋は ${room.clue} ですが、黒マスがすでに ${blacks} つあるので、黒マスはあと 1 つです。` : "A は 1 の部屋です。";
+      yield {
+        techniqueId: this.id,
+        pointers: [
+          { message: this.lookFor, highlights: [] },
+          reduced
+            ? {
+                message:
+                  (blacks > 0 ? `枠で囲んだマスは、${room.clue} の部屋のうち、まだ黒マスを置ける場所です。黒マスはすでに ${blacks} つあるので、ここに黒マスがあと 1 つ入ります。` : "枠で囲んだマスは、1 の部屋のうち、まだ黒マスを置ける場所です。") +
+                  "残り 1 つの黒マスをどこに置けるか、まわりの白マスから考えてみましょう。",
+                highlights: cellHighlights(candidates, "focus"),
+              }
+            : { message: "枠で囲んだ 1 の部屋で、黒マスをどこに置けるか、まわりの白マスから考えてみましょう。", highlights: cellHighlights(room.cells, "focus") },
+        ],
+        reasons: [
+          ...labeled("A", cellHighlights(room.cells, "reason")),
+          ...labeled("B", cellHighlights(allowed, "reason")),
+          ...labeled("C", cellHighlights(outside, "reason")),
+        ],
+        changes: [...setAll(allowed.length === 1 ? allowed : [], BLACK), ...setAll(unknown.filter((c) => !allowed.includes(c)), WHITE)],
+        guide: `${room1}B 以外に黒マスを置いたとき、部屋の白マスが C の白マスとつながって何部屋にまたがるか数えてみましょう`,
+        message: `${room1}B 以外に黒マスを置くと、部屋の白マスが C の白マスとつながって 3 つの部屋にまたがってしまうので、黒マスは B に入ります`,
+      };
+    }
+  },
+};
+
 const roomPlacement: HeyawakeTechnique = {
   id: "heyawake.room-placement",
   name: "部屋の中の黒マスの置き方",
@@ -247,7 +317,7 @@ const roomPlacement: HeyawakeTechnique = {
   description:
     "部屋に黒マスを置く方法は、黒マスを隣り合わせず、白マスを 3 つの部屋にまたがらせないように置こうとすると限られます。" +
     "考えられる置き方をすべて比べて、どの置き方でも黒マス（または白マス）になるマスを決めましょう。" +
-    "例えば 3×3 の部屋の 5 は、四隅と中央が黒マスになります。1 の部屋で、両隣の白マスのために黒マスの入る列が決まる形は「1 の定理」とも呼ばれます。",
+    "例えば 3×3 の部屋の 5 は、四隅と中央が黒マスになります。",
   example: () => heyawakeExample(["bbbbb", "baaab", "baaab", "baaab", "bbbbb"], { a: 5 }, ["top", "bottom", "left", "right"]),
   difficulty: 5,
   *find(problem, state) {
@@ -519,5 +589,6 @@ export const heyawakeTechniques: HeyawakeTechnique[] = [
   whiteCross,
   besideFoot,
   connectivity,
+  oneTheorem,
   roomPlacement,
 ];
