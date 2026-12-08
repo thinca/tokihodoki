@@ -200,15 +200,21 @@ function binomial(n: number, k: number): number {
   return result;
 }
 
+/** The board with `blacks` shaded in the room and its other undecided cells white. */
+function withPlacement(state: BoardState, room: Room, blacks: number[]): BoardState {
+  const placed = { ...state, cells: state.cells.slice() };
+  for (const c of unknownCells(state, room.cells)) placed.cells[c] = WHITE;
+  for (const c of blacks) placed.cells[c] = BLACK;
+  return placed;
+}
+
 /**
  * A run of white cells through three rooms that shading `blacks` in the room and leaving its other
  * undecided cells white would make, or null.
  */
 function threeRoomRun(problem: HeyawakeProblem, state: BoardState, room: Room, blacks: number[]): number[] | null {
   const unknown = unknownCells(state, room.cells);
-  const placed = { ...state, cells: state.cells.slice() };
-  for (const c of unknown) placed.cells[c] = WHITE;
-  for (const c of blacks) placed.cells[c] = BLACK;
+  const placed = withPlacement(state, room, blacks);
   for (const c of unknown) {
     if (placed.cells[c] !== WHITE) continue;
     for (const horizontal of [true, false]) {
@@ -220,8 +226,9 @@ function threeRoomRun(problem: HeyawakeProblem, state: BoardState, room: Room, b
 }
 
 /**
- * Enumerates placements of the missing black cells in a room that keep black cells apart and leave
- * no white cells running straight through three rooms, the rest of the room being white.
+ * Enumerates placements of the missing black cells in a room that keep black cells apart, leave
+ * no white cells running straight through three rooms and do not cut the white cells apart, the
+ * rest of the room being white.
  */
 export function placements(problem: HeyawakeProblem, state: BoardState, room: Room): { count: number; blackIn: number[]; cells: number[] } | null {
   const { grid } = problem;
@@ -234,7 +241,8 @@ export function placements(problem: HeyawakeProblem, state: BoardState, room: Ro
   let count = 0;
   const walk = (from: number) => {
     if (chosen.length === need) {
-      if (threeRoomRun(problem, state, room, chosen.map((i) => cells[i]))) return;
+      const blacks = chosen.map((i) => cells[i]);
+      if (threeRoomRun(problem, state, room, blacks) || !whitesConnected(problem, withPlacement(state, room, blacks))) return;
       count++;
       for (const i of chosen) blackIn[i]++;
       return;
@@ -315,7 +323,7 @@ const roomPlacement: HeyawakeTechnique = {
   kind: "pattern",
   lookFor: "黒マスの置き方が限られる部屋を探してみましょう。マスの数のわりに数字が大きい部屋や、まわりの白マスに挟まれた部屋がねらい目です。",
   description:
-    "部屋に黒マスを置く方法は、黒マスを隣り合わせず、白マスを 3 つの部屋にまたがらせないように置こうとすると限られます。" +
+    "部屋に黒マスを置く方法は、黒マスを隣り合わせず、白マスを 3 つの部屋にまたがらせず、白マスを分断しないように置こうとすると限られます。" +
     "考えられる置き方をすべて比べて、どの置き方でも黒マス（または白マス）になるマスを決めましょう。" +
     "例えば 3×3 の部屋の 5 は、四隅と中央が黒マスになります。",
   example: () => heyawakeExample(["bbbbb", "baaab", "baaab", "baaab", "bbbbb"], { a: 5 }, ["top", "bottom", "left", "right"]),
@@ -338,11 +346,11 @@ const roomPlacement: HeyawakeTechnique = {
         pointers: pointTo(this.lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋に、黒マスを置く方法を考えてみましょう。"),
         reasons: labeled("A", cellHighlights(room.cells, "reason")),
         changes: [...setAll(blacks, BLACK), ...setAll(whites, WHITE)],
-        guide: "A の部屋に黒マスを置く方法を、黒マスが隣り合わず白マスが 3 つの部屋にまたがらないものに絞って挙げ、? がどうなるか比べてみましょう",
+        guide: "A の部屋に黒マスを置く方法を、黒マスが隣り合わず、白マスが 3 つの部屋にまたがらず、分断もされないものに絞って挙げ、? がどうなるか比べてみましょう",
         message:
           result.count === 1
-            ? "A の部屋に、黒マスを隣り合わせず、白マスを 3 つの部屋にまたがらせないように黒マスを置く方法は 1 通りしかありません"
-            : `A の部屋に、黒マスを隣り合わせず、白マスを 3 つの部屋にまたがらせないように黒マスを置く方法は ${result.count} 通りあり、どの置き方でも ? は同じになります`,
+            ? "A の部屋に、黒マスを隣り合わせず、白マスを 3 つの部屋にまたがらせず、分断もしないように黒マスを置く方法は 1 通りしかありません"
+            : `A の部屋に、黒マスを隣り合わせず、白マスを 3 つの部屋にまたがらせず、分断もしないように黒マスを置く方法は ${result.count} 通りあり、どの置き方でも ? は同じになります`,
       };
     }
   },
