@@ -33,6 +33,11 @@ export function hintLevels(hint: Hint): number {
   }
 }
 
+function contradictionFoundIn(steps: number, cases: number): string {
+  if (cases > 0) return `${steps > 0 ? `${steps} 手ほど進めて、` : ""}${cases} 通りの場合を順に確かめると矛盾が見つかるはずです。`;
+  return steps > 0 ? `${steps} 手ほど進めると矛盾が見つかるはずです。` : "すぐに矛盾が見つかるはずです。";
+}
+
 /** How many steps the level goes through, one at a time. */
 export function hintSteps(hint: Hint, level: number): number {
   if (hint.type === "hypothesis") {
@@ -221,7 +226,7 @@ export function presentHint(
             `${ASSUMPTION_LABEL} を${describe(def, assumption.layer, assumption.value)}だと仮定して、基本ルールや定石で進めてみましょう。`,
             ...firstStepParagraph(def, steps[0]),
             // Counted as the steps of the next level, which shows the contradiction after the last one.
-            steps.length === 0 ? "すぐに矛盾が見つかるはずです。" : `${steps.length} 手ほど進めると矛盾が見つかるはずです。`,
+            contradictionFoundIn(steps.length, hypothesis.contradiction.cases?.length ?? 0),
           ],
           highlights: assumed,
           techniqueIds: [],

@@ -1222,7 +1222,7 @@ export class App {
     back.disabled = hint.level === 1;
     back.addEventListener("click", () => this.previousHint());
     const controls = this.hintControls(levels > 1 ? `ヒント ${hint.level} / ${levels}` : "ヒント", back);
-    if (steps) controls.append(el("div", { class: "steps" }, el("span", {}, `${steps.current} / ${steps.total} 手`)));
+    if (steps) controls.append(el("div", { class: "steps" }, el("span", {}, `${steps.current} / ${steps.total}`)));
     const children: Node[] = [controls, el("h3", {}, view.title), ...view.paragraphs.map((p) => el("p", {}, p))];
     const technique = view.explains ? this.session!.def.techniques.find((t) => t.id === view.explains) : undefined;
     if (technique) children.push(...sourceOf(technique));
