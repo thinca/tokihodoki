@@ -1,6 +1,7 @@
 import type { SolveResult } from "../../core/engine.ts";
-import { SatSolver, addExactly, negative, positive, solveUniquely, type Literal } from "../../core/sat.ts";
+import { SatSolver, addCount, negative, positive, solveUniquely } from "../../core/sat.ts";
 import type { BoardState } from "../../core/types.ts";
+import { apartCuts, satSolveResult } from "../common.ts";
 import { BLACK, WHITE, type HeyawakeProblem } from "./model.ts";
 
 /**
@@ -23,7 +24,7 @@ export function solveHeyawake(problem: HeyawakeProblem, initial: BoardState, tim
     for (const n of grid.cellNeighbors[c]) if (n > c) solver.addClause([negative(c), negative(n)]);
   }
   for (const room of rooms) {
-    if (room.clue >= 0) addExactly(solver, room.cells.map(positive), room.clue);
+    if (room.clue >= 0) addCount(solver, room.cells.map(positive), room.clue, room.clue);
   }
   const lines = [
     ...Array.from({ length: grid.rows }, (_, r) => Array.from({ length: grid.cols }, (_, c) => grid.cell(r, c))),
@@ -35,38 +36,10 @@ export function solveHeyawake(problem: HeyawakeProblem, initial: BoardState, tim
       solver.addClause(line.slice(borders[k], borders[k + 1] + 2).map(positive));
     }
   }
-  const result = solveUniquely(solver, cells, (shaded) => separated(problem, cells.map((c) => shaded(c))), deadline);
-  const state = (values: boolean[]): BoardState => ({
+  const result = solveUniquely(solver, cells, (shaded) => apartCuts(grid, (c) => !shaded(c), negative), deadline);
+  return satSolveResult(result, initial, (values) => ({
     cells: values.map((black) => (black ? BLACK : WHITE)),
     edges: initial.edges.slice(),
     notes: initial.notes.slice(),
-  });
-  return { status: result.status, state: result.values && result.status !== "stuck" ? state(result.values) : initial, hypotheses: 0 };
-}
-
-/**
- * Clauses ruling out the unshaded cells falling apart as they do: for each group but the largest,
- * one of the shaded cells around it must be unshaded.
- */
-function separated({ grid }: HeyawakeProblem, shaded: boolean[]): Literal[][] {
-  const group = new Int32Array(grid.cellCount).fill(-1);
-  const groups: number[][] = [];
-  for (let start = 0; start < grid.cellCount; start++) {
-    if (shaded[start] || group[start] >= 0) continue;
-    const members = [start];
-    group[start] = groups.length;
-    for (let i = 0; i < members.length; i++) {
-      for (const n of grid.cellNeighbors[members[i]]) {
-        if (shaded[n] || group[n] >= 0) continue;
-        group[n] = groups.length;
-        members.push(n);
-      }
-    }
-    groups.push(members);
-  }
-  if (groups.length <= 1) return [];
-  const largest = groups.reduce((a, b) => (b.length > a.length ? b : a));
-  return groups
-    .filter((members) => members !== largest)
-    .map((members) => [...new Set(members.flatMap((c) => grid.cellNeighbors[c].filter((n) => shaded[n])))].map(negative));
+  }));
 }

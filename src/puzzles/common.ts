@@ -1,5 +1,7 @@
+import type { SolveResult } from "../core/engine.ts";
 import type { Grid } from "../core/grid.ts";
-import type { Highlight, HintPointer, InputAction, InputHandler, Layer, Problem, ViewContext } from "../core/types.ts";
+import { negate, type Literal, type UniqueSolveResult } from "../core/sat.ts";
+import type { BoardState, Highlight, HintPointer, InputAction, InputHandler, Layer, Problem, ViewContext } from "../core/types.ts";
 import type { SvgBuilder } from "../ui/svg.ts";
 
 export function drawGridLines(svg: SvgBuilder, grid: Grid): void {
@@ -94,4 +96,50 @@ export function sortByKey<T>(items: T[], keyOf: (item: T) => number[]): T[] {
     return 0;
   });
   return keyed.map(({ item }) => item);
+}
+
+/** Groups of the cells for which `member` holds, joined through their sides. */
+export function cellGroups(grid: Grid, member: (cell: number) => boolean): number[][] {
+  const seen = new Uint8Array(grid.cellCount);
+  const groups: number[][] = [];
+  for (let start = 0; start < grid.cellCount; start++) {
+    if (seen[start] || !member(start)) continue;
+    const cells = [start];
+    seen[start] = 1;
+    for (let i = 0; i < cells.length; i++) {
+      for (const n of grid.cellNeighbors[cells[i]]) {
+        if (seen[n] || !member(n)) continue;
+        seen[n] = 1;
+        cells.push(n);
+      }
+    }
+    groups.push(cells);
+  }
+  return groups;
+}
+
+/**
+ * Clauses for the SAT solver ruling out the cells for which `member` holds falling apart as they
+ * do: a group cut off by the cells around it must lose a cell, or one of those cells must join
+ * the group, by `join`, or the group it is cut off from must lose a cell. A group with a cell for
+ * which `rooted` holds is joined already, to what is always there, such as the outside of the
+ * board; without `rooted`, the largest group is the one the others are cut off from.
+ */
+export function apartCuts(grid: Grid, member: (cell: number) => boolean, join: (cell: number) => Literal, rooted?: (cell: number) => boolean): Literal[][] {
+  const groups = cellGroups(grid, member);
+  const largest = groups.reduce<number[] | null>((a, b) => (a && a.length >= b.length ? a : b), null);
+  const leave = (cell: number) => negate(join(cell));
+  return groups
+    .filter((cells) => (rooted ? !cells.some(rooted) : cells !== largest))
+    .map((cells) => [
+      ...cells.map(leave),
+      ...[...new Set(cells.flatMap((c) => grid.cellNeighbors[c].filter((n) => !member(n))))].map(join),
+      ...(rooted ? [] : [leave(largest![0])]),
+    ]);
+}
+
+/** The result of a puzzle solved by the SAT solver, with its values put back on the board. */
+export function satSolveResult(result: UniqueSolveResult, initial: BoardState, board: (values: boolean[]) => BoardState): SolveResult {
+  const solved = result.values && result.status !== "stuck";
+  return { status: result.status, state: solved ? board(result.values!) : initial, hypotheses: 0 };
 }

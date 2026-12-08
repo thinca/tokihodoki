@@ -15,6 +15,7 @@ import {
   type Regions,
 } from "./model.ts";
 import { nurikabeTechniques } from "./techniques.ts";
+import { solveNurikabe } from "./solver.ts";
 
 function findContradiction(problem: NurikabeProblem, state: BoardState): Contradiction | null {
   for (const block of blocks2x2(problem)) {
@@ -171,6 +172,7 @@ export const nurikabe: PuzzleDefinition<NurikabeProblem> = {
   check,
   assumptionCandidates,
   describeAssumption,
+  solveAnswer: solveNurikabe,
   completeSolution(_problem, state) {
     return { cells: state.cells.map((v) => (v === UNKNOWN ? WHITE : v)), edges: state.edges.slice(), notes: state.notes.slice() };
   },

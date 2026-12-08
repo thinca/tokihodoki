@@ -1,5 +1,5 @@
 import { decodeBoard, encodeBoard } from "../core/board-code.ts";
-import { findHint, findMistakes, highlightsOfChanges, solve, type Hint, type SolveResult } from "../core/engine.ts";
+import { findHint, findMistakes, highlightsOfChanges, type Hint, type SolveResult } from "../core/engine.ts";
 import { hintLevels, hintSteps, presentHint, type HintView } from "../core/hint-presenter.ts";
 import { PlayHistory, type PlayRecord, type SavedProgress } from "../core/play-history.ts";
 import { TIME_PRECISIONS, decodeRecord, encodeRecord, replay, type TimePrecision } from "../core/play-record.ts";
@@ -911,7 +911,7 @@ export class App {
   private solution(): { board: BoardState } | { reason: string } {
     const session = this.session!;
     const { def, problem } = session;
-    session.solveResult ??= def.solveQuickly?.(problem, def.createState(problem), SOLVE_TIME_LIMIT_MS) ?? solve(def, problem, def.createState(problem));
+    session.solveResult ??= def.solveAnswer(problem, def.createState(problem), SOLVE_TIME_LIMIT_MS);
     const { status, state } = session.solveResult;
     if (status === "solved") return { board: state };
     return { reason: status === "multiple" ? "この問題は答えが 1 つに決まりません" : "この問題の解を求められませんでした" };

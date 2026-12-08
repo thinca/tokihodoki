@@ -232,10 +232,10 @@ export interface PuzzleDefinition<P extends Problem = Problem> {
   /** Changes that follow from the given ones and are made along with them (e.g. notes ruled out by a placed digit). */
   impliedChanges?(problem: P, state: BoardState, changes: Change[]): Change[];
   /**
-   * Solves faster than following the techniques, for the answer and the mistake check, which need
-   * the solution only. Without it, the techniques and assumptions of the hints are followed.
+   * Solves for the answer and the mistake check, which need the solution only, not a way a player
+   * would follow: faster than the techniques and assumptions of the hints on large boards.
    */
-  solveQuickly?(problem: P, state: BoardState, timeLimitMs: number): SolveResult;
+  solveAnswer(problem: P, state: BoardState, timeLimitMs: number): SolveResult;
   /** Fills undecided elements of a solved board with their implied values (e.g. "no line"). */
   completeSolution(problem: P, state: BoardState): BoardState;
 

@@ -200,7 +200,7 @@ export const heyawake: PuzzleDefinition<HeyawakeProblem> = {
   check,
   assumptionCandidates,
   describeAssumption,
-  solveQuickly: solveHeyawake,
+  solveAnswer: solveHeyawake,
   completeSolution(_problem, state) {
     return { cells: state.cells.map((v) => (v === UNKNOWN ? WHITE : v)), edges: state.edges.slice(), notes: state.notes.slice() };
   },

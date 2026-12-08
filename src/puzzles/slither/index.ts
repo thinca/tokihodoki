@@ -15,6 +15,7 @@ import {
 } from "./model.ts";
 import { answerClass, nextMarkValue, labeled, sortByKey } from "../common.ts";
 import { slitherTechniques } from "./techniques.ts";
+import { solveSlither } from "./solver.ts";
 
 function findContradiction({ grid, clues }: SlitherProblem, state: BoardState): Contradiction | null {
   for (let v = 0; v < grid.vertexCount; v++) {
@@ -221,6 +222,7 @@ export const slither: PuzzleDefinition<SlitherProblem> = {
   check,
   assumptionCandidates,
   describeAssumption,
+  solveAnswer: solveSlither,
   completeSolution(_problem, state) {
     return { cells: state.cells.slice(), edges: state.edges.map((v) => (v === UNKNOWN ? CROSS : v)), notes: state.notes.slice() };
   },

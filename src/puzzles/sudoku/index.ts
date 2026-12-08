@@ -4,6 +4,7 @@ import { cloneState, type AssumptionCandidate, type BoardState, type Change, typ
 import { answerClass, cellHighlights, drawGridLines } from "../common.ts";
 import { EMPTY, candidates, createSudokuProblem, houseLabel, type SudokuProblem } from "./model.ts";
 import { sudokuTechniques } from "./techniques.ts";
+import { solveSudoku } from "./solver.ts";
 
 function duplicates(problem: SudokuProblem, state: BoardState): Contradiction[] {
   const errors: Contradiction[] = [];
@@ -166,6 +167,7 @@ export const sudoku: PuzzleDefinition<SudokuProblem> = {
   check,
   assumptionCandidates,
   describeAssumption,
+  solveAnswer: solveSudoku,
   completeSolution(_problem, state) {
     return cloneState(state);
   },
