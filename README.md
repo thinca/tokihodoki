@@ -17,6 +17,7 @@ A sudoku can also be pasted as its 81 cells, row by row, with `.` or `0` for bla
 Prefixing the query with `debug=1&` (`index.html?debug=1&slither/5/5/cbcbcddad`, or `index.html?debug=1` alone), the form of options pzprjs also accepts, shows debugging features: 答えを見る (show the answer) and a menu of the samples in the header. Otherwise the samples, which are meant for trying the app out, are listed on the first screen and in the dialog about the app.
 Progress is saved in `localStorage` per puzzle.
 "盤面を共有" copies a URL carrying the board after `#` (`src/core/board-code.ts`), so that others can open the puzzle as it is being solved. Opening it replaces the progress of the puzzle, after a confirmation if the progress differs, and the board is then dropped from the address. Trial values are shared as ordinary ones.
+The moves leading to the board are recorded with the progress, undone ones left out, and trials entered, accepted and rejected included (`PlayHistory.record`). "手順を再生" replays them, and "手順を共有" copies a URL replaying them (`src/core/play-record.ts`), with the time of each move as finely as the player chooses, from none to milliseconds; finer times make longer URLs. A shared replay can be taken over as the progress from any move. Reloading the page resumes a replay where it was: a shared record stays in the URL while replaying, and the position is kept in the state of the page history.
 
 Supported puzzles: Slitherlink (`slither`), Nurikabe (`nurikabe`), Sudoku (`sudoku`), Heyawake (`heyawake`).
 

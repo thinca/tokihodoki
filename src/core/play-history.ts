@@ -9,63 +9,100 @@ export interface TrialStage {
   undoDepth: number;
 }
 
+/**
+ * A step of the way the board was solved. `time` is the play time in milliseconds when it was made.
+ * Changes are those the player made; changes they imply (`impliedChanges`) are left out.
+ */
+export type Move = { kind: "changes"; time: number; changes: Change[] } | { kind: "trial" | "accept" | "reject"; time: number };
+
+/** The way the board was solved: the moves that lead from `origin` to the board. */
+export interface PlayRecord {
+  origin: BoardState;
+  moves: Move[];
+}
+
 interface Snapshot {
   state: BoardState;
   trials: TrialStage[];
+  moves: Move[];
 }
 
 export interface SavedProgress {
   state: BoardState;
   trials: { base: BoardState; start: Change | null }[];
+  record?: PlayRecord;
 }
 
 /**
  * The player's board with undo / redo and nested trials ("仮置き").
  * Trials behave like pzprjs: values entered during a trial are marked, and each stage can be rejected
  * to restore the board at its start, or all stages accepted at once.
+ *
+ * The moves leading to the board are recorded along with it. Undone moves leave the record, so that
+ * it tells the way to the board rather than every attempt.
  */
 export class PlayHistory {
   state: BoardState;
   trials: TrialStage[] = [];
+  /** Play time in milliseconds, given to the moves recorded. */
+  clock: () => number = () => 0;
+  private origin: BoardState;
+  private moves: Move[] = [];
   private undoStack: Snapshot[] = [];
   private redoStack: Snapshot[] = [];
 
   constructor(state: BoardState) {
     this.state = state;
+    this.origin = cloneState(state);
   }
 
   static restore(saved: SavedProgress): PlayHistory {
     const history = new PlayHistory(saved.state);
     history.trials = saved.trials.map((t) => ({ base: t.base, start: t.start, undoDepth: 0 }));
+    // Progress saved before records existed starts its record from where it was.
+    if (saved.record) {
+      history.origin = saved.record.origin;
+      history.moves = saved.record.moves;
+    }
     return history;
   }
 
   save(): SavedProgress {
-    return { state: this.state, trials: this.trials.map(({ base, start }) => ({ base, start })) };
+    return { state: this.state, trials: this.trials.map(({ base, start }) => ({ base, start })), record: this.record };
+  }
+
+  get record(): PlayRecord {
+    return { origin: this.origin, moves: this.moves };
   }
 
   /**
    * @param newStep Whether the changes start a new undo step.
+   * @param implied Changes following from `changes`, applied but not recorded.
    * @returns Whether anything changed.
    */
-  apply(changes: Change[], newStep: boolean): boolean {
+  apply(changes: Change[], newStep: boolean, implied: Change[] = []): boolean {
     const effective = changes.filter((ch) => this.state[ch.layer][ch.index] !== ch.value);
     if (effective.length === 0) return false;
     if (newStep) {
       this.undoStack.push(this.snapshot());
       this.redoStack = [];
     }
-    for (const ch of effective) this.state[ch.layer][ch.index] = ch.value;
+    const last = this.moves.at(-1);
+    if (!newStep && last?.kind === "changes") last.changes.push(...effective);
+    else this.addMove({ kind: "changes", time: this.clock(), changes: effective });
+    for (const ch of [...effective, ...implied]) this.state[ch.layer][ch.index] = ch.value;
     const stage = this.trials.at(-1);
     if (stage && !stage.start) stage.start = effective[0];
     return true;
   }
 
-  /** Replaces the whole board as one undo step. */
-  replace(state: BoardState): void {
+  /** Starts over from the board as one undo step. The record starts over too. */
+  restart(state: BoardState): void {
     this.undoStack.push(this.snapshot());
     this.redoStack = [];
     this.state = state;
+    this.origin = cloneState(state);
+    this.moves = [];
   }
 
   get canUndo(): boolean {
@@ -105,14 +142,24 @@ export class PlayHistory {
     if (!this.canEnterTrial) return false;
     this.redoStack = [];
     this.trials.push({ base: cloneState(this.state), start: null, undoDepth: this.undoStack.length });
+    this.addMove({ kind: "trial", time: this.clock() });
     return true;
   }
 
-  /** Keeps everything entered in all stages. */
+  /**
+   * Keeps everything entered in all stages. The boards undo goes back to lose their trials, so their
+   * records get the acceptance as well.
+   */
   acceptTrial(): void {
+    if (this.trials.length === 0) return;
+    const accept: Move = { kind: "accept", time: this.clock() };
     this.trials = [];
-    for (const snapshot of this.undoStack) snapshot.trials = [];
+    for (const snapshot of this.undoStack) {
+      if (snapshot.trials.length > 0) snapshot.moves = [...snapshot.moves, accept];
+      snapshot.trials = [];
+    }
     this.redoStack = [];
+    this.addMove(accept);
   }
 
   /** Discards the current stage only. */
@@ -122,6 +169,7 @@ export class PlayHistory {
     this.state = cloneState(stage.base);
     this.undoStack.length = Math.min(this.undoStack.length, stage.undoDepth);
     this.redoStack = [];
+    this.addMove({ kind: "reject", time: this.clock() });
   }
 
   isTrial(layer: Layer, index: number): boolean {
@@ -129,12 +177,18 @@ export class PlayHistory {
     return first !== undefined && this.state[layer][index] !== first.base[layer][index];
   }
 
+  /** Moves are appended to a new array, as snapshots share the arrays of earlier records. */
+  private addMove(move: Move): void {
+    this.moves = [...this.moves, move];
+  }
+
   private snapshot(): Snapshot {
-    return { state: cloneState(this.state), trials: this.trials.map((t) => ({ ...t })) };
+    return { state: cloneState(this.state), trials: this.trials.map((t) => ({ ...t })), moves: this.moves };
   }
 
   private restoreSnapshot(snapshot: Snapshot): void {
     this.state = snapshot.state;
     this.trials = snapshot.trials;
+    this.moves = snapshot.moves;
   }
 }

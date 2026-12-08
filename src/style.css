@@ -130,7 +130,8 @@ main {
   font-size: 0.95rem;
 }
 
-#about {
+#about,
+.modal {
   max-width: min(36rem, calc(100vw - 2rem));
   max-height: calc(100dvh - 2rem);
   padding: 1rem 1.25rem;
@@ -141,11 +142,13 @@ main {
   font-size: 0.92rem;
 }
 
-#about::backdrop {
+#about::backdrop,
+.modal::backdrop {
   background: rgba(0, 0, 0, 0.35);
 }
 
-#about h2 {
+#about h2,
+.modal h2 {
   margin: 0 0 0.5rem;
   font-size: 1.15rem;
 }
@@ -173,6 +176,57 @@ main {
 #about form {
   margin-top: 1rem;
   text-align: right;
+}
+
+#share-record fieldset {
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  margin: 0.75rem 0 0.25rem;
+}
+
+#share-precisions label {
+  display: block;
+  padding: 0.15rem 0;
+}
+
+#share-precisions .length {
+  color: #777;
+  font-size: 0.85em;
+}
+
+.modal .note {
+  margin: 0.25rem 0;
+  color: #666;
+  font-size: 0.85em;
+}
+
+.dialog-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+body.replaying #controls,
+body.replaying #trial-controls {
+  display: none;
+}
+
+.replay-steps {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin: 0.5rem 0;
+}
+
+.replay-steps input[type="range"] {
+  flex: 1;
+  min-width: 0;
+}
+
+.replay-status {
+  margin: 0.25rem 0;
+  font-variant-numeric: tabular-nums;
 }
 
 #side {

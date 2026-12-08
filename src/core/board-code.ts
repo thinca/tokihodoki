@@ -6,65 +6,91 @@ import type { BoardState, Layer, Problem, PuzzleDefinition } from "./types.ts";
  * Only elements the player can change are written. Every number goes into one big integer in mixed
  * radix, so that no bit is wasted on byte boundaries: per layer, the radix the values need, then
  * either every value or, when most of them are undecided, which elements are decided (as the rank
- * of their combination) and their values. The integer is written in base64url digits.
+ * of their combination) and their values. The integer is written in base64url digits after a
+ * character telling what the text holds.
  *
  * Not the 81 characters a fragment allows unencoded: they would shorten the text by only about 5%,
  * while chat apps and Markdown end links at characters such as ")", "'" or "!".
  */
 const DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 const BASE = BigInt(DIGITS.length);
-const VERSION = "1";
-const LAYERS: Layer[] = ["cells", "edges", "notes"];
-/** Radices are written as their bit length, then the bits below the leading one. */
+const BOARD = "1";
+export const LAYERS: Layer[] = ["cells", "edges", "notes"];
+/** Numbers are written as their bit length, then the bits below the leading one. */
 const MAX_BITS = 32;
 
-class Writer {
+export class Writer {
   private digits: [bigint, bigint][] = [];
 
   put(value: number | bigint, radix: number | bigint): void {
     this.digits.push([BigInt(value), BigInt(radix)]);
   }
 
+  /** A number of any size, longer the larger it is. Below 2^`maxBits`, as both sides agree. */
+  putUint(n: number, maxBits = MAX_BITS): void {
+    const bits = n === 0 ? 0 : n.toString(2).length;
+    this.put(bits, maxBits + 1);
+    if (bits > 1) this.put(n - 2 ** (bits - 1), 2 ** (bits - 1));
+  }
+
   /** The first digit put is the least significant, so that trailing zeros cost nothing. */
-  toBigInt(): bigint {
+  toText(kind: string): string {
     let n = 0n;
     for (let i = this.digits.length - 1; i >= 0; i--) {
       const [value, radix] = this.digits[i];
       n = n * radix + value;
     }
-    return n;
+    let text = "";
+    while (n > 0n) {
+      text = DIGITS[Number(n % BASE)] + text;
+      n /= BASE;
+    }
+    return kind + text;
   }
 }
 
-class Reader {
+/** Bits `putUint` spends on `n`. */
+export function uintBits(n: number, maxBits = MAX_BITS): number {
+  const bits = n === 0 ? 0 : n.toString(2).length;
+  return Math.log2(maxBits + 1) + Math.max(bits - 1, 0);
+}
+
+export class Reader {
   private n: bigint;
 
-  constructor(n: bigint) {
+  private constructor(n: bigint) {
     this.n = n;
+  }
+
+  /** A reader of the text written by `Writer.toText` with the kind, or null for another text. */
+  static of(text: string, kind: string): Reader | null {
+    if (!text.startsWith(kind)) return null;
+    let n = 0n;
+    for (const ch of text.slice(kind.length)) {
+      const digit = DIGITS.indexOf(ch);
+      if (digit < 0) return null;
+      n = n * BASE + BigInt(digit);
+    }
+    return new Reader(n);
   }
 
   take(radix: number | bigint): bigint {
     const r = BigInt(radix);
+    if (r <= 0n) throw new Error("Bad radix");
     const value = this.n % r;
     this.n /= r;
     return value;
   }
 
-  get rest(): bigint {
-    return this.n;
+  takeUint(maxBits = MAX_BITS): number {
+    const bits = Number(this.take(maxBits + 1));
+    if (bits <= 1) return bits;
+    return 2 ** (bits - 1) + Number(this.take(2 ** (bits - 1)));
   }
-}
 
-function putRadix(w: Writer, radix: number): void {
-  const bits = radix.toString(2).length;
-  w.put(bits, MAX_BITS + 1);
-  w.put(radix - 2 ** (bits - 1), 2 ** (bits - 1));
-}
-
-function takeRadix(r: Reader): number {
-  const bits = Number(r.take(MAX_BITS + 1));
-  if (bits === 0) throw new Error("No radix");
-  return 2 ** (bits - 1) + Number(r.take(2 ** (bits - 1)));
+  get done(): boolean {
+    return this.n === 0n;
+  }
 }
 
 function binomial(n: number, k: number): bigint {
@@ -113,17 +139,17 @@ function positionsOf(rank: bigint, k: number, n: number): number[] {
   return positions.reverse();
 }
 
-function editable<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, layer: Layer): number[] {
+/** Indices of the elements of the layer the player can change. */
+export function editableIndices<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, layer: Layer): number[] {
   return state[layer].flatMap((_, i) => (def.isEditable(problem, layer, i) ? [i] : []));
 }
 
-export function encodeBoard<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState): string {
-  const w = new Writer();
+export function writeBoard<P extends Problem>(w: Writer, def: PuzzleDefinition<P>, problem: P, state: BoardState): void {
   for (const layer of LAYERS) {
-    const values = editable(def, problem, state, layer).map((i) => state[layer][i]);
+    const values = editableIndices(def, problem, state, layer).map((i) => state[layer][i]);
     if (values.length === 0) continue;
     const radix = Math.max(0, ...values) + 1;
-    putRadix(w, radix);
+    w.putUint(radix);
     if (radix === 1) continue;
     const decided = values.flatMap((v, i) => (v !== 0 ? [i] : []));
     const n = values.length;
@@ -139,43 +165,43 @@ export function encodeBoard<P extends Problem>(def: PuzzleDefinition<P>, problem
       for (const v of values) w.put(v, radix);
     }
   }
-  let n = w.toBigInt();
-  let text = "";
-  while (n > 0n) {
-    text = DIGITS[Number(n % BASE)] + text;
-    n /= BASE;
+}
+
+/** Throws if the numbers do not make a board. */
+export function readBoard<P extends Problem>(r: Reader, def: PuzzleDefinition<P>, problem: P): BoardState {
+  const state = def.createState(problem);
+  for (const layer of LAYERS) {
+    const indices = editableIndices(def, problem, state, layer);
+    if (indices.length === 0) continue;
+    const radix = r.takeUint();
+    if (radix === 0) throw new Error("Bad radix");
+    if (radix === 1) continue;
+    const count = indices.length;
+    if (r.take(2) === 1n) {
+      const k = Number(r.take(count + 1));
+      const positions = positionsOf(r.take(binomial(count, k)), k, count);
+      for (const p of positions) state[layer][indices[p]] = Number(r.take(radix - 1)) + 1;
+    } else {
+      for (const i of indices) state[layer][i] = Number(r.take(radix));
+    }
   }
-  return VERSION + text;
+  return state;
+}
+
+export function encodeBoard<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState): string {
+  const w = new Writer();
+  writeBoard(w, def, problem, state);
+  return w.toText(BOARD);
 }
 
 /** The board written by `encodeBoard`, or null if the text is not one for this problem. */
 export function decodeBoard<P extends Problem>(def: PuzzleDefinition<P>, problem: P, text: string): BoardState | null {
-  if (!text.startsWith(VERSION)) return null;
-  let n = 0n;
-  for (const ch of text.slice(VERSION.length)) {
-    const digit = DIGITS.indexOf(ch);
-    if (digit < 0) return null;
-    n = n * BASE + BigInt(digit);
-  }
-  const state = def.createState(problem);
-  const r = new Reader(n);
+  const r = Reader.of(text, BOARD);
+  if (!r) return null;
   try {
-    for (const layer of LAYERS) {
-      const indices = editable(def, problem, state, layer);
-      if (indices.length === 0) continue;
-      const radix = takeRadix(r);
-      if (radix === 1) continue;
-      const count = indices.length;
-      if (r.take(2) === 1n) {
-        const k = Number(r.take(count + 1));
-        const positions = positionsOf(r.take(binomial(count, k)), k, count);
-        for (const p of positions) state[layer][indices[p]] = Number(r.take(radix - 1)) + 1;
-      } else {
-        for (const i of indices) state[layer][i] = Number(r.take(radix));
-      }
-    }
+    const state = readBoard(r, def, problem);
+    return r.done ? state : null;
   } catch {
     return null;
   }
-  return r.rest === 0n ? state : null;
 }

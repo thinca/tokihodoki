@@ -38,6 +38,8 @@
           <div id="more-menu" popover>
             <button id="btn-reset" type="button">最初から</button>
             <button id="btn-share" type="button" title="今の盤面を開く URL をコピーします">盤面を共有</button>
+            <button id="btn-replay" type="button" title="この盤面まで解いた手順を再生します">手順を再生</button>
+            <button id="btn-share-record" type="button" title="この盤面まで解いた手順を再生する URL をコピーします">手順を共有</button>
             <button id="btn-check" type="button">答え合わせ</button>
             <button id="btn-mistakes" type="button">ミスチェック</button>
             <button id="btn-answer" type="button" class="debug">答えを見る</button>
@@ -78,6 +80,7 @@
         <li>仮置きモード: 試しに置いた手を色を変えて記録し、まとめて確定や破棄ができます。</li>
         <li>メモ（数独）: 入る数字の候補を小さく書き込めます。数字を入れると、同じタテ列・ヨコ列・ブロックのメモからその数字が消えます。</li>
         <li>盤面を共有: 今の盤面を開く URL をコピーします。仮置きの手も、ふつうの手として共有されます。</li>
+        <li>手順の再生と共有: 今の盤面まで解いた手順を、仮置きも含めて再生できます。取り消した手は含まれません。手順を再生する URL もコピーでき、1 手ごとの時間をどれくらい細かく含めるか選べます。</li>
         <li>ミスチェック: 正解と食い違っている場所を示します。</li>
         <li>プレイ時間: ページを表示している間だけ数えます。</li>
         <li>進み具合とプレイ時間は、問題ごとにブラウザに保存されます。</li>
@@ -87,6 +90,21 @@
       <p id="about-samples"></p>
       <form method="dialog">
         <button type="submit" class="primary">閉じる</button>
+      </form>
+    </dialog>
+    <dialog id="share-record" class="modal">
+      <h2>手順を共有</h2>
+      <p>この盤面まで解いた手順を再生する URL をコピーします。取り消した手は含まれません。</p>
+      <form id="share-record-form" method="dialog">
+        <fieldset>
+          <legend>1 手ごとの時間</legend>
+          <div id="share-precisions"></div>
+        </fieldset>
+        <p class="note">時間を細かく含めるほど URL は長くなります。</p>
+        <div class="dialog-buttons">
+          <button id="share-record-copy" type="button" class="primary">URL をコピー</button>
+          <button type="submit">閉じる</button>
+        </div>
       </form>
     </dialog>
     <script type="module" src="/src/main.ts"></script>

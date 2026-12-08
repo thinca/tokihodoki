@@ -1,7 +1,8 @@
 import { decodeBoard, encodeBoard } from "../core/board-code.ts";
-import { findHint, findMistakes, solve, type Hint } from "../core/engine.ts";
+import { findHint, findMistakes, highlightsOfChanges, solve, type Hint } from "../core/engine.ts";
 import { hintLevels, presentHint, type HintView } from "../core/hint-presenter.ts";
-import { PlayHistory, type SavedProgress } from "../core/play-history.ts";
+import { PlayHistory, type PlayRecord, type SavedProgress } from "../core/play-history.ts";
+import { TIME_PRECISIONS, decodeRecord, encodeRecord, replay, type TimePrecision } from "../core/play-record.ts";
 import { parsePzprUrl, type PzprUrl } from "../core/pzpr-url.ts";
 import { TECHNIQUE_KIND_LABELS, statesEqual, type BoardState, type Change, type Highlight, type Layer, type InputAction, type InputContext, type Problem, type PuzzleDefinition, type Technique } from "../core/types.ts";
 import { findPuzzleByPzprId, puzzles } from "../puzzles/registry.ts";
@@ -25,6 +26,51 @@ interface Session {
   lastMove: Change[];
   timer: PlayTimer;
 }
+
+interface ReplaySession {
+  record: PlayRecord;
+  /** How finely the times of the moves are known. */
+  precision: TimePrecision;
+  /** The text of a record that came with a URL, kept in the URL while replaying; null for the player's own. */
+  code: string | null;
+  /** Number of moves played. */
+  step: number;
+  board: PlayHistory;
+  speed: number;
+  timeout: number | null;
+  controls?: ReplayControls;
+}
+
+/** What the page history keeps of a replay. */
+interface ReplayPosition {
+  step: number;
+  /** Whether the replay is of the player's own record rather than one in the URL. */
+  own: boolean;
+}
+
+interface ReplayControls {
+  root: HTMLElement;
+  play: HTMLButtonElement;
+  first: HTMLButtonElement;
+  back: HTMLButtonElement;
+  slider: HTMLInputElement;
+  forward: HTMLButtonElement;
+  end: HTMLButtonElement;
+  status: HTMLElement;
+}
+
+const PRECISION_LABELS: Record<TimePrecision, string> = {
+  none: "含めない",
+  rough: "大まか（長考がわかる程度）",
+  second: "1 秒単位",
+  decisecond: "0.1 秒単位",
+  millisecond: "1/1000 秒単位",
+};
+
+/** Pause between moves in replays without time. */
+const REPLAY_INTERVAL_MS = 600;
+/** Longest pause in replays at the recorded pace, so that long thoughts do not stall them. */
+const REPLAY_MAX_PAUSE_MS = 3000;
 
 interface HintSession {
   hint: Hint;
@@ -105,6 +151,9 @@ function $(id: string): HTMLElement {
 export class App {
   private session: Session | null = null;
   private hint: HintSession | null = null;
+  private replaying: ReplaySession | null = null;
+  /** Pending update of the page history with the replay position, which reloading keeps. */
+  private replayUrlTimeout: number | null = null;
   private boardResizeObserver: ResizeObserver | null = null;
   /** `board` replaces the player's board while the notice is shown. */
   private notice: { message: string; highlights: Highlight[]; success?: boolean; board?: BoardState } | null = null;
@@ -120,7 +169,14 @@ export class App {
     this.setupAbout();
     this.setupKeyboard();
     window.addEventListener("popstate", () => this.loadFromLocation("keep"));
-    window.addEventListener("hashchange", () => this.loadFromLocation("replace"));
+    // Changing only the fragment fires popstate before hashchange, and the load on popstate drops a
+    // shared board from the URL; loading again without it would forget a shared replay.
+    window.addEventListener("hashchange", () => {
+      if (location.hash) this.loadFromLocation("replace");
+    });
+    window.addEventListener("pagehide", () => {
+      if (this.replayUrlTimeout !== null) this.rememberReplay(true);
+    });
     migrateStorage();
     this.setupTimer();
     document.body.classList.toggle("debug", DEBUG);
@@ -200,6 +256,8 @@ export class App {
     $("btn-redo").addEventListener("click", () => this.redo());
     $("btn-reset").addEventListener("click", () => this.reset());
     $("btn-share").addEventListener("click", () => this.shareBoard());
+    $("btn-replay").addEventListener("click", () => this.session && this.startReplay(this.session.history.record, "millisecond", null));
+    $("btn-share-record").addEventListener("click", () => this.showShareRecord());
     $("btn-mode-primary").addEventListener("click", () => this.setInputMode("primary"));
     $("btn-mode-secondary").addEventListener("click", () => this.setInputMode("secondary"));
     $("btn-mode-cycle").addEventListener("click", () => this.setInputMode("cycle"));
@@ -216,6 +274,14 @@ export class App {
   private setupKeyboard(): void {
     document.addEventListener("keydown", (e) => {
       if (!this.session || (e.target instanceof HTMLElement && e.target.closest("input, textarea, select"))) return;
+      if (this.replaying) {
+        const delta = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+        if (delta) {
+          e.preventDefault();
+          this.seekReplay(this.replaying.step + delta);
+        }
+        return;
+      }
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === "z") {
         e.preventDefault();
@@ -241,6 +307,7 @@ export class App {
    * the loaded puzzle, whose URL drops the board, as the board is then kept as the progress.
    */
   load(text: string, historyMode: HistoryMode = "push"): boolean {
+    const replayed: ReplayPosition | null = historyMode === "push" ? null : (window.history.state as ReplayPosition | null);
     const url = parsePzprUrl(sudokuQueryFromText(text) ?? text);
     if (!url) {
       alert("URL を読み取れませんでした。");
@@ -259,10 +326,11 @@ export class App {
       return false;
     }
     const svg = new SvgBuilder(problem.grid.cols, problem.grid.rows);
-    const shared = this.sharedBoard(def, problem, text);
-    const history = (shared && this.acceptShared(url, def, problem, shared)) || this.restoreProgress(url, def, problem) || new PlayHistory(def.createState(problem));
+    const { board: shared, record } = this.sharedData(def, problem, text);
+    const history = (shared && this.acceptShared(url, def, problem, shared, "共有された盤面")) || this.restoreProgress(url, def, problem) || new PlayHistory(def.createState(problem));
     const solved = def.check(problem, history.state).solved;
     const timer = new PlayTimer(this.restoreTime(url));
+    history.clock = () => timer.elapsedMs(performance.now());
     if (solved) timer.finish(performance.now());
     this.saveTime();
     this.session = { def, problem, url, history, cursor: null, svg, solved, lastMove: [], timer };
@@ -276,41 +344,176 @@ export class App {
     }
     if (location.hash) window.history.replaceState(null, "", pageSearch(url.query));
     if (shared) this.saveProgress();
+    this.stopReplay();
+    this.replaying = null;
     this.setupBoard(svg);
     this.renderPanel();
-    this.render();
+    if (record) this.startReplay(record.record, record.precision, record.code, replayed?.step);
+    else if (replayed?.own && history.record.moves.length > 0) this.startReplay(history.record, "millisecond", null, replayed.step);
+    else this.render();
     return true;
   }
 
-  private sharedBoard(def: PuzzleDefinition<Problem>, problem: Problem, text: string): BoardState | null {
+  /** A board or a record shared after "#" in the text. */
+  private sharedData(
+    def: PuzzleDefinition<Problem>,
+    problem: Problem,
+    text: string,
+  ): { board?: BoardState | null; record?: { record: PlayRecord; precision: TimePrecision; code: string } | null } {
     const hashIndex = text.indexOf("#");
     const code = hashIndex >= 0 ? text.slice(hashIndex + 1) : "";
-    if (!code) return null;
+    if (!code) return {};
     const board = decodeBoard(def, problem, code);
-    if (!board) alert("共有された盤面を読み取れませんでした。問題だけを開きます。");
-    return board;
+    if (board) return { board };
+    const record = decodeRecord(def, problem, code);
+    if (record) return { record: { ...record, code } };
+    alert("共有された盤面や手順を読み取れませんでした。問題だけを開きます。");
+    return {};
   }
 
   /** A history starting from the shared board, unless the player keeps their own board instead. */
-  private acceptShared(url: PzprUrl, def: PuzzleDefinition<Problem>, problem: Problem, shared: BoardState): PlayHistory | null {
+  private acceptShared(url: PzprUrl, def: PuzzleDefinition<Problem>, problem: Problem, shared: BoardState, what: string): PlayHistory | null {
     const own = this.restoreProgress(url, def, problem)?.state;
     const untouched = !own || statesEqual(own, def.createState(problem)) || statesEqual(own, shared);
-    if (!untouched && !confirm("共有された盤面を開きます。この問題を解いている途中の盤面は、共有された盤面に置き換わります。よろしいですか？")) return null;
+    if (!untouched && !confirm(`${what}を開きます。この問題を解いている途中の盤面は、${what}に置き換わります。よろしいですか？`)) return null;
     return new PlayHistory(shared);
+  }
+
+  private async copyLink(link: string, done: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(link);
+      this.notice = { message: done, highlights: [] };
+    } catch {
+      prompt(`${done.replace("コピーしました。", "")}です。コピーしてください。`, link);
+    }
+    this.render();
+  }
+
+  private shareLink(code: string): string {
+    return `${location.origin}${location.pathname}?${this.session!.url.query}#${code}`;
+  }
+
+  private showShareRecord(): void {
+    const session = this.session;
+    if (!session) return;
+    const dialog = $("share-record") as HTMLDialogElement;
+    const { def, problem, history } = session;
+    const options = TIME_PRECISIONS.map((precision) => {
+      const link = this.shareLink(encodeRecord(def, problem, history.record, precision));
+      const input = el("input", { type: "radio", name: "share-precision", value: precision });
+      if (precision === "rough") input.setAttribute("checked", "");
+      const label = el("label", {}, input, ` ${PRECISION_LABELS[precision]}`, el("span", { class: "length" }, `（URL ${link.length} 文字）`));
+      return { precision, link, label };
+    });
+    $("share-precisions").replaceChildren(...options.map((o) => o.label));
+    $("share-record-copy").onclick = () => {
+      const chosen = new FormData($("share-record-form") as HTMLFormElement).get("share-precision");
+      const option = options.find((o) => o.precision === chosen)!;
+      dialog.close();
+      this.hint = null;
+      void this.copyLink(option.link, "手順を再生する URL をコピーしました。");
+    };
+    dialog.showModal();
+  }
+
+  private startReplay(record: PlayRecord, precision: TimePrecision, code: string | null, step = 0): void {
+    this.stopReplay();
+    this.hint = null;
+    this.notice = null;
+    this.replaying = { record, precision, code, step: 0, board: replay(this.session!.def, this.session!.problem, record, 0), speed: 1, timeout: null };
+    this.seekReplay(step);
+  }
+
+  private seekReplay(step: number): void {
+    const replaying = this.replaying;
+    if (!replaying) return;
+    const { def, problem } = this.session!;
+    replaying.step = Math.max(0, Math.min(replaying.record.moves.length, step));
+    replaying.board = replay(def, problem, replaying.record, replaying.step);
+    this.rememberReplay();
+    this.render();
+  }
+
+  /**
+   * Keeps the replay in the page history, so that reloading resumes it: a shared record stays in the
+   * URL, and the position in the state of the page. Browsers limit how often the history may change,
+   * so changes while playing are put together.
+   */
+  private rememberReplay(now = false): void {
+    if (this.replayUrlTimeout !== null && !now) return;
+    if (this.replayUrlTimeout !== null) clearTimeout(this.replayUrlTimeout);
+    const write = () => {
+      this.replayUrlTimeout = null;
+      const session = this.session;
+      const replaying = this.replaying;
+      if (!session) return;
+      const search = pageSearch(session.url.query);
+      if (!replaying) window.history.replaceState(null, "", search);
+      else window.history.replaceState({ step: replaying.step, own: replaying.code === null } satisfies ReplayPosition, "", replaying.code ? `${search}#${replaying.code}` : search);
+    };
+    if (now) write();
+    else this.replayUrlTimeout = window.setTimeout(write, 500);
+  }
+
+  private togglePlay(): void {
+    const replaying = this.replaying;
+    if (!replaying) return;
+    if (replaying.timeout !== null) {
+      this.stopReplay();
+      this.render();
+      return;
+    }
+    if (replaying.step === replaying.record.moves.length) this.seekReplay(0);
+    const next = () => {
+      const { record, step, precision, speed } = replaying;
+      if (step >= record.moves.length) {
+        replaying.timeout = null;
+        this.render();
+        return;
+      }
+      const gap = precision === "none" ? REPLAY_INTERVAL_MS : Math.min(record.moves[step].time - (record.moves[step - 1]?.time ?? 0), REPLAY_MAX_PAUSE_MS);
+      replaying.timeout = window.setTimeout(() => {
+        this.seekReplay(replaying.step + 1);
+        next();
+      }, gap / speed);
+    };
+    next();
+    this.render();
+  }
+
+  private stopReplay(): void {
+    if (this.replaying?.timeout != null) clearTimeout(this.replaying.timeout);
+    if (this.replaying) this.replaying.timeout = null;
+  }
+
+  private closeReplay(): void {
+    this.stopReplay();
+    this.replaying = null;
+    this.rememberReplay(true);
+    this.render();
+    this.renderTimer();
+  }
+
+  /** Takes the replayed board, with the moves so far, as the player's progress. */
+  private solveFromReplay(): void {
+    const session = this.session;
+    const replaying = this.replaying;
+    if (!session || !replaying) return;
+    const own = session.history.state;
+    const untouched = statesEqual(own, session.def.createState(session.problem)) || statesEqual(own, replaying.board.state);
+    if (!untouched && !confirm("この盤面から解きます。この問題を解いている途中の盤面は、再生している盤面に置き換わります。よろしいですか？")) return;
+    const board = replaying.board;
+    board.clock = () => session.timer.elapsedMs(performance.now());
+    session.history = board;
+    this.closeReplay();
+    this.onHistoryMoved();
   }
 
   private async shareBoard(): Promise<void> {
     const session = this.session;
     if (!session) return;
-    const link = `${location.origin}${location.pathname}?${session.url.query}#${encodeBoard(session.def, session.problem, session.history.state)}`;
     this.hint = null;
-    try {
-      await navigator.clipboard.writeText(link);
-      this.notice = { message: "今の盤面を開く URL をコピーしました。", highlights: [] };
-    } catch {
-      prompt("今の盤面を開く URL です。コピーしてください。", link);
-    }
-    this.render();
+    await this.copyLink(this.shareLink(encodeBoard(session.def, session.problem, session.history.state)), "今の盤面を開く URL をコピーしました。");
   }
 
   private progressKey(url: PzprUrl): string {
@@ -375,9 +578,18 @@ export class App {
     this.renderTimer();
   }
 
+  /** While replaying, the time of the replayed move instead, unless the record has no times. */
   private renderTimer(): void {
     const timer = this.session?.timer;
     const node = $("timer");
+    const replaying = this.replaying;
+    if (replaying) {
+      const { record, step, precision } = replaying;
+      node.hidden = precision === "none";
+      node.textContent = `経過時間 ${formatDuration(record.moves[step - 1]?.time ?? 0)} / ${formatDuration(record.moves.at(-1)?.time ?? 0)}`;
+      node.classList.remove("finished");
+      return;
+    }
     node.hidden = !timer;
     if (!timer) return;
     node.textContent = `${timer.finished ? "クリアタイム" : "プレイ時間"} ${formatDuration(timer.elapsedMs(performance.now()))}`;
@@ -407,7 +619,7 @@ export class App {
     root.addEventListener("contextmenu", (e) => e.preventDefault());
     let activePointer: number | null = null;
     root.addEventListener("pointerdown", (e) => {
-      if (!this.session || activePointer !== null || this.currentHintView()?.hypotheticalState || this.notice?.board) return;
+      if (!this.session || activePointer !== null || this.replaying || this.currentHintView()?.hypotheticalState || this.notice?.board) return;
       e.preventDefault();
       activePointer = e.pointerId;
       try {
@@ -465,7 +677,7 @@ export class App {
     const { def, problem, history } = session;
     const editable = changes.filter((ch) => def.isEditable(problem, ch.layer, ch.index));
     const implied = def.impliedChanges?.(problem, history.state, editable) ?? [];
-    if (!history.apply([...editable, ...implied], !this.gestureStarted)) return;
+    if (!history.apply(editable, !this.gestureStarted, implied)) return;
     const moves = editable.filter((ch) => ch.layer !== "notes");
     session.lastMove = this.gestureStarted ? [...session.lastMove, ...moves] : moves;
     this.gestureStarted = true;
@@ -510,7 +722,7 @@ export class App {
     if (!session || session.history.trialDepth > 0) return;
     const initial = session.def.createState(session.problem);
     if (statesEqual(initial, session.history.state) || !confirm("盤面とプレイ時間を最初の状態に戻しますか？")) return;
-    session.history.replace(initial);
+    session.history.restart(initial);
     session.timer.reset();
     this.updateTimer();
     this.onHistoryMoved();
@@ -730,10 +942,18 @@ export class App {
   private render(): void {
     const session = this.session;
     if (!session) return;
+    document.body.classList.toggle("replaying", this.replaying !== null);
+    const { moves } = session.history.record;
+    ($("btn-replay") as HTMLButtonElement).disabled = moves.length === 0;
+    ($("btn-share-record") as HTMLButtonElement).disabled = moves.length === 0;
+    if (this.replaying) {
+      this.renderReplay(session, this.replaying);
+      return;
+    }
     const view = this.currentHintView();
     const highlights = view?.highlights ?? this.notice?.highlights ?? [];
     const hypothetical = view?.hypotheticalState ?? this.notice?.board;
-    this.drawBoard(session, hypothetical ?? session.history.state, highlights, hypothetical !== undefined);
+    this.drawBoard(session, session.history, hypothetical ?? session.history.state, highlights, hypothetical !== undefined);
     const panelWasOpen = $("hint-panel").classList.contains("visible");
     this.renderHintPanel(view);
     const panelOpen = $("hint-panel").classList.contains("visible");
@@ -762,19 +982,73 @@ export class App {
     ($("btn-trial-further") as HTMLButtonElement).disabled = !history.canEnterTrial;
   }
 
-  private drawBoard(session: Session, state: BoardState, highlights: Highlight[], hypothetical: boolean): void {
-    const { svg, def, problem, history } = session;
+  private renderReplay(session: Session, replaying: ReplaySession): void {
+    const { record, step, board } = replaying;
+    const last = record.moves[step - 1];
+    const lastChanges = last?.kind === "changes" ? last.changes : [];
+    this.drawBoard(session, board, board.state, highlightsOfChanges(lastChanges, "target"), false);
+    this.renderTrialControls(board);
+    const panel = $("hint-panel");
+    // Built once per replay and updated in place: rebuilt on every move, it would close the menu of
+    // the speed or drop the slider being dragged.
+    replaying.controls ??= this.replayControls(replaying);
+    const { root, play, first, back, slider, forward, end, status } = replaying.controls;
+    if (root.parentNode !== panel) panel.replaceChildren(root);
+    const total = record.moves.length;
+    play.textContent = replaying.timeout !== null ? "停止" : "再生";
+    first.disabled = back.disabled = step === 0;
+    forward.disabled = end.disabled = step === total;
+    slider.value = String(step);
+    const texts = [`${step} / ${total} 手`];
+    if (last && last.kind !== "changes") texts.push({ trial: "仮置き開始", accept: "仮置き確定", reject: "仮置き破棄" }[last.kind]);
+    status.textContent = texts.join("　");
+    this.renderTimer();
+    panel.classList.add("visible", "showing-hint");
+    document.body.classList.add("panel-open");
+  }
+
+  private replayControls(replaying: ReplaySession): ReplayControls {
+    const button = (label: string, title: string, action: () => void) => {
+      const b = el("button", { type: "button", title, "aria-label": title }, label) as HTMLButtonElement;
+      b.addEventListener("click", action);
+      return b;
+    };
+    const play = this.hintButton("再生", () => this.togglePlay());
+    const close = button("閉じる", "再生を終える", () => this.closeReplay());
+    const first = button("⏮", "最初へ", () => this.seekReplay(0));
+    const back = button("◀", "1 手戻る", () => this.seekReplay(replaying.step - 1));
+    const forward = button("▶", "1 手進む", () => this.seekReplay(replaying.step + 1));
+    const end = button("⏭", "最後へ", () => this.seekReplay(replaying.record.moves.length));
+    const slider = el("input", { type: "range", min: "0", max: String(replaying.record.moves.length), "aria-label": "再生位置" }) as HTMLInputElement;
+    slider.addEventListener("input", () => this.seekReplay(Number(slider.value)));
+    const speed = el("select", { "aria-label": "再生の速さ" }, ...[1, 2, 5, 10].map((x) => el("option", { value: String(x) }, `${x} 倍`))) as HTMLSelectElement;
+    speed.value = String(replaying.speed);
+    speed.addEventListener("change", () => (replaying.speed = Number(speed.value)));
+    const status = el("span", {});
+    const root = el(
+      "div",
+      {},
+      el("div", { class: "hint-controls" }, el("div", { class: "hint-level" }, replaying.code !== null ? "共有された手順" : "解いた手順"), el("div", { class: "hint-actions" }, play, close)),
+      el("div", { class: "replay-steps" }, first, back, slider, forward, end),
+      el("p", { class: "replay-status" }, status, " ", speed),
+      ...(replaying.code !== null ? [el("p", {}, button("この盤面から解く", "再生している盤面を自分の盤面にして解き進めます", () => this.solveFromReplay()))] : []),
+    );
+    return { root, play, first, back, slider, forward, end, status };
+  }
+
+  private drawBoard(session: Session, history: PlayHistory, state: BoardState, highlights: Highlight[], hypothetical: boolean): void {
+    const { svg, def, problem } = session;
     const { grid } = problem;
     svg.clear();
     svg.root.classList.toggle("hypothetical", hypothetical);
     const isTrial = (layer: Layer, index: number) =>
       history.isTrial(layer, index) && state[layer][index] === history.state[layer][index];
     def.draw(svg, { problem, state, cursor: session.cursor, hypothetical, isTrial });
-    if (!hypothetical) this.drawTrialMarkers(session);
+    if (!hypothetical) this.drawTrialMarkers(session, history);
     drawHighlights(svg, grid, highlights);
   }
 
-  private drawTrialMarkers({ svg, problem, history }: Session): void {
+  private drawTrialMarkers({ svg, problem }: Session, history: PlayHistory): void {
     const { grid } = problem;
     svg.group("trial-markers", () => {
       for (const { start } of history.trials) {
