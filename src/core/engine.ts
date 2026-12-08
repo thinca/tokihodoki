@@ -264,18 +264,29 @@ function detectContradiction<P extends Problem>(def: PuzzleDefinition<P>, proble
   return null;
 }
 
-/** The changes of `step` still to be made on `state`, or null if its technique no longer finds them there. */
-function rederive<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, step: Deduction): Change[] | null {
+/**
+ * `step` as found on `state`, with only the changes still to be made, or null if nothing finds
+ * them there. Found again, the deduction tells its reasons as they stand without the steps left
+ * out: a cell they made white may be undecided again. When its own technique no longer finds the
+ * changes, another may, as a player would see them another way: a cell left undecided may still
+ * be shaded by the rule against white runs through three rooms.
+ */
+function rederive<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, step: Deduction): Deduction | null {
   const pending = step.changes.filter((ch) => state[ch.layer][ch.index] !== ch.value);
   if (pending.some((ch) => conflictOf(state, ch))) return null;
-  if (pending.length === 0) return pending;
-  const technique = def.techniques.find((t) => t.id === step.techniqueId);
-  if (!technique) return null;
-  const found = new Set<string>();
-  for (const deduction of technique.find(problem, state)) {
-    for (const ch of deduction.changes) found.add(`${ch.layer}:${ch.index}:${ch.value}`);
+  if (pending.length === 0) return { ...step, changes: pending };
+  const key = (ch: Change) => `${ch.layer}:${ch.index}:${ch.value}`;
+  const own = def.techniques.find((t) => t.id === step.techniqueId);
+  for (const technique of [...(own ? [own] : []), ...sortedTechniques(def).filter((t) => t !== own)]) {
+    const found = new Set<string>();
+    for (const deduction of technique.find(problem, state)) {
+      const keys = new Set(deduction.changes.map(key));
+      if (pending.every((ch) => keys.has(key(ch)))) return { ...deduction, changes: pending };
+      for (const k of keys) found.add(k);
+    }
+    if (technique === own && pending.every((ch) => found.has(key(ch)))) return { ...step, changes: pending };
   }
-  return pending.every((ch) => found.has(`${ch.layer}:${ch.index}:${ch.value}`)) ? pending : null;
+  return null;
 }
 
 const MAX_STEPS_TO_SIMPLIFY = 60;
@@ -294,11 +305,11 @@ function simplifyHypothesis<P extends Problem>(def: PuzzleDefinition<P>, problem
     board[assumption.layer][assumption.index] = assumption.value;
     const kept: Deduction[] = [];
     for (const i of indices) {
-      const changes = rederive(def, problem, board, steps[i]);
-      if (!changes) return null;
-      if (changes.length === 0) continue;
-      for (const ch of changes) board[ch.layer][ch.index] = ch.value;
-      kept.push({ ...steps[i], changes });
+      const step = rederive(def, problem, board, steps[i]);
+      if (!step) return null;
+      if (step.changes.length === 0) continue;
+      for (const ch of step.changes) board[ch.layer][ch.index] = ch.value;
+      kept.push(step);
     }
     const contradiction = detectContradiction(def, problem, board);
     return contradiction ? { steps: kept, contradiction, hypotheticalState: board } : null;
