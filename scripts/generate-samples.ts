@@ -4,6 +4,11 @@
  * Candidates without a unique solution are told first by the SAT solver (`solveAnswer`), far
  * faster than following the hints.
  *
+ * Clues are put as a setter would: a solution is made at random, the puzzle is solved with the
+ * techniques, and where they get stuck, a clue is put, read from that solution, until they solve
+ * it all; clues the tier does without are removed at the end. In Nurikabe, where each island has
+ * its one clue, clues are put or changed so that some solution is left, which may be another.
+ *
  *   node scripts/generate-samples.ts <slither|nurikabe|sudoku|heyawake> <cols> <rows> <intro|standard|hard> [seed]
  *
  * As is customary, clue positions in slither and sudoku are symmetric under a half turn.
@@ -16,12 +21,13 @@
 import { propagate } from "../src/core/engine.ts";
 import { Grid } from "../src/core/grid.ts";
 import { encode4Cell, encodeNumber16 } from "../src/core/pzpr-url.ts";
-import type { Problem, PuzzleDefinition } from "../src/core/types.ts";
+import { statesEqual, type BoardState, type Problem, type PuzzleDefinition } from "../src/core/types.ts";
 import { heyawake } from "../src/puzzles/heyawake/index.ts";
 import { BLACK, WHITE, createHeyawakeProblem, encodeHeyawake, whiteRun, whitesConnected } from "../src/puzzles/heyawake/model.ts";
 import { nurikabe } from "../src/puzzles/nurikabe/index.ts";
 import { WHITE as ISLAND } from "../src/puzzles/nurikabe/model.ts";
 import { slither } from "../src/puzzles/slither/index.ts";
+import { CROSS, LINE, UNKNOWN as UNKNOWN_EDGE } from "../src/puzzles/slither/model.ts";
 import { createSudokuProblem } from "../src/puzzles/sudoku/model.ts";
 import { sudoku } from "../src/puzzles/sudoku/index.ts";
 import { grade, type Grade } from "./grade-puzzles.ts";
@@ -164,6 +170,59 @@ function symmetricPairs(count: number): number[][] {
   return pairs;
 }
 
+/** How a puzzle takes its clues from a solution, for `setClues`. */
+interface ClueSetting<P extends Problem> {
+  make: (clues: number[]) => P;
+  /** The clue of a place in a solution. */
+  read: (solution: BoardState, place: number) => number;
+  /** Whether the place has elements left undecided on the board. */
+  undecidedAt: (board: BoardState, place: number) => boolean;
+  /** Places put together, such as cells a half turn apart. */
+  groups: number[][];
+}
+
+/**
+ * Puts clues as a setter would, read from the intended solution so that they never contradict.
+ * The puzzle is solved with the techniques, and where they get stuck, preferably where another
+ * solution reads differently, a group of clues is put, until the techniques solve it all, or, in
+ * the hard tier, the solution is unique.
+ */
+function setClues<P extends Problem>(def: PuzzleDefinition<P>, setting: ClueSetting<P>, intended: BoardState, count: number): number[] | null {
+  const { make, read, undecidedAt, groups } = setting;
+  const clues = new Array<number>(count).fill(-1);
+  for (;;) {
+    const problem = make(clues.slice());
+    const answer = def.solveAnswer(problem, def.createState(problem), 10000);
+    if (answer.status === "contradiction" || answer.status === "stuck") return null;
+    const others = [answer.state, ...(answer.other ? [answer.other] : [])].filter((s) => answer.status === "multiple" || !statesEqual(s, intended));
+    if (others.length === 0 && tier === "hard") return clues;
+    const stuck = propagate(def, problem, def.createState(problem)).state;
+    if (others.length === 0 && def.check(problem, stuck).solved) return clues;
+    const free = groups.filter((group) => group.some((p) => clues[p] < 0));
+    const differing = free.filter((group) => group.some((p) => others.some((other) => read(other, p) !== read(intended, p))));
+    const near = (list: number[][]) => list.filter((group) => group.some((p) => undecidedAt(stuck, p)));
+    const choices = [near(differing), differing, near(free)].find((list) => list.length > 0);
+    if (!choices) return null;
+    for (const p of choices[Math.floor(random() * choices.length)]) clues[p] = read(intended, p);
+  }
+}
+
+/** Puts clues with `setClues`, then removes those the tier does without. */
+function setAndMinimize<P extends Problem>(def: PuzzleDefinition<P>, setting: ClueSetting<P>, intended: BoardState, count: number): { clues: number[]; grade: Grade } | null {
+  const clues = setClues(def, setting, intended, count);
+  if (!clues) {
+    console.error("no clue to put where the techniques get stuck");
+    return null;
+  }
+  const result = minimize(def, setting.make, clues, setting.groups);
+  if (!result) return null;
+  if (!meetsTier(def, result.grade, tier)) {
+    console.error(`not in the tier after minimizing: hypotheses [${result.grade.hypotheses}]`);
+    return null;
+  }
+  return result;
+}
+
 /** Removes clues, a group at a time, while the puzzle stays within the tier. */
 function minimize<P extends Problem>(def: PuzzleDefinition<P>, make: (clues: number[]) => P, clues: number[], groups: number[][]): { clues: number[]; grade: Grade } | null {
   let current = clues.slice();
@@ -226,14 +285,24 @@ function generateSlither(cols: number, rows: number): string | null {
     console.error("loop not near every cell");
     return null;
   }
-  const make = (cl: number[]) => ({ grid, clues: cl });
-  const result = minimize(slither, make, clues, symmetricPairs(grid.cellCount));
+  const intended: BoardState = {
+    cells: new Array(grid.cellCount).fill(0),
+    edges: grid.edgeCells.map(([a, b]) => (inside.has(a) !== (b !== undefined && inside.has(b)) ? LINE : CROSS)),
+    notes: [],
+  };
+  const result = setAndMinimize(
+    slither,
+    {
+      make: (cl) => ({ grid, clues: cl }),
+      read: (solution, c) => grid.cellEdges[c].filter((e) => solution.edges[e] === LINE).length,
+      undecidedAt: (board, c) => grid.cellEdges[c].some((e) => board.edges[e] === UNKNOWN_EDGE),
+      groups: symmetricPairs(grid.cellCount),
+    },
+    intended,
+    grid.cellCount,
+  );
   if (!result) return null;
-  if (!meetsTier(slither, result.grade, tier)) {
-    console.error(`not in the tier after minimizing: hypotheses [${result.grade.hypotheses}]`);
-    return null;
-  }
-  console.error(`hypotheses: [${result.grade.hypotheses}]`);
+  console.error(`hypotheses: [${result.grade.hypotheses}], clues: ${result.clues.filter((v) => v >= 0).length}`);
   return `slither/${cols}/${rows}/${encode4Cell(result.clues)}`;
 }
 
@@ -407,8 +476,18 @@ function generateSudoku(size: number): string | null {
     return false;
   };
   fill(0);
-  const result = minimize(sudoku, (cl) => createSudokuProblem(grid, cl), cells.slice(), symmetricPairs(grid.cellCount));
-  if (!result || !meetsTier(sudoku, result.grade, tier)) return null;
+  const result = setAndMinimize(
+    sudoku,
+    {
+      make: (cl) => createSudokuProblem(grid, cl),
+      read: (solution, c) => solution.cells[c],
+      undecidedAt: (board, c) => board.cells[c] === 0,
+      groups: symmetricPairs(grid.cellCount),
+    },
+    { cells, edges: [], notes: new Array(grid.cellCount).fill(0) },
+    grid.cellCount,
+  );
+  if (!result) return null;
   console.error(`hypotheses: [${result.grade.hypotheses}], clues: ${result.clues.filter((v) => v > 0).length}`);
   return `sudoku/${size}/${size}/${encodeNumber16(result.clues)}`;
 }
@@ -490,14 +569,12 @@ function generateHeyawake(cols: number, rows: number): string | null {
     return null;
   }
   if (!everyLineShaded(grid, state.cells)) return null;
-  const make = (cl: number[]) => {
-    const p = createHeyawakeProblem(grid, borderEdges, cl);
-    return Object.assign(p, { clues: cl });
-  };
+  const make = (cl: number[]) => createHeyawakeProblem(grid, borderEdges, cl);
   const cluesOf = () => base.rooms.map((room) => room.cells.filter((c) => state.cells[c] === BLACK).length);
-  // Random solutions are rarely unique. Where another solution differs, or, below the hard tier,
-  // where the techniques get stuck, shade one more cell, or, where every such cell is shaded or
-  // next to a shaded one, move a shaded cell, and retry.
+  // Random solutions are rarely unique even with every clue, which leaves clues nowhere to go.
+  // Where another solution differs, or, below the hard tier, where the techniques get stuck, shade
+  // one more cell, or, where every such cell is shaded or next to a shaded one, move a shaded
+  // cell, and retry.
   for (let repair = 0; ; repair++) {
     const problem = make(cluesOf());
     const answer = heyawake.solveAnswer(problem, heyawake.createState(problem), 10000);
@@ -531,11 +608,19 @@ function generateHeyawake(cols: number, rows: number): string | null {
       return null;
     }
   }
-  const clues = cluesOf();
-  const groups = base.rooms.map((_, i) => [i]);
-  const result = minimize(heyawake as unknown as PuzzleDefinition<ReturnType<typeof make>>, make, clues, groups);
-  if (!result || !meetsTier(heyawake, result.grade, tier)) return null;
-  console.error(`hypotheses: [${result.grade.hypotheses}]`);
+  const result = setAndMinimize(
+    heyawake,
+    {
+      make,
+      read: (solution, room) => base.rooms[room].cells.filter((c) => solution.cells[c] === BLACK).length,
+      undecidedAt: (board, room) => base.rooms[room].cells.some((c) => board.cells[c] === 0),
+      groups: base.rooms.map((_, i) => [i]),
+    },
+    state,
+    base.rooms.length,
+  );
+  if (!result) return null;
+  console.error(`hypotheses: [${result.grade.hypotheses}], clues: ${result.clues.filter((v) => v >= 0).length}`);
   return `heyawake/${cols}/${rows}/${encodeHeyawake(make(result.clues))}`;
 }
 
