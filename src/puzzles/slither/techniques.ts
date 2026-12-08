@@ -83,7 +83,7 @@ const cellSatisfied: SlitherTechnique = {
         reasons: [...labeled("A", [cellHighlight(c)]), ...edgeHighlights(edgesWith(state, edges, LINE), "reason")],
         changes: setAll(edgesWith(state, edges, UNKNOWN), CROSS),
         guide: `A の ${clues[c]} のまわりの線を数えて、残りの辺 ? に線を引けるか考えてみましょう`,
-        message: `A の ${clues[c]} のまわりにはすでに線が ${lines} 本あるので、残りの辺 ? は ×`,
+        message: `A の ${clues[c]} のまわりにはすでに線が ${lines} 本あるので、残りの辺 ? には線を引けません`,
       };
     }
   },
@@ -109,7 +109,7 @@ const cellNeedsAll: SlitherTechnique = {
         reasons: [...labeled("A", [cellHighlight(c)]), ...edgeHighlights(edgesWith(state, edges, CROSS), "reason")],
         changes: setAll(edgesWith(state, edges, UNKNOWN), LINE),
         guide: `A の ${clues[c]} に足りない線の本数と、線を引ける辺 ? の数を比べてみましょう`,
-        message: `A の ${clues[c]} にはあと ${clues[c] - lines} 本の線が必要で、引ける辺 ? もちょうど ${unknowns} 本`,
+        message: `A の ${clues[c]} にはあと ${clues[c] - lines} 本の線が必要で、線を引ける辺 ? もちょうど ${unknowns} 本です`,
       };
     }
   },
@@ -226,8 +226,8 @@ function cornerFor(clue: 1 | 3): SlitherTechnique {
                 : "角 B の 2 辺 ? をどちらも × にしたら、A の 3 に線を引けるか考えてみましょう",
             message:
               clue === 1
-                ? "角 B を通る線は A の 1 の 2 辺 ? を両方使ってしまうので、2 辺とも ×"
-                : "角 B の 2 辺 ? がどちらも × だと A の 3 に 3 本引けないので、2 辺とも線",
+                ? "角 B を線が通ると、A の 1 の 2 辺 ? を両方使ってしまうので、どちらにも線を引けません"
+                : "角 B の 2 辺 ? は両方とも線か両方とも × のどちらかで、両方とも × では A の 3 に 3 本の線を引けません",
           };
         }
       }
@@ -266,8 +266,8 @@ const adjacentThrees: SlitherTechnique = {
           pointers: pointTo(this.lookFor, [cellHighlight(a), cellHighlight(b)], "枠で囲んだ隣り合う 3 を見てみましょう。"),
           reasons: labeled("A", [cellHighlight(a), cellHighlight(b)]),
           changes: [...setAll(lines, LINE), ...setAll(crosses, CROSS)],
-          guide: "A の 2 つの 3 に線を引く方法を考えて、どの引き方でも同じになる辺 ? を探してみましょう",
-          message: "A で隣り合う 3 の間の辺と外側の平行な辺は線、間の辺の延長は × になり、? が決まります",
+          guide: "A の 2 つの 3 に線を引く方法を並べて、どの引き方でも同じになる辺 ? を探してみましょう",
+          message: "A のように 3 が隣り合っていると、間の辺と外側の平行な辺は線、間の辺をまっすぐ延ばした辺は × になります",
         };
       }
     }
@@ -322,8 +322,8 @@ const diagonalThrees: SlitherTechnique = {
           pointers: pointTo(this.lookFor, [cellHighlight(a), cellHighlight(b)], "枠で囲んだナナメに隣り合う 3 の、外側の角を見てみましょう。"),
           reasons: [...labeled("A", [cellHighlight(a)]), ...labeled("B", [cellHighlight(b)])],
           changes: [...setAll(lines, LINE), ...setAll(crosses, CROSS)],
-          guide: "A と B の 3 に線を引く方法を考えて、外側の角の辺 ? がどうなるか考えてみましょう",
-          message: "ナナメに隣り合う 3 の A と B の外側の角は 2 辺とも線、角から外へ出る辺は × になり、? が決まります",
+          guide: "A と B の 3 に線を引く方法を並べて、外側の角の辺 ? がどうなるか比べてみましょう",
+          message: "A と B のように 3 がナナメに隣り合っていると、外側の角の 2 辺は線、その角から外へ出る辺は × になります",
         };
       }
     }
@@ -342,7 +342,7 @@ const avoidSmallLoop: SlitherTechnique = {
   kind: "rule",
   lookFor: "同じ線の両端どうしが近づいているところを探してみましょう。",
   description:
-    "ループは 1 つだけです。同じ線の両端をつなぐと輪が閉じてしまうので、ほかに線や満たされていない数字が残っているなら、その辺は × です。",
+    "輪っかは 1 つだけです。同じ線の両端をつなぐと輪っかが閉じてしまうので、ほかに線や満たされていない数字が残っているなら、その辺は × です。",
   source: NIKOLI_SLITHER,
   difficulty: 6,
   *find({ grid, clues }, state) {
@@ -364,8 +364,8 @@ const avoidSmallLoop: SlitherTechnique = {
         changes: setAll([e], CROSS),
         guide: "? をつなぐと A の線がどうなるか考えてみましょう",
         message: otherLines
-          ? "? をつなぐと A の線が輪になって閉じ、ほかの線が取り残されます"
-          : "? をつなぐと A の線が輪になって閉じますが、まだ満たされていない数字があります",
+          ? "? をつなぐと A の線が輪になって閉じ、ほかの線が取り残されてしまいます"
+          : "? をつなぐと A の線が輪になって閉じますが、まだ満たされていない数字が残っています",
       };
     }
   },
@@ -425,11 +425,11 @@ function cornerEntryFor(clue: 1 | 3): SlitherTechnique {
             pointers: pointTo(this.lookFor, [cellHighlight(c), vertexHighlight(vertex)], `枠で囲んだ ${clue} の角に、外から入ってくる線を見てみましょう。`),
             reasons: [...labeled("A", [cellHighlight(c)]), ...labeled("B", [vertexHighlight(vertex)]), ...edgeHighlights(outside, "reason")],
             changes: setAll(targets, clue === 3 ? LINE : CROSS),
-            guide: `角 B から入ってきた線が、A の ${clue} の角の 2 辺をどう使うかを考えて、反対側の 2 辺 ? がどうなるか考えてみましょう`,
+            guide: `角 B から入ってきた線が、A の ${clue} の角の 2 辺をどう使うかから、反対側の 2 辺 ? がどうなるか考えてみましょう`,
             message:
               clue === 3
-                ? "角 B から入った線は A の 3 の角の 2 辺のどちらか 1 本しか使わないので、反対側の 2 辺 ? は線"
-                : "角 B から入った線が A の 1 の角の 2 辺のどちらかを使うので、反対側の 2 辺 ? は ×",
+                ? "角 B から入った線は A の 3 の角の 2 辺のどちらか 1 本だけを使うので、残りの 2 本は反対側の 2 辺 ? に引くしかありません"
+                : "角 B から入った線が A の 1 の角の 2 辺のどちらかを使うので、反対側の 2 辺 ? には線を引けません",
           };
         }
       }
@@ -498,7 +498,7 @@ const twoCorners: SlitherTechnique = {
   id: "slither.two-corners",
   name: "2 の角の連動",
   kind: "pattern",
-  lookFor: "2 の角のうち、線の通り方が分かっている角を探してみましょう。盤面の隅の 2 も対象です。",
+  lookFor: "2 の角のうち、線の通り方がわかっている角を探してみましょう。盤面の隅の 2 も対象です。",
   description:
     "2 のマスの角では、2 辺が「両方とも線か両方とも ×」か「どちらか 1 本だけが線」のどちらかです。" +
     "ある角が「両方とも線か両方とも ×」なら、となりの角は「どちらか 1 本だけ」に、対角の角は同じく「両方とも線か両方とも ×」になります。" +
@@ -527,7 +527,7 @@ const twoCorners: SlitherTechnique = {
           if (changes.length === 0) continue;
           yield {
             techniqueId: this.id,
-            pointers: pointTo(this.lookFor, [cellHighlight(c)], "枠で囲んだ 2 の角で、線の通り方が分かっているところを探してみましょう。"),
+            pointers: pointTo(this.lookFor, [cellHighlight(c)], "枠で囲んだ 2 の角で、線の通り方がわかっているところを探してみましょう。"),
             reasons: [
               ...labeled("A", [cellHighlight(c)]),
               ...labeled("B", [vertexHighlight(corners[i].vertex)]),
@@ -538,8 +538,8 @@ const twoCorners: SlitherTechnique = {
             guide: "A の 2 の角 B での線の通り方から、反対側の角 C で 2 の辺がどうなるか考えてみましょう",
             message:
               relation === "diff"
-                ? "A の 2 の角 B と角 C の関係から、角 C では 2 の辺のうち 1 本だけが線になり、C を通る線 ? が決まる"
-                : "A の 2 の角 B と角 C の関係から、角 C では 2 の辺が両方とも線か両方とも × になり、C を通る線 ? が決まる",
+                ? "A の 2 の角 B の線の通り方から、反対側の角 C では 2 の辺のうち 1 本だけが線になります。そこから C を通る線 ? がわかります"
+                : "A の 2 の角 B の線の通り方から、反対側の角 C では 2 の辺が両方とも線か両方とも × になります。そこから C を通る線 ? がわかります",
           };
         }
       }

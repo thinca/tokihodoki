@@ -64,7 +64,7 @@ const one: NurikabeTechnique = {
         reasons: labeled("A", cellHighlights([c], "reason")),
         changes: setAll(unknown, BLACK),
         guide: "A の 1 のシマが、まわりの ? まで広がれるか考えてみましょう",
-        message: "A の 1 のシマは A の 1 マスだけなので、まわり ? は黒マス",
+        message: "A の 1 のシマは A の 1 マスだけで完成しているので、まわりの ? は白マスにできません",
       };
     }
   },
@@ -75,7 +75,7 @@ const separate: NurikabeTechnique = {
   name: "違うシマとシマのあいだ",
   kind: "rule",
   lookFor: "違う数字のシマどうしが、1 マスをはさんで近づいているところを探してみましょう。",
-  description: "数字を含む 2 つのシマの両方に接しているマスを白にするとシマがつながってしまいます。そのマスは黒マスです。",
+  description: "数字を含む 2 つのシマの両方に接しているマスを白マスにすると、シマがつながってしまいます。そのマスは黒マスです。",
   source: HAMSTER_NURIKABE,
   difficulty: 2,
   *find(problem, state) {
@@ -94,8 +94,8 @@ const separate: NurikabeTechnique = {
         pointers: pointTo(this.lookFor, cellHighlights([c], "focus"), "枠で囲んだマスが、どのシマに接しているか見てみましょう。"),
         reasons: [...islands].flatMap((id, i) => labeled(String.fromCharCode(65 + i), cellHighlights(whites.list[id].cells, "reason"))),
         changes: setAll([c], BLACK),
-        guide: `? を白にすると、${[...islands].map((_, i) => String.fromCharCode(65 + i)).join(" と ")} のシマがどうなるか考えてみましょう`,
-        message: `? は ${[...islands].map((_, i) => String.fromCharCode(65 + i)).join(" と ")} のシマに接しているので、黒マス`,
+        guide: `? を白マスにすると、${[...islands].map((_, i) => String.fromCharCode(65 + i)).join(" と ")} のシマがどうなるか考えてみましょう`,
+        message: `? は ${[...islands].map((_, i) => String.fromCharCode(65 + i)).join(" と ")} のシマの両方に接しているので、白マスにすると 2 つのシマがつながってしまいます`,
       };
     }
   },
@@ -128,8 +128,8 @@ function cluePair(id: string, name: string, offsets: [number, number][], lookFor
             pointers: pointTo(this.lookFor, cellHighlights([a, b], "focus"), "枠で囲んだ 2 つの数字の間のマスを見てみましょう。"),
             reasons: labeled("A", cellHighlights([a, b], "reason")),
             changes: setAll(unknown, BLACK),
-            guide: "? を白にすると、A の 2 つの数字のシマがどうなるか考えてみましょう",
-            message: "? は A の両方の数字に接しているので、白にすると 2 つのシマがつながってしまいます。黒マス",
+            guide: "? を白マスにすると、A の 2 つの数字のシマがどうなるか考えてみましょう",
+            message: "? は A の 2 つの数字の両方に接しているので、白マスにすると 2 つのシマがつながってしまいます",
           };
         }
       }
@@ -145,7 +145,7 @@ const diagonalClues = cluePair(
     [1, -1],
   ],
   "ナナメに隣り合っている 2 つの数字を探してみましょう。",
-  "数字がナナメに隣り合っていると、両方の数字に接する 2 マスは黒マスです。白にすると 2 つのシマがつながってしまいます。",
+  "数字がナナメに隣り合っていると、両方の数字に接する 2 マスは黒マスです。白マスにすると 2 つのシマがつながってしまいます。",
   ["....", ".2..", "..3.", "...."],
 );
 
@@ -157,7 +157,7 @@ const skippedClues = cluePair(
     [2, 0],
   ],
   "1 マスあけて縦か横に並んでいる 2 つの数字を探してみましょう。",
-  "縦か横に 1 マスあけて数字が並んでいると、間のマスは黒マスです。白にすると 2 つのシマがつながってしまいます。",
+  "縦か横に 1 マスあけて数字が並んでいると、間のマスは黒マスです。白マスにすると 2 つのシマがつながってしまいます。",
   [".....", ".2.3.", "....."],
 );
 
@@ -178,8 +178,8 @@ const islandComplete: NurikabeTechnique = {
         pointers: pointTo(this.lookFor, cellHighlights(region.cells, "focus"), "枠で囲んだシマの大きさを、数字と比べてみましょう。"),
         reasons: labeled("A", cellHighlights(region.cells, "reason")),
         changes: setAll(region.exits, BLACK),
-        guide: `A のシマの大きさを ${size} と比べて、まわりの ? を白にできるか考えてみましょう`,
-        message: `A のシマは ${size} マスで完成しているので、まわり ? は黒マス`,
+        guide: `A のシマの大きさを ${size} と比べて、まわりの ? を白マスにできるか考えてみましょう`,
+        message: `A のシマは ${size} マスで完成しているので、まわりの ? は白マスにできません`,
       };
     }
   },
@@ -190,7 +190,7 @@ const pool: NurikabeTechnique = {
   name: "2×2 の黒を避ける",
   kind: "rule",
   lookFor: "黒マスが 2×2 のかたまりになりかけているところを探してみましょう。",
-  description: "黒マスは 2×2 のかたまりになりません。L 字に 3 マスが黒なら、残りの 1 マスは白です。",
+  description: "黒マスは 2×2 のかたまりになりません。L 字に 3 マスが黒マスなら、残りの 1 マスは白マスです。",
   source: HAMSTER_NURIKABE,
   difficulty: 3,
   *find(problem, state) {
@@ -203,8 +203,8 @@ const pool: NurikabeTechnique = {
         pointers: pointTo(this.lookFor, cellHighlights(blacks, "focus"), "枠で囲んだ黒マスのかたまりを見てみましょう。"),
         reasons: labeled("A", cellHighlights(blacks, "reason")),
         changes: setAll(unknown, WHITE),
-        guide: "? を黒にすると、A の黒マスと合わせてどんな形になるか考えてみましょう",
-        message: "? を黒にすると A と合わせて 2×2 の黒マスができてしまうので、白マス",
+        guide: "? を黒マスにすると、A の黒マスと合わせてどんな形になるか考えてみましょう",
+        message: "? を黒マスにすると、A と合わせて 2×2 の黒マスのかたまりができてしまいます",
       };
     }
   },
@@ -216,7 +216,7 @@ const islandExit: NurikabeTechnique = {
   kind: "rule",
   lookFor: "まだ大きさが足りないのに、広がれる方向が限られているシマを探してみましょう。",
   description:
-    "まだ大きさが足りないシマ（または数字につながっていない白マス）の広がる先が 1 マスしかなければ、そのマスは白です。",
+    "まだ大きさが足りないシマ（または数字につながっていない白マス）の広がる先が 1 マスしかなければ、そのマスは白マスです。",
   difficulty: 4,
   *find(problem, state) {
     const whites = findRegions(problem, state, WHITE);
@@ -247,7 +247,7 @@ const wallExit: NurikabeTechnique = {
   name: "黒マスの出口が 1 つ",
   kind: "rule",
   lookFor: "ほかの黒マスへつながる道が限られている、黒マスのかたまりを探してみましょう。",
-  description: "黒マスはすべてつながります。ほかの黒マスとつながるための出口が 1 マスしかなければ、そのマスは黒です。",
+  description: "黒マスはすべてつながります。ほかの黒マスとつながるための出口が 1 マスしかなければ、そのマスは黒マスです。",
   difficulty: 4,
   *find(problem, state) {
     const blacks = findRegions(problem, state, BLACK);
@@ -272,7 +272,7 @@ const unreachable: NurikabeTechnique = {
   kind: "rule",
   lookFor: "どの数字からも遠く離れたマスを探してみましょう。",
   description:
-    "どの数字のシマからも、大きさの範囲内でたどり着けないマスは白になれません。黒マスです。" +
+    "どの数字のシマからも、大きさの範囲内でたどり着けないマスは白マスになれません。黒マスです。" +
     "ほかの数字のシマに接するマスは、通ると 2 つのシマがつながってしまうので、道の途中には使えません。",
   difficulty: 5,
   *find(problem, state) {
@@ -318,18 +318,18 @@ function unreachableReason(islands: IslandReach[], cell: number): { reasons: Hig
     return {
       reasons: labeled("A", cellHighlights(blocked.flatMap((i) => i.region.cells), "reason")),
       guide: "A のシマから ? までの道が、ほかの数字のシマに接しないで通れるか考えてみましょう",
-      message: "A のシマは距離では届きますが、途中でほかの数字のシマに接してしまうので届きません。ほかのシマも届かないので、? は黒マス",
+      message: "A のシマは距離では届きますが、途中でほかの数字のシマに接してしまうので届きません。ほかのシマも ? には届きません",
     };
   }
   const shortfall = (i: IslandReach) => i.avoiding.get(cell)! - i.budget;
   const nearest = islands.filter((i) => i.avoiding.has(cell)).sort((a, b) => shortfall(a) - shortfall(b))[0];
-  if (!nearest) return { reasons: [], guide: "? に届くシマがあるか考えてみましょう", message: "? へ通じる道がどのシマにもないので、黒マス" };
+  if (!nearest) return { reasons: [], guide: "? に届くシマがあるか考えてみましょう", message: "? へ通じる道がどのシマにもありません" };
   return {
     reasons: labeled("A", cellHighlights(nearest.region.cells, "reason")),
     guide: `A のシマがあと何マス広げられるかと、? まで何マスかかるかを比べてみましょう`,
     message:
       `A のシマはあと ${nearest.budget} マスしか広げられませんが、? まで届くには ${nearest.avoiding.get(cell)} マス必要です。` +
-      "ほかのシマも届かないので、黒マス",
+      "ほかのシマも ? には届きません",
   };
 }
 
@@ -337,10 +337,10 @@ const lastCell: NurikabeTechnique = {
   id: "nurikabe.last-cell",
   name: "あと 1 マスのシマ",
   kind: "pattern",
-  lookFor: "あと 1 マスで完成するシマを探してみましょう。2 の数字の斜めのマスが代表例です。",
+  lookFor: "あと 1 マスで完成するシマを探してみましょう。2 の数字のナナメのマスが代表例です。",
   description:
     "あと 1 マス広がれば完成するシマでは、広がる先の候補のどれとも隣り合うマスは黒マスです。" +
-    "シマがどちらに広がっても、そのマスは完成したシマに接するためです。2 の斜めのマスが代表例です。",
+    "シマがどちらに広がっても、そのマスは完成したシマに接するためです。2 のナナメのマスが代表例です。",
   example: () => nurikabeExample(["2..", "...", "..."], ["bottom", "right"]),
   difficulty: 3,
   *find(problem, state) {
@@ -360,7 +360,7 @@ const lastCell: NurikabeTechnique = {
         reasons: [...labeled("A", cellHighlights(region.cells, "reason")), ...labeled("B", cellHighlights(region.exits, "reason"))],
         changes: setAll(shared, BLACK),
         guide: "A のシマはあと 1 マスで完成します。B のどちらに広がった場合も、? がどうなるか考えてみましょう",
-        message: "A のシマはあと 1 マスで完成します。B のどちらに広がっても、? は完成したシマに接するので黒マス",
+        message: "A のシマはあと 1 マスで完成します。B のどちらに広がっても、? は完成したシマに接してしまいます",
       };
     }
   },
@@ -373,7 +373,7 @@ const onlyRoute: NurikabeTechnique = {
   lookFor: "数字につながっていない白マスで、シマから届く道が限られているものを探してみましょう。",
   description:
     "数字につながっていない白マスは、いずれどこかのシマの一部になります。" +
-    "シマからその白マスへ届く道がすべて通るマスは、黒にすると届かなくなるので白マスです。",
+    "シマからその白マスへ届く道がすべて通るマスは、黒マスにすると届かなくなるので白マスです。",
   difficulty: 6,
   *find(problem, state) {
     const { grid } = problem;
@@ -392,8 +392,8 @@ const onlyRoute: NurikabeTechnique = {
         pointers: pointTo(this.lookFor, cellHighlights(cutOff.cells, "focus"), "枠で囲んだ白マスに、シマが届く道を探してみましょう。"),
         reasons: labeled("A", cellHighlights(cutOff.cells, "reason")),
         changes: setAll([c], WHITE),
-        guide: "? を黒にすると、A の白マスにシマが届くか考えてみましょう",
-        message: "? を黒にすると、A の白マスにどのシマも届かなくなるので、白マス",
+        guide: "? を黒マスにすると、A の白マスにシマが届くか考えてみましょう",
+        message: "? を黒マスにすると、A の白マスにどのシマも届かなくなります",
       };
     }
   },

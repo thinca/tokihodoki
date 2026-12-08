@@ -38,13 +38,13 @@ function findContradiction({ grid, clues }: SlitherProblem, state: BoardState): 
   const closed = groups.find((g) => g.closed);
   if (closed) {
     if (groups.length > 1) {
-      return { message: "ループが閉じていますが、ほかにも線があります。", highlights: edgeHighlights(closed.edges, "error") };
+      return { message: "輪っかが閉じていますが、ほかにも線があります。", highlights: edgeHighlights(closed.edges, "error") };
     }
     for (let c = 0; c < grid.cellCount; c++) {
       if (clues[c] < 0) continue;
       const { lines } = countEdges(state, grid.cellEdges[c]);
       if (lines !== clues[c]) {
-        return { message: "ループが閉じていますが、満たされていない数字があります。", highlights: [cellHighlight(c, "error"), ...edgeHighlights(closed.edges, "error")] };
+        return { message: "輪っかが閉じていますが、満たされていない数字があります。", highlights: [cellHighlight(c, "error"), ...edgeHighlights(closed.edges, "error")] };
       }
     }
   }
@@ -72,7 +72,7 @@ function check({ grid, clues }: SlitherProblem, state: BoardState): CheckResult 
   const groups = components.groups(grid, state);
   if (groups.length === 0) errors.push({ message: "線が引かれていません。", highlights: [] });
   if (groups.length > 1) {
-    errors.push({ message: "ループが 1 つではありません。", highlights: groups.flatMap((g) => edgeHighlights(g.edges, "error")) });
+    errors.push({ message: "輪っかが 1 つではありません。", highlights: groups.flatMap((g) => edgeHighlights(g.edges, "error")) });
   }
   return { solved: errors.length === 0, errors };
 }

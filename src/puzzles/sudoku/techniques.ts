@@ -52,7 +52,7 @@ const fullHouse: SudokuTechnique = {
         reasons: labeled("A", cellHighlights(house.cells.filter((c) => c !== empties[0]), "reason")),
         changes: [{ layer: "cells", index: empties[0], value: digit }],
         guide: `${houseLabel(house)}で空いているのは ? だけです。A に入っている数字と見比べて、足りない数字を探してみましょう`,
-        message: `${houseLabel(house)}で空いているのは ? だけで、A にまだ入っていない数字は ${digit}`,
+        message: `${houseLabel(house)}で空いているのは ? だけで、A にまだ入っていない数字は ${digit} です`,
         pointers: pointTo(this.lookFor, cellHighlights(house.cells, "focus"), `枠で囲んだ${houseLabel(house)}で、まだ使われていない数字を探してみましょう。`),
       };
     }
@@ -85,7 +85,7 @@ function hiddenSingle(id: string, name: string, kinds: HouseKind[], difficulty: 
             ],
             changes: [{ layer: "cells", index: places[0], value: digit }],
             guide: `A の${houseLabel(house)}で、B の ${digit} と同じ列やブロックにあるマスを除いていくと、${digit} を置けるマスがどこに残るか考えてみましょう`,
-            message: `A の${houseLabel(house)}のほかのマスは、B の ${digit} と同じ列かブロックにあるので、${digit} を置けるのは ? だけ`,
+            message: `A の${houseLabel(house)}のほかのマスは、B の ${digit} と同じ列かブロックにあるので、${digit} を置けるのは ? だけです`,
             pointers: digitPointers(
               [digit],
               digit,
@@ -207,7 +207,7 @@ const lockedCandidates: SudokuTechnique = {
             techniqueId: this.id,
             reasons: [...labeled("A", cellHighlights(places, "reason")), ...labeled("B", cellHighlights(removed, "reason"))],
             changes: [{ layer: "cells", index: placement.cell, value: placement.digit }],
-            guide: `${houseLabel(source)}の ${digit} は A のどれかに入ります。A の並び方から B に ${digit} が入るかを考え、そこから ? に入る数字を考えてみましょう`,
+            guide: `${houseLabel(source)}の ${digit} は A のどれかに入ります。A の並び方から B に ${digit} が入るかを確かめ、そこから ? に入る数字を考えてみましょう`,
             message:
               `${houseLabel(source)}の ${digit} は A のどれかに入ります。A は同じ${houseLabel(target)}に並んでいるので、` +
               `いずれにしても${houseLabel(target)}の B には ${digit} が入りません。${placement.message}`,
@@ -265,7 +265,7 @@ const hiddenPair: SudokuTechnique = {
           techniqueId: this.id,
           reasons: [...labeled("A", cellHighlights(house.cells, "reason")), ...labeled("B", cellHighlights(cells, "reason"))],
           changes: [{ layer: "cells", index: placement.cell, value: placement.digit }],
-          guide: `A の${houseLabel(house)}で ${a} と ${b} を置ける場所は B の 2 マスだけです。B にほかの数字が入るかを考え、そこから ? に入る数字を考えてみましょう`,
+          guide: `A の${houseLabel(house)}で ${a} と ${b} を置ける場所は B の 2 マスだけです。B にほかの数字が入るかを確かめ、そこから ? に入る数字を考えてみましょう`,
           message:
             `A の${houseLabel(house)}で ${a} と ${b} を置けるのは B の 2 マスだけなので、B は ${a} と ${b} で予約されていて、ほかの数字は入りません。` +
             placement.message,
@@ -326,7 +326,7 @@ const xWing: SudokuTechnique = {
               techniqueId: this.id,
               reasons: [...labeled("A", cellHighlights(corners, "reason")), ...labeled("B", cellHighlights(removed, "reason"))],
               changes: [{ layer: "cells", index: placement.cell, value: placement.digit }],
-              guide: `2 本の${houseKindLabel(kind)}で ${digit} を置ける場所は A の 4 マスだけです。${digit} が A のどのマスに入る場合も B に ${digit} が入るかを考え、そこから ? に入る数字を考えてみましょう`,
+              guide: `2 本の${houseKindLabel(kind)}で ${digit} を置ける場所は A の 4 マスだけです。${digit} が A にどう入る場合でも B に ${digit} が入る余地があるかを確かめ、そこから ? に入る数字を考えてみましょう`,
               message:
                 `2 本の${houseKindLabel(kind)}で ${digit} を置けるのは A の 4 マスだけで、A は 2 本の${houseKindLabel(cross)}に並んでいます。` +
                 `どちらの対角に入っても、その 2 本の${houseKindLabel(cross)}の ${digit} は A に入るので、B には ${digit} が入りません。${placement.message}`,
@@ -359,7 +359,7 @@ function placementAfter(
   const rest = (cell: number) => cands[cell].filter((d) => !removal.get(cell)?.includes(d));
   for (const cell of removal.keys()) {
     const left = rest(cell);
-    if (left.length === 1 && cands[cell].length > 1) return { cell, digit: left[0], message: `その結果、? に入る数字は ${left[0]} だけ` };
+    if (left.length === 1 && cands[cell].length > 1) return { cell, digit: left[0], message: `その結果、? に入る数字は ${left[0]} だけになります` };
   }
   for (const h of new Set([...removal.keys()].flatMap((c) => problem.housesOf[c]))) {
     const house = problem.houses[h];
@@ -367,7 +367,7 @@ function placementAfter(
     for (const digit of digits) {
       if (house.cells.some((c) => state.cells[c] === digit)) continue;
       const places = house.cells.filter((c) => rest(c).includes(digit));
-      if (places.length === 1) return { cell: places[0], digit, message: `その結果、? を含む${houseLabel(house)}で ${digit} を置けるのは ? だけ` };
+      if (places.length === 1) return { cell: places[0], digit, message: `その結果、? を含む${houseLabel(house)}で ${digit} を置けるのは ? だけになります` };
     }
   }
   return null;

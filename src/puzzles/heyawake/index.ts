@@ -105,7 +105,7 @@ function assumptionInfo(problem: HeyawakeProblem, state: BoardState, cell: numbe
     key: [1, -decided],
     reason:
       decided >= 2
-        ? { message: `仮 のまわりの ${decided} マスがすでに決まっています。黒か白かで、白マスのつながり方が大きく変わる場所です。`, highlights: [] }
+        ? { message: `仮 のまわりの ${decided} マスがすでに決まっています。黒マスか白マスかで、白マスのつながり方が大きく変わる場所です。`, highlights: [] }
         : null,
   };
 }

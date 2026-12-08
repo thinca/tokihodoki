@@ -64,7 +64,7 @@ function leadsToParagraph(def: PuzzleDefinition<Problem>, next: Deduction | unde
   const key = next?.changes.find((ch) => def.isKeyChange?.(ch));
   if (!key) return [];
   const value = describe(def, key.layer, key.value);
-  return [steps <= 1 ? `これで、次に ${value} が決まる場所ができます。` : `あと ${steps - 1} 手進めると、${value} が決まる場所ができます。`];
+  return [steps <= 1 ? `これで、次に${value}が決まる場所ができます。` : `あと ${steps - 1} 手進めると、${value}が決まる場所ができます。`];
 }
 
 function firstStepParagraph(def: PuzzleDefinition<Problem>, first: Deduction | undefined): string[] {
@@ -84,7 +84,7 @@ function describe(def: PuzzleDefinition<Problem>, layer: Layer, value: number): 
 export function explainDeduction(def: PuzzleDefinition<Problem>, deduction: Deduction): { paragraphs: string[]; highlights: Highlight[] } {
   const values = [...new Set(deduction.changes.map((ch) => describe(def, ch.layer, ch.value)))].join("・");
   return {
-    paragraphs: [`${deduction.message}。`, `${TARGET_LABEL} は ${values} に決まります。`],
+    paragraphs: [`${deduction.message}。`, `${TARGET_LABEL} は${values}に決まります。`],
     highlights: [...deduction.reasons, ...labelAll(highlightsOfChanges(deduction.changes, "target"), TARGET_LABEL)],
   };
 }
@@ -167,7 +167,7 @@ export function presentHint(
         return {
           title: "この仮定を試してみましょう",
           paragraphs: [
-            `${ASSUMPTION_LABEL} を ${describe(def, assumption.layer, assumption.value)} だと仮定して、基本ルールや定石で進めてみましょう。`,
+            `${ASSUMPTION_LABEL} を${describe(def, assumption.layer, assumption.value)}だと仮定して、基本ルールや定石で進めてみましょう。`,
             ...firstStepParagraph(def, steps[0]),
             `${steps.length + 1} 手ほどで矛盾が見つかるはずです。`,
           ],
@@ -181,12 +181,12 @@ export function presentHint(
       for (const s of steps.slice(0, shown)) for (const ch of s.changes) board[ch.layer][ch.index] = ch.value;
       const last = shown > 0 ? steps[shown - 1] : undefined;
       const finished = shown === steps.length;
-      const paragraphs = [`${ASSUMPTION_LABEL} を ${describe(def, assumption.layer, assumption.value)} と仮定した場合の盤面です。`];
+      const paragraphs = [`${ASSUMPTION_LABEL} を${describe(def, assumption.layer, assumption.value)}と仮定した場合の盤面です。`];
       if (last) paragraphs.push(`${shown} 手目: ${last.message}。`);
       if (finished) {
         const marked = contradiction.highlights.some((h) => h.role === "error");
         paragraphs.push(`矛盾${marked ? `（盤面の ${CONTRADICTION_LABEL}）` : ""}: ${contradiction.message}`);
-        paragraphs.push(`したがって、${ASSUMPTION_LABEL} は ${describe(def, conclusion[0].layer, conclusion[0].value)} に決まります。`);
+        paragraphs.push(`したがって、${ASSUMPTION_LABEL} は${describe(def, conclusion[0].layer, conclusion[0].value)}に決まります。`);
       }
       const lastTargets = last ? labelAll(highlightsOfChanges(last.changes, "target"), TARGET_LABEL) : [];
       return {
