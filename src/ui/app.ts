@@ -1217,14 +1217,12 @@ export class App {
     const hint = this.hint!;
     const levels = hintLevels(hint.hint);
     const { steps } = view;
-    const controls = this.hintControls(levels > 1 ? `ヒント ${hint.level} / ${levels}` : "ヒント");
-    // Going forward is the hint button's; going back stays here.
-    if (steps) {
-      const prev = el("button", { type: "button" }, "◀ 前の手") as HTMLButtonElement;
-      prev.disabled = steps.current === 0;
-      prev.addEventListener("click", () => this.stepHypothesis(-1));
-      controls.append(el("div", { class: "steps" }, prev, el("span", {}, `${steps.current} / ${steps.total} 手`)));
-    }
+    // Going forward is the hint button's; going back, the other way through the same steps, is here.
+    const back = el("button", { type: "button" }, "◀ 戻る") as HTMLButtonElement;
+    back.disabled = hint.level === 1;
+    back.addEventListener("click", () => this.previousHint());
+    const controls = this.hintControls(levels > 1 ? `ヒント ${hint.level} / ${levels}` : "ヒント", back);
+    if (steps) controls.append(el("div", { class: "steps" }, el("span", {}, `${steps.current} / ${steps.total} 手`)));
     const children: Node[] = [controls, el("h3", {}, view.title), ...view.paragraphs.map((p) => el("p", {}, p))];
     const technique = view.explains ? this.session!.def.techniques.find((t) => t.id === view.explains) : undefined;
     if (technique) children.push(...sourceOf(technique));
@@ -1241,7 +1239,7 @@ export class App {
   }
 
   /** Controls come first, so that they stay in place while stepping through. */
-  private hintControls(level: string): HTMLElement {
+  private hintControls(level: string, back?: HTMLButtonElement): HTMLElement {
     const close = el("button", { type: "button" }, "閉じる");
     close.addEventListener("click", () => {
       this.hint = null;
@@ -1249,12 +1247,27 @@ export class App {
       this.notice = null;
       this.render();
     });
-    return el("div", { class: "hint-controls" }, el("div", { class: "hint-level" }, level), el("div", { class: "hint-actions" }, close));
+    return el("div", { class: "hint-controls" }, el("div", { class: "hint-level" }, level), el("div", { class: "hint-actions" }, ...(back ? [back] : []), close));
   }
 
   private applyHint(changes: Change[]): void {
     this.withGesture(() => this.applyChanges(changes));
     this.hintApplied = true;
+    this.render();
+  }
+
+  /** Undoes the hint button: a step of an assumption back, or a level back. */
+  private previousHint(): void {
+    const hint = this.hint;
+    if (!hint) return;
+    const steps = hint.hint.type === "hypothesis" && hint.level === hintLevels(hint.hint) ? hint.step : undefined;
+    if (steps !== undefined && steps > 0) {
+      this.stepHypothesis(-1);
+      return;
+    }
+    if (hint.level === 1) return;
+    hint.level--;
+    hint.step = undefined;
     this.render();
   }
 
