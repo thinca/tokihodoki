@@ -50,7 +50,7 @@ Hints are computed in `src/core/engine.ts`:
 
 - Techniques are tried in ascending `difficulty`. The first one that decides something becomes the hint.
 - If no technique applies, undecided elements are assumed to take each candidate value and propagated with the techniques, in the order a player would try them. The first assumption reaching a contradiction within a few steps becomes the hint, or the one reaching it soonest if there is none. Its deductions are then reduced to those the contradiction needs, by leaving each one out in turn and checking that the rest still follow and still reach a contradiction.
-- "ミスチェック" solves the puzzle from the initial state with the same sound deductions and compares it with the player's board.
+- 答えを見る and "ミスチェック" solve the puzzle from the initial state and compare it with the player's board. A puzzle may solve it faster with `solveQuickly`, as they need the solution only, not a way a player would follow; otherwise the same sound deductions as the hints are used. Heyawake puts its rules to the SAT solver of `src/core/sat.ts`, and finds whether the solution is unique by solving again without it.
 
 ## Architecture
 
@@ -61,6 +61,7 @@ src/
     pzpr-url.ts        pzprjs URL parser and encoders
     types.ts           PuzzleDefinition, Technique, BoardState, ...
     engine.ts          propagation, hypothesis search, solver
+    sat.ts             SAT solver, for the answer of puzzles too large for the hints' way
     play-history.ts    undo / redo and trial mode
     hint-presenter.ts  turns a hint into what to display per level
   puzzles/

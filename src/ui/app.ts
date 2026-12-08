@@ -74,6 +74,9 @@ const PRECISION_LABELS: Record<TimePrecision, string> = {
   millisecond: "1/1000 秒単位",
 };
 
+/** How long the answer may take to find; the page waits meanwhile. */
+const SOLVE_TIME_LIMIT_MS = 10000;
+
 /** Pause between moves in replays without time. */
 const REPLAY_INTERVAL_MS = 600;
 /** Longest pause in replays at the recorded pace when skipping long thoughts. */
@@ -907,7 +910,8 @@ export class App {
   /** The solution, or why there is none to show. */
   private solution(): { board: BoardState } | { reason: string } {
     const session = this.session!;
-    session.solveResult ??= solve(session.def, session.problem, session.def.createState(session.problem));
+    const { def, problem } = session;
+    session.solveResult ??= def.solveQuickly?.(problem, def.createState(problem), SOLVE_TIME_LIMIT_MS) ?? solve(def, problem, def.createState(problem));
     const { status, state } = session.solveResult;
     if (status === "solved") return { board: state };
     return { reason: status === "multiple" ? "この問題は答えが 1 つに決まりません" : "この問題の解を求められませんでした" };

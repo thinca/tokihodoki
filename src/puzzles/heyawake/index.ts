@@ -11,6 +11,7 @@ import {
   whitesConnected,
   type HeyawakeProblem,
 } from "./model.ts";
+import { solveHeyawake } from "./solver.ts";
 import { failedPlacements, heyawakeTechniques, placements } from "./techniques.ts";
 import type { SvgBuilder } from "../../ui/svg.ts";
 
@@ -199,6 +200,7 @@ export const heyawake: PuzzleDefinition<HeyawakeProblem> = {
   check,
   assumptionCandidates,
   describeAssumption,
+  solveQuickly: solveHeyawake,
   completeSolution(_problem, state) {
     return { cells: state.cells.map((v) => (v === UNKNOWN ? WHITE : v)), edges: state.edges.slice(), notes: state.notes.slice() };
   },

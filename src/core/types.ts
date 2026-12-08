@@ -1,5 +1,6 @@
 import type { ElementKind, Grid } from "./grid.ts";
 import type { PzprUrl } from "./pzpr-url.ts";
+import type { SolveResult } from "./engine.ts";
 import type { SvgBuilder } from "../ui/svg.ts";
 
 export type Layer = "cells" | "edges" | "notes";
@@ -230,6 +231,11 @@ export interface PuzzleDefinition<P extends Problem = Problem> {
   describeAssumption?(problem: P, state: BoardState, assumption: Change): { message: string; highlights: Highlight[] } | null;
   /** Changes that follow from the given ones and are made along with them (e.g. notes ruled out by a placed digit). */
   impliedChanges?(problem: P, state: BoardState, changes: Change[]): Change[];
+  /**
+   * Solves faster than following the techniques, for the answer and the mistake check, which need
+   * the solution only. Without it, the techniques and assumptions of the hints are followed.
+   */
+  solveQuickly?(problem: P, state: BoardState, timeLimitMs: number): SolveResult;
   /** Fills undecided elements of a solved board with their implied values (e.g. "no line"). */
   completeSolution(problem: P, state: BoardState): BoardState;
 
