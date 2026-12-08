@@ -324,6 +324,47 @@ function simplifyHypothesis<P extends Problem>(def: PuzzleDefinition<P>, problem
 }
 
 /**
+ * Puts back the deductions of the easiest techniques that follow from each step, such as the cells
+ * next to a new black cell turning white, which a player makes at once although the contradiction
+ * does not need them. Left out, they make the board of the replay look unlike the player's.
+ */
+function withObviousSteps<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, hypothesis: Hypothesis): Hypothesis {
+  const { assumption, steps } = hypothesis;
+  const easiest = Math.min(...def.techniques.map((t) => t.difficulty));
+  const obvious = def.techniques.filter((t) => t.difficulty === easiest);
+  const board = cloneState(state);
+  const kept: Deduction[] = [];
+  const follow = (changes: Change[]) => {
+    const queue = [changes];
+    while (queue.length > 0) {
+      const made = new Set(queue.shift()!.map(changeKey));
+      for (const technique of obvious) {
+        for (const deduction of technique.find(problem, board)) {
+          if (!deduction.reasons.some((h) => made.has(elementKey(h.kind, h.index)))) continue;
+          const pending = deduction.changes.filter((ch) => board[ch.layer][ch.index] !== ch.value);
+          if (pending.length === 0 || pending.some((ch) => conflictOf(board, ch))) continue;
+          for (const ch of pending) board[ch.layer][ch.index] = ch.value;
+          kept.push({ ...deduction, changes: pending });
+          queue.push(pending);
+        }
+      }
+    }
+  };
+  board[assumption.layer][assumption.index] = assumption.value;
+  follow([assumption]);
+  for (const step of steps) {
+    const again = rederive(def, problem, board, step);
+    if (!again) return hypothesis;
+    if (again.changes.length === 0) continue;
+    for (const ch of again.changes) board[ch.layer][ch.index] = ch.value;
+    kept.push(again);
+    follow(again.changes);
+  }
+  const contradiction = detectContradiction(def, problem, board);
+  return contradiction ? { ...hypothesis, steps: kept, contradiction, hypotheticalState: board } : hypothesis;
+}
+
+/**
  * Cuts the steps short where another deduction already leads to a contradiction. Propagation
  * takes the easiest deduction first, which is one way to a contradiction among several: a
  * contradiction is where rules can no longer all hold, and another rule may get there sooner.
@@ -381,7 +422,8 @@ export function findHint<P extends Problem>(
   const hypothesis = findHypothesis(def, problem, state, options);
   if (hypothesis) {
     const simplified = simplifyHypothesis(def, problem, state, hypothesis);
-    return { type: "hypothesis", hypothesis: simplifyHypothesis(def, problem, state, shortcutHypothesis(def, problem, state, simplified)) };
+    const shortened = simplifyHypothesis(def, problem, state, shortcutHypothesis(def, problem, state, simplified));
+    return { type: "hypothesis", hypothesis: withObviousSteps(def, problem, state, shortened) };
   }
   return { type: "stuck" };
 }
