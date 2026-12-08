@@ -12,6 +12,7 @@ import { renderExample } from "./example.ts";
 import { BoardZoom, type Point } from "./board-zoom.ts";
 import { drawHighlights } from "./highlights.ts";
 import { PlayTimer, formatDuration, type SavedTime } from "./play-timer.ts";
+import { STORAGE_PREFIX, forgetAllPuzzles, forgetPuzzle, markMoved, markOpened, savedKey, savedPuzzles, type SavedPuzzle } from "./saved-puzzles.ts";
 import { SvgBuilder } from "./svg.ts";
 
 interface Session {
@@ -126,8 +127,6 @@ function splitSearch(search: string): { options: URLSearchParams; puzzle: string
 /** "?debug=1&<puzzle>" enables debugging features. The flag stays in the URL across puzzles. */
 const DEBUG = splitSearch(location.search).options.get("debug") === "1";
 
-const STORAGE_PREFIX = "tokihodoki:";
-
 /** Moves data saved under the former name of the app, so that players keep their progress. */
 function migrateStorage(): void {
   const formerPrefix = "penpa-tutor:";
@@ -145,6 +144,27 @@ function migrateStorage(): void {
 
 function pageSearch(query: string): string {
   return `?${DEBUG ? "debug=1&" : ""}${query}`;
+}
+
+/** "今日 21:30", "昨日 21:30", "12/8 21:30", or with the year when it is another. */
+function formatPlayedAt(ms: number, now: number): string {
+  const date = new Date(ms);
+  const time = `${date.getHours()}:${String(date.getMinutes()).padStart(2, "0")}`;
+  const today = new Date(now);
+  today.setHours(0, 0, 0, 0);
+  const day = new Date(date);
+  day.setHours(0, 0, 0, 0);
+  const daysAgo = Math.round((today.getTime() - day.getTime()) / 86400000);
+  if (daysAgo === 0) return `今日 ${time}`;
+  if (daysAgo === 1) return `昨日 ${time}`;
+  const monthDay = `${date.getMonth() + 1}/${date.getDate()}`;
+  return date.getFullYear() === today.getFullYear() ? `${monthDay} ${time}` : `${date.getFullYear()}/${monthDay}`;
+}
+
+function savedStatus({ moved, time }: SavedPuzzle): string {
+  if (time?.finished) return `クリア ${formatDuration(time.elapsedMs)}`;
+  if (!moved) return "未着手";
+  return time ? `途中 ${formatDuration(time.elapsedMs)}` : "途中";
 }
 
 type InputMode = "primary" | "secondary" | "cycle";
@@ -195,6 +215,7 @@ export class App {
     this.setupImport();
     this.setupToolbar();
     this.setupAbout();
+    this.setupHome();
     this.setupKeyboard();
     window.addEventListener("popstate", () => this.loadFromLocation("keep"));
     // Changing only the fragment fires popstate before hashchange, and the load on popstate drops a
@@ -217,6 +238,8 @@ export class App {
       this.load(query + location.hash, historyMode);
     } else {
       this.saveTime();
+      this.stopReplay();
+      this.replaying = null;
       this.session = null;
       this.renderEmpty();
     }
@@ -248,6 +271,19 @@ export class App {
     $("supported-puzzles").textContent = puzzles.map((p) => p.name).join("、");
     $("puzzle-sources").replaceChildren(...puzzleSources());
     $("btn-about").addEventListener("click", () => this.showAbout());
+  }
+
+  /** The title leads back to the first screen, where the puzzles played lately are listed. */
+  private setupHome(): void {
+    const link = $("home") as HTMLAnchorElement;
+    link.href = DEBUG ? "?debug=1" : location.pathname;
+    link.addEventListener("click", (e) => {
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      if (!this.session) return;
+      window.history.pushState(null, "", link.href);
+      this.loadFromLocation("keep");
+    });
   }
 
   private showAbout(): void {
@@ -377,6 +413,7 @@ export class App {
     if (solved) timer.finish(performance.now());
     this.saveTime();
     this.session = { def, problem, url, history, cursor: null, svg, solved, lastMove: [], timer };
+    markOpened(url.query);
     this.updateTimer();
     this.hint = null;
     this.notice = null;
@@ -573,7 +610,7 @@ export class App {
   }
 
   private progressKey(url: PzprUrl): string {
-    return `${STORAGE_PREFIX}progress:${url.query}`;
+    return savedKey("progress", url.query);
   }
 
   private restoreProgress(url: PzprUrl, def: PuzzleDefinition<Problem>, problem: Problem): PlayHistory | null {
@@ -595,7 +632,7 @@ export class App {
   }
 
   private timeKey(url: PzprUrl): string {
-    return `${STORAGE_PREFIX}time:${url.query}`;
+    return savedKey("time", url.query);
   }
 
   private restoreTime(url: PzprUrl): SavedTime | undefined {
@@ -658,6 +695,7 @@ export class App {
     if (!this.session) return;
     try {
       localStorage.setItem(this.progressKey(this.session.url), JSON.stringify(this.session.history.save()));
+      markMoved(this.session.url.query);
     } catch {
       // Progress is a convenience; failing to persist it must not break solving.
     }
@@ -1013,10 +1051,12 @@ export class App {
   private renderEmpty(): void {
     const about = el("button", { type: "button" }, "解きほどきについて");
     about.addEventListener("click", () => this.showAbout());
+    this.boardZoom?.reset();
     $("board").replaceChildren(
       el(
         "div",
         { class: "placeholder" },
+        ...this.renderSavedPuzzles(),
         el("p", {}, "解きたい問題の URL か、数独の盤面を上の欄に貼り付けてください。"),
         el("ul", {}, el("li", {}, `対応パズル: ${puzzles.map((p) => p.name).join("、")}`), el("li", {}, "読み込める URL: puzz.link・pzplus・pzv.jp（数独は 81 マスの盤面も）")),
         el("h2", {}, "問題の見つけ方"),
@@ -1033,6 +1073,86 @@ export class App {
     $("hint-panel").classList.remove("visible");
     document.body.classList.remove("panel-open", "solved", "trial");
     document.body.classList.add("empty");
+  }
+
+  /**
+   * The puzzles played lately, the last one larger so that it is easy to get back to, each with
+   * its board as it was left.
+   */
+  private renderSavedPuzzles(): HTMLElement[] {
+    const saved = savedPuzzles().flatMap((entry) => {
+      const url = parsePzprUrl(entry.query);
+      const def = url && findPuzzleByPzprId(url.pid);
+      if (!url || !def) return [];
+      try {
+        return [{ entry, url, def, problem: def.decode(url) }];
+      } catch {
+        return [];
+      }
+    });
+    if (saved.length === 0) return [];
+    // Drawing many large boards at once would hold the first screen up; each is drawn once in view.
+    const drawers = new Map<Element, () => void>();
+    const drawn = new IntersectionObserver((entries) => {
+      for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting) continue;
+        drawn.unobserve(target);
+        drawers.get(target)?.();
+      }
+    });
+    const item = ({ entry, url, def, problem }: (typeof saved)[number], latest: boolean) => {
+      const preview = el("div", { class: "saved-preview" });
+      // Keeps the place of the board until it is drawn, so that the list does not shift.
+      preview.style.aspectRatio = `${problem.grid.cols + 0.6} / ${problem.grid.rows + 0.6}`;
+      drawers.set(preview, () => {
+        const state = this.restoreProgress(url, def, problem)?.state ?? def.createState(problem);
+        const svg = new SvgBuilder(problem.grid.cols, problem.grid.rows, 48, 0.3);
+        def.draw(svg, { problem, state, cursor: null, hypothetical: false, isTrial: () => false });
+        preview.replaceChildren(svg.root);
+      });
+      drawn.observe(preview);
+      const link = el(
+        "a",
+        { class: "saved-link", href: pageSearch(entry.query) },
+        preview,
+        el(
+          "span",
+          { class: "saved-text" },
+          el("span", { class: "saved-name" }, def.name, el("span", { class: "size" }, ` ${problem.grid.cols}×${problem.grid.rows}`)),
+          el("span", { class: "saved-date" }, entry.playedAt === null ? "" : formatPlayedAt(entry.playedAt, Date.now())),
+          el("span", { class: "saved-status" }, savedStatus(entry)),
+        ),
+      );
+      link.addEventListener("click", (e) => {
+        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        this.load(entry.query);
+      });
+      const remove = el("button", { type: "button", class: "saved-remove", title: "この問題の記録を削除します", "aria-label": "削除" }, "削除");
+      remove.addEventListener("click", () => {
+        if (!confirm(`${def.name} ${problem.grid.cols}×${problem.grid.rows} の記録を削除しますか？`)) return;
+        forgetPuzzle(entry.query);
+        this.renderEmpty();
+      });
+      return el(latest ? "div" : "li", { class: latest ? "saved-puzzle saved-latest" : "saved-puzzle" }, link, remove);
+    };
+    const removeAll = el("button", { type: "button", class: "saved-remove-all" }, "すべて削除");
+    removeAll.addEventListener("click", () => {
+      if (!confirm("すべての問題の記録（途中の盤面とプレイ時間）を削除しますか？")) return;
+      forgetAllPuzzles();
+      this.renderEmpty();
+    });
+    const [latest, ...rest] = saved;
+    return [
+      el(
+        "section",
+        { class: "saved-puzzles" },
+        el("h2", {}, "前回の問題"),
+        item(latest, true),
+        ...(rest.length > 0 ? [el("h2", {}, "最近の問題"), el("ul", {}, ...rest.map((s) => item(s, false)))] : []),
+        removeAll,
+      ),
+    ];
   }
 
   private renderPanel(): void {
