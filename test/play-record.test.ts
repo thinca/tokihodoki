@@ -79,6 +79,56 @@ describe("play record", () => {
     expect(statesEqual(replayed.state, history.state)).toBe(true);
   });
 
+  it("turns a cell cycled through shaded to unshaded into one step, and drops it when cleared", () => {
+    const history = new PlayHistory(def.createState(problem));
+    const tap = (index: number, value: number) => {
+      history.apply([{ layer: "cells", index, value }], true);
+      history.endGesture();
+    };
+    tap(5, 1);
+    tap(0, 1);
+    tap(0, 2);
+    expect(history.record.moves.map((m) => (m.kind === "changes" ? m.changes : []))).toEqual([
+      [{ layer: "cells", index: 5, value: 1 }],
+      [{ layer: "cells", index: 0, value: 2 }],
+    ]);
+    history.undo();
+    expect(history.state.cells[0]).toBe(0);
+    history.redo();
+    tap(0, 0);
+    expect(history.record.moves).toHaveLength(1);
+    expect(history.canUndo).toBe(true);
+    history.undo();
+    expect(history.canUndo).toBe(false);
+  });
+
+  const drag = (history: PlayHistory, cells: number[], value: number) => {
+    cells.forEach((index, i) => history.apply([{ layer: "cells", index, value }], i === 0));
+    return history.endGesture();
+  };
+
+  it("merges a drag repeated along the same cells, one more or one fewer", () => {
+    const history = new PlayHistory(def.createState(problem));
+    drag(history, [8, 9, 10], 1);
+    expect(drag(history, [8, 9, 10, 11], 2)).toBe(true);
+    expect(history.record.moves).toHaveLength(1);
+    expect(drag(history, [9, 10], 0)).toBe(true);
+    expect(history.record.moves.map((m) => (m.kind === "changes" ? m.changes.map((ch) => [ch.index, ch.value]) : []))).toEqual([
+      [
+        [8, 2],
+        [11, 2],
+      ],
+    ]);
+    expect(statesEqual(replay(def, problem, history.record).state, history.state)).toBe(true);
+  });
+
+  it("keeps steps apart when they only cross", () => {
+    const history = new PlayHistory(def.createState(problem));
+    drag(history, [8, 9], 1);
+    expect(drag(history, [9, 17], 2)).toBe(false);
+    expect(history.record.moves).toHaveLength(2);
+  });
+
   it("rejects moves that cannot be played", () => {
     const history = new PlayHistory(def.createState(problem));
     history.acceptTrial();

@@ -48,6 +48,11 @@ export class PlayHistory {
   clock: () => number = () => 0;
   private origin: BoardState;
   private moves: Move[] = [];
+  /**
+   * Moves of this session that `endGesture` may merge: those whose changes implied none, as a
+   * merged move would not imply the same when replayed. Moves of a restored record are not known.
+   */
+  private mergeable = new WeakSet<Move>();
   private undoStack: Snapshot[] = [];
   private redoStack: Snapshot[] = [];
 
@@ -88,11 +93,52 @@ export class PlayHistory {
       this.redoStack = [];
     }
     const last = this.moves.at(-1);
-    if (!newStep && last?.kind === "changes") last.changes.push(...effective);
-    else this.addMove({ kind: "changes", time: this.clock(), changes: effective });
+    if (!newStep && last?.kind === "changes") {
+      last.changes.push(...effective);
+      if (implied.length > 0) this.mergeable.delete(last);
+    } else {
+      const move: Move = { kind: "changes", time: this.clock(), changes: effective };
+      if (implied.length === 0) this.mergeable.add(move);
+      this.addMove(move);
+    }
     for (const ch of [...effective, ...implied]) this.state[ch.layer][ch.index] = ch.value;
     const stage = this.trials.at(-1);
     if (stage && !stage.start) stage.start = effective[0];
+    return true;
+  }
+
+  /**
+   * Ends a gesture. When it changed elements the previous one changed, as when a cell is cycled
+   * through shaded to unshaded, the two become one step that gives the elements their last values;
+   * and when that leaves the board as it was before them, the step is dropped, as a slip taken back.
+   * A drag repeated along the same cells often misses one or passes one more, so one of the two
+   * only has to cover the other. Returns whether the steps changed.
+   */
+  endGesture(): boolean {
+    const [before, between] = this.undoStack.slice(-2);
+    const [previous, last] = this.moves.slice(-2);
+    if (!before || !between || previous?.kind !== "changes" || last?.kind !== "changes") return false;
+    if (!this.mergeable.has(previous) || !this.mergeable.has(last)) return false;
+    if (before.moves.length !== this.moves.length - 2 || between.moves.length !== this.moves.length - 1) return false;
+    const key = (ch: Change) => `${ch.layer}:${ch.index}`;
+    const elements = new Set(previous.changes.map(key));
+    const touched = new Set(last.changes.map(key));
+    const covers = (a: Set<string>, b: Set<string>) => [...b].every((k) => a.has(k));
+    if (!covers(elements, touched) && !covers(touched, elements)) return false;
+    this.undoStack.pop();
+    if (statesEqual(this.state, before.state)) {
+      this.restoreSnapshot(this.undoStack.pop()!);
+      return true;
+    }
+    const merged: Move = {
+      kind: "changes",
+      time: last.time,
+      changes: [...new Map([...previous.changes, ...last.changes].map((ch) => [key(ch), ch])).values()]
+        .filter((ch) => this.state[ch.layer][ch.index] !== before.state[ch.layer][ch.index])
+        .map((ch) => ({ ...ch, value: this.state[ch.layer][ch.index] })),
+    };
+    this.mergeable.add(merged);
+    this.moves = [...this.moves.slice(0, -2), merged];
     return true;
   }
 

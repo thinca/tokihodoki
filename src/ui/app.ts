@@ -708,7 +708,7 @@ export class App {
       activePointer = null;
       if (root.hasPointerCapture(e.pointerId)) root.releasePointerCapture(e.pointerId);
       this.session.def.input.pointerUp?.(this.inputContext());
-      this.gestureStarted = false;
+      this.endGesture();
     };
     root.addEventListener("pointerup", end);
     root.addEventListener("pointercancel", end);
@@ -734,8 +734,16 @@ export class App {
     try {
       return body();
     } finally {
-      this.gestureStarted = false;
+      this.endGesture();
     }
+  }
+
+  private endGesture(): void {
+    const merged = this.gestureStarted && this.session?.history.endGesture();
+    this.gestureStarted = false;
+    if (!merged) return;
+    this.saveProgress();
+    this.render();
   }
 
   /** `switchNotes` turns to the other of values and notes for one input, as Shift does. */
