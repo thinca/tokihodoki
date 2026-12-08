@@ -239,6 +239,23 @@ body.replaying #trial-controls {
   font-variant-numeric: tabular-nums;
 }
 
+.replay-playing {
+  color: #c53030;
+  animation: replay-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes replay-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .replay-playing {
+    animation: none;
+  }
+}
+
 .replay-options {
   display: flex;
   align-items: center;

@@ -57,6 +57,7 @@ interface ReplayPosition {
 interface ReplayControls {
   root: HTMLElement;
   play: HTMLButtonElement;
+  playing: HTMLElement;
   first: HTMLButtonElement;
   back: HTMLButtonElement;
   slider: HTMLInputElement;
@@ -310,7 +311,7 @@ export class App {
         const delta = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
         if (delta) {
           e.preventDefault();
-          this.seekReplay(this.replaying.step + delta);
+          this.moveReplay(this.replaying.step + delta);
         }
         return;
       }
@@ -453,6 +454,12 @@ export class App {
     this.hint = null;
     this.notice = null;
     this.replaying = { record, precision, code, step: 0, board: replay(this.session!.def, this.session!.problem, record, 0), speed: 1, skipPauses: true, timeout: null };
+    this.seekReplay(step);
+  }
+
+  /** Moving by hand stops playing, which would otherwise go on from elsewhere. */
+  private moveReplay(step: number): void {
+    this.stopReplay();
     this.seekReplay(step);
   }
 
@@ -1105,10 +1112,12 @@ export class App {
     // Built once per replay and updated in place: rebuilt on every move, it would close the menu of
     // the speed or drop the slider being dragged.
     replaying.controls ??= this.replayControls(replaying);
-    const { root, play, first, back, slider, forward, end, status } = replaying.controls;
+    const { root, play, playing, first, back, slider, forward, end, status } = replaying.controls;
     if (root.parentNode !== panel) panel.replaceChildren(root);
     const total = record.moves.length;
     play.textContent = replaying.timeout !== null ? "停止" : "再生";
+    // Kept in place while hidden, so that the buttons beside it do not move.
+    playing.style.visibility = replaying.timeout === null ? "hidden" : "visible";
     first.disabled = back.disabled = step === 0;
     forward.disabled = end.disabled = step === total;
     slider.value = String(step);
@@ -1128,12 +1137,12 @@ export class App {
     };
     const play = this.hintButton("再生", () => this.togglePlay());
     const close = button("閉じる", "再生を終える", () => this.closeReplay());
-    const first = button("⏮", "最初へ", () => this.seekReplay(0));
-    const back = button("◀", "1 手戻る", () => this.seekReplay(replaying.step - 1));
-    const forward = button("▶", "1 手進む", () => this.seekReplay(replaying.step + 1));
-    const end = button("⏭", "最後へ", () => this.seekReplay(replaying.record.moves.length));
+    const first = button("⏮", "最初へ", () => this.moveReplay(0));
+    const back = button("◀", "1 手戻る", () => this.moveReplay(replaying.step - 1));
+    const forward = button("▶", "1 手進む", () => this.moveReplay(replaying.step + 1));
+    const end = button("⏭", "最後へ", () => this.moveReplay(replaying.record.moves.length));
     const slider = el("input", { type: "range", min: "0", max: String(replaying.record.moves.length), "aria-label": "再生位置" }) as HTMLInputElement;
-    slider.addEventListener("input", () => this.seekReplay(Number(slider.value)));
+    slider.addEventListener("input", () => this.moveReplay(Number(slider.value)));
     const speed = el("select", { "aria-label": "再生の速さ" }, ...[1, 2, 5, 10].map((x) => el("option", { value: String(x) }, `${x} 倍`))) as HTMLSelectElement;
     speed.value = String(replaying.speed);
     speed.addEventListener("change", () => (replaying.speed = Number(speed.value)));
@@ -1141,17 +1150,18 @@ export class App {
     skip.checked = replaying.skipPauses;
     skip.addEventListener("change", () => (replaying.skipPauses = skip.checked));
     const status = el("span", {});
+    const playing = el("span", { class: "replay-playing" }, "● 再生中");
     const root = el(
       "div",
       {},
-      el("div", { class: "hint-controls" }, el("div", { class: "hint-level" }, replaying.code !== null ? "共有された手順" : "解いた手順"), el("div", { class: "hint-actions" }, play, close)),
+      el("div", { class: "hint-controls" }, el("div", { class: "hint-level" }, replaying.code !== null ? "共有された手順" : "解いた手順", " ", playing), el("div", { class: "hint-actions" }, play, close)),
       el("div", { class: "replay-steps" }, first, back, slider, forward, end),
       el("p", { class: "replay-status" }, status),
       // Apart from the status, whose text changes, so that they stay in place.
       el("p", { class: "replay-options" }, speed, el("label", { title: `手と手の間が ${REPLAY_MAX_PAUSE_MS / 1000} 秒より長いところを ${REPLAY_MAX_PAUSE_MS / 1000} 秒に縮めます` }, skip, " 長考をスキップ")),
       ...(replaying.code !== null ? [el("p", {}, button("この盤面から解く", "再生している盤面を自分の盤面にして解き進めます", () => this.solveFromReplay()))] : []),
     );
-    return { root, play, first, back, slider, forward, end, status };
+    return { root, play, playing, first, back, slider, forward, end, status };
   }
 
   /** `previewed` are changes drawn on the board before they are applied, lighter than the rest. */
