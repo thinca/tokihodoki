@@ -110,6 +110,54 @@ export function whiteRun(problem: HeyawakeProblem, state: BoardState, cell: numb
   return { cells, borders };
 }
 
+/**
+ * Undecided cells that, if black, would cut the white cells apart. Testing each cell by walking the
+ * whole board takes a time growing with the square of its size; this finds them in one walk, as
+ * the articulation points of the cells that are not black (Tarjan) that have white cells on both
+ * sides. Empty when the white cells are apart already.
+ */
+export function cuttingCells(problem: HeyawakeProblem, state: BoardState): number[] {
+  const { grid } = problem;
+  const n = grid.cellCount;
+  const totalWhites = state.cells.reduce((sum, v) => sum + (v === WHITE ? 1 : 0), 0);
+  const start = state.cells.indexOf(WHITE);
+  if (start < 0) return [];
+  const order = new Int32Array(n).fill(-1);
+  const low = new Int32Array(n);
+  const whitesBelow = new Int32Array(n);
+  const cuts = new Set<number>();
+  let time = 0;
+  const stack: { cell: number; next: number }[] = [{ cell: start, next: 0 }];
+  order[start] = low[start] = time++;
+  whitesBelow[start] = 1;
+  while (stack.length > 0) {
+    const frame = stack[stack.length - 1];
+    const { cell } = frame;
+    const neighbors = grid.cellNeighbors[cell];
+    if (frame.next < neighbors.length) {
+      const m = neighbors[frame.next++];
+      if (state.cells[m] === BLACK) continue;
+      if (order[m] < 0) {
+        order[m] = low[m] = time++;
+        whitesBelow[m] = state.cells[m] === WHITE ? 1 : 0;
+        stack.push({ cell: m, next: 0 });
+      } else {
+        low[cell] = Math.min(low[cell], order[m]);
+      }
+      continue;
+    }
+    stack.pop();
+    const parent = stack[stack.length - 1]?.cell;
+    if (parent === undefined) continue;
+    low[parent] = Math.min(low[parent], low[cell]);
+    whitesBelow[parent] += whitesBelow[cell];
+    // The subtree of `cell` hangs on `parent` alone: blackening the parent leaves its whites apart
+    // from the rest, the root being white, so outside.
+    if (low[cell] >= order[parent] && state.cells[parent] === UNKNOWN && whitesBelow[cell] > 0) cuts.add(parent);
+  }
+  return whitesBelow[start] === totalWhites ? [...cuts] : [];
+}
+
 /** Whether all white cells stay connected through non-black cells when `blocked` is also black. */
 export function whitesConnected(problem: HeyawakeProblem, state: BoardState, blocked = -1): boolean {
   const { grid } = problem;

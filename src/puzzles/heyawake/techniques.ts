@@ -1,7 +1,7 @@
 import { Grid } from "../../core/grid.ts";
 import type { BoardState, Change, ContradictionCase, Side, Technique, TechniqueExample, TechniqueSource } from "../../core/types.ts";
 import { cellHighlights, labeled, pointTo } from "../common.ts";
-import { BLACK, UNKNOWN, WHITE, countIn, createHeyawakeProblem, whiteRun, whitesConnected, type HeyawakeProblem, type Room } from "./model.ts";
+import { BLACK, UNKNOWN, WHITE, countIn, createHeyawakeProblem, cuttingCells, whiteRun, whitesConnected, type HeyawakeProblem, type Room } from "./model.ts";
 
 type HeyawakeTechnique = Technique<HeyawakeProblem>;
 
@@ -178,8 +178,7 @@ const connectivity: HeyawakeTechnique = {
   difficulty: 4,
   *find(problem, state) {
     const { grid } = problem;
-    for (let c = 0; c < grid.cellCount; c++) {
-      if (state.cells[c] !== UNKNOWN || whitesConnected(problem, state, c)) continue;
+    for (const c of cuttingCells(problem, state).sort((a, b) => a - b)) {
       yield {
         techniqueId: this.id,
         pointers: pointTo(this.lookFor, cellHighlights([c], "focus"), "枠で囲んだマスのまわりで、白マスがどうつながっているか見てみましょう。"),
