@@ -9,8 +9,8 @@
     <header>
       <h1>解きほどき</h1>
       <form id="import-form">
-        <input id="import-url" type="text" placeholder="URL や数独の盤面を貼り付け" autocomplete="off" />
-        <button type="submit">読み込み</button>
+        <input id="import-url" type="text" placeholder="URL や数独の盤面を貼り付け" autocomplete="off" enterkeyhint="go" />
+        <button id="btn-import" type="submit">読み込み</button>
       </form>
       <select id="sample-select" class="debug" aria-label="サンプル問題"></select>
       <button id="btn-about" type="button" title="解きほどきについて" aria-label="解きほどきについて">?</button>
@@ -69,7 +69,7 @@
       </ul>
       <h3>問題の見つけ方</h3>
       <ul id="puzzle-sources"></ul>
-      <p>問題ページにある puzz.link などの URL を貼り付けてください。</p>
+      <p>問題ページにある puzz.link などの URL を貼り付けてください。読み込める URL や盤面は、貼り付けるとすぐに開きます。</p>
       <h3>ヒントの進み方</h3>
       <ol>
         <li>何を探せばよいか、どこに注目すればよいか（パズルや解き方によって、何段階かに分けて絞り込みます）</li>

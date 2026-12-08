@@ -12,7 +12,7 @@ npm run build    # static files in dist/
 npm test
 ```
 
-Paste a puzzle URL from puzz.link, pzplus or pzv.jp (e.g. `https://puzz.link/p?slither/5/5/cbcbcddad`), or open `index.html?slither/5/5/cbcbcddad` directly.
+Paste a puzzle URL from puzz.link, pzplus or pzv.jp (e.g. `https://puzz.link/p?slither/5/5/cbcbcddad`), or open `index.html?slither/5/5/cbcbcddad` directly. A puzzle opens as soon as it is pasted, so narrow screens leave out the 読み込み button.
 A sudoku can also be pasted as its 81 cells, row by row, with `.` or `0` for blanks; line breaks and the separators of printed grids are ignored, and a URL carrying the 81 cells in a parameter, such as SudokuWiki's `?bd=`, works too.
 Prefixing the query with `debug=1&` (`index.html?debug=1&slither/5/5/cbcbcddad`, or `index.html?debug=1` alone), the form of options pzprjs also accepts, shows debugging features: 答えを見る (show the answer) and a menu of the samples in the header. The samples are for development only, as there are too few of them and some are generated; the first screen and the dialog about the app point to sites with puzzles instead.
 Progress is saved in `localStorage` per puzzle.
