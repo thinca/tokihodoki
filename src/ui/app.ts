@@ -40,6 +40,8 @@ interface ReplaySession {
   board: PlayHistory;
   speed: number;
   timeout: number | null;
+  /** The wait for the next move while playing, over which the time shown runs on. */
+  waiting?: { since: number; duration: number; from: number; to: number };
   controls?: ReplayControls;
 }
 
@@ -458,6 +460,7 @@ export class App {
     const { def, problem } = this.session!;
     replaying.step = Math.max(0, Math.min(replaying.record.moves.length, step));
     replaying.board = replay(def, problem, replaying.record, replaying.step);
+    replaying.waiting = undefined;
     this.rememberReplay();
     this.render();
   }
@@ -499,7 +502,9 @@ export class App {
         this.render();
         return;
       }
-      const gap = precision === "none" ? REPLAY_INTERVAL_MS : Math.min(record.moves[step].time - (record.moves[step - 1]?.time ?? 0), REPLAY_MAX_PAUSE_MS);
+      const from = record.moves[step - 1]?.time ?? 0;
+      const gap = precision === "none" ? REPLAY_INTERVAL_MS : Math.min(record.moves[step].time - from, REPLAY_MAX_PAUSE_MS);
+      replaying.waiting = { since: performance.now(), duration: gap / speed, from, to: record.moves[step].time };
       replaying.timeout = window.setTimeout(() => {
         this.seekReplay(replaying.step + 1);
         next();
@@ -511,7 +516,10 @@ export class App {
 
   private stopReplay(): void {
     if (this.replaying?.timeout != null) clearTimeout(this.replaying.timeout);
-    if (this.replaying) this.replaying.timeout = null;
+    if (this.replaying) {
+      this.replaying.timeout = null;
+      this.replaying.waiting = undefined;
+    }
   }
 
   private closeReplay(): void {
@@ -612,9 +620,11 @@ export class App {
     const node = $("timer");
     const replaying = this.replaying;
     if (replaying) {
-      const { record, step, precision } = replaying;
+      const { record, step, precision, waiting } = replaying;
       node.hidden = precision === "none";
-      node.textContent = `経過時間 ${formatDuration(record.moves[step - 1]?.time ?? 0)} / ${formatDuration(record.moves.at(-1)?.time ?? 0)}`;
+      // While waiting for the next move, the time runs on towards it, faster over a shortened pause.
+      const time = waiting ? waiting.from + (waiting.to - waiting.from) * Math.min(1, (performance.now() - waiting.since) / waiting.duration) : (record.moves[step - 1]?.time ?? 0);
+      node.textContent = `経過時間 ${formatDuration(time)} / ${formatDuration(record.moves.at(-1)?.time ?? 0)}`;
       node.classList.remove("finished");
       return;
     }
