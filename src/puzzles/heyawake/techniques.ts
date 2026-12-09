@@ -15,8 +15,8 @@ const WIKI_HEYAWAKE: TechniqueSource = {
   url: "https://seesaawiki.jp/pencilpuzzle/d/%A4%D8%A4%E4%A4%EF%A4%B1%CD%D1%B8%EC%A4%CE%B4%F0%C1%C3%C3%CE%BC%B1%A6%C2",
 };
 
-/** An example board from rows of room letters, with the clue of each letter, and "o" in `whites` for white cells. */
-function heyawakeExample(rows: string[], clues: Record<string, number>, open: Side[] = [], whites: string[] = []): TechniqueExample<HeyawakeProblem> {
+/** An example board from rows of room letters, with the clue of each letter, and "o" and "#" in `decided` for white and black cells. */
+function heyawakeExample(rows: string[], clues: Record<string, number>, open: Side[] = [], decided: string[] = []): TechniqueExample<HeyawakeProblem> {
   const grid = new Grid(rows[0].length, rows.length);
   const label = rows.join("");
   const borders = new Set<number>();
@@ -25,7 +25,7 @@ function heyawakeExample(rows: string[], clues: Record<string, number>, open: Si
   }
   const order = [...new Set(label)];
   const problem = createHeyawakeProblem(grid, borders, order.map((ch) => clues[ch] ?? -1));
-  const cells = rows.flatMap((row, r) => [...row].map((_, c) => (whites[r]?.[c] === "o" ? WHITE : UNKNOWN)));
+  const cells = rows.flatMap((row, r) => [...row].map((_, c) => ({ o: WHITE, "#": BLACK })[decided[r]?.[c] ?? ""] ?? UNKNOWN));
   return { problem, state: { cells, edges: [], notes: [] }, open };
 }
 
@@ -718,6 +718,154 @@ const eitherWay: HeyawakeTechnique = {
   },
 };
 
+/**
+ * Borders crossed by the straight run of white cells through `start` along one axis, taking the
+ * cells in `assumed` as white as well.
+ */
+function runBordersWith(problem: HeyawakeProblem, state: BoardState, start: number, horizontal: boolean, assumed: number[]): number {
+  const { grid } = problem;
+  const { r, c } = grid.cellPosition(start);
+  let borders = 0;
+  for (const dir of [-1, 1]) {
+    let prev = start;
+    for (let k = 1; ; k++) {
+      const next = horizontal ? grid.cell(r, c + dir * k) : grid.cell(r + dir * k, c);
+      if (next < 0 || (state.cells[next] !== WHITE && !assumed.includes(next))) break;
+      if (problem.borderEdges.has(grid.edgeBetween(prev, next))) borders++;
+      prev = next;
+    }
+  }
+  return borders;
+}
+
+/** Pairs of undecided cells that cannot both be white, as white cells would run through three rooms. */
+function runPairs(problem: HeyawakeProblem, state: BoardState): [number, number][] {
+  const { grid } = problem;
+  const pairs: [number, number][] = [];
+  for (let a = 0; a < grid.cellCount; a++) {
+    if (state.cells[a] !== UNKNOWN) continue;
+    for (const horizontal of [true, false]) {
+      const run = whiteRun(problem, state, a, horizontal);
+      if (run.borders >= 2) continue;
+      const { r, c } = grid.cellPosition(a);
+      for (const dir of [-1, 1]) {
+        let k = 1;
+        let b = -1;
+        for (;; k++) {
+          b = horizontal ? grid.cell(r, c + dir * k) : grid.cell(r + dir * k, c);
+          if (b < 0 || state.cells[b] !== WHITE) break;
+        }
+        if (b <= a || state.cells[b] !== UNKNOWN) continue;
+        if (runBordersWith(problem, state, a, horizontal, [a, b]) >= 2) pairs.push([a, b]);
+      }
+    }
+  }
+  return pairs;
+}
+
+/** Pairs of undecided cells one of which takes the last black cell of a room. */
+function numberPairs(problem: HeyawakeProblem, state: BoardState): { pair: [number, number]; room: Room }[] {
+  const { grid } = problem;
+  const pairs: { pair: [number, number]; room: Room }[] = [];
+  for (const room of problem.rooms) {
+    if (room.clue - countIn(state, room.cells, BLACK) !== 1) continue;
+    const open = unknownCells(state, room.cells).filter((c) => grid.cellNeighbors[c].every((n) => state.cells[n] !== BLACK));
+    if (open.length === 2) pairs.push({ pair: [open[0], open[1]], room });
+  }
+  return pairs;
+}
+
+/** Whether a black cell could make part of a wall: a black cell or the border touches it at a corner. */
+function mayWall({ grid }: HeyawakeProblem, state: BoardState, cell: number): boolean {
+  const { r, c } = grid.cellPosition(cell);
+  if (r === 0 || c === 0 || r === grid.rows - 1 || c === grid.cols - 1) return true;
+  return [grid.cell(r - 1, c - 1), grid.cell(r - 1, c + 1), grid.cell(r + 1, c - 1), grid.cell(r + 1, c + 1)].some((d) => state.cells[d] === BLACK);
+}
+
+/**
+ * Finds cells that, if black, would break a rule whichever cell of a pair is black: the black cells
+ * would touch, or cut the white cells apart.
+ */
+function* eitherOfPair(
+  problem: HeyawakeProblem,
+  state: BoardState,
+  pairs: [number, number][],
+): Generator<{ pair: [number, number]; whites: number[] }> {
+  const { grid } = problem;
+  const shut = new Map<number, Set<number>>();
+  const shutBy = (a: number) => {
+    let cells = shut.get(a);
+    if (!cells) {
+      const blackened = { ...state, cells: state.cells.slice() };
+      blackened.cells[a] = BLACK;
+      cells = new Set([...grid.cellNeighbors[a].filter((n) => state.cells[n] === UNKNOWN), ...cuttingCells(problem, blackened)]);
+      shut.set(a, cells);
+    }
+    return cells;
+  };
+  for (const pair of pairs) {
+    const [a, b] = pair;
+    if (!mayWall(problem, state, a) || !mayWall(problem, state, b)) continue;
+    const byB = shutBy(b);
+    const whites = [...shutBy(a)].filter((x) => x !== a && x !== b && byB.has(x));
+    if (whites.length > 0) yield { pair, whites: whites.sort((x, y) => x - y) };
+  }
+}
+
+const crossingCorridor: HeyawakeTechnique = {
+  id: "heyawake.crossing-corridor",
+  name: "渡り廊下",
+  kind: "pattern",
+  lookFor: "両方を白マスにすると白マスが 3 つの部屋にまたがってしまう 2 マスを探して、そのどちらとも斜めに黒マスでつながりそうなマスを見てみましょう。",
+  description:
+    "白マスをはさんだ 2 マスは、両方を白マスにすると白マスが 3 つの部屋にまたがってしまうことがあります。そのときはどちらかが黒マスです。" +
+    "あるマスを黒マスにすると、2 マスのどちらが黒マスでも白マスが分断されてしまう（または黒マスが隣り合う）なら、そのマスは白マスです。" +
+    "「どっちにしても作戦」の代表的な形です。",
+  example: () =>
+    heyawakeExample(["aabccc", "aabccc", "aabccc", "aabccc", "aabccc", "aabccc"], {}, ["bottom", "right"], [".o#o", "..o", ".o#o", "o.o", "#o"]),
+  source: WIKI_HEYAWAKE,
+  difficulty: 5,
+  *find(problem, state) {
+    for (const { pair, whites } of eitherOfPair(problem, state, runPairs(problem, state))) {
+      yield {
+        techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights(pair, "focus"), "枠で囲んだ 2 マスを両方白マスにできるか考えてみましょう。"),
+        reasons: labeled("A", cellHighlights(pair, "reason")),
+        changes: setAll(whites, WHITE),
+        guide: "A の 2 マスを両方白マスにすると 3 つの部屋にまたがるので、どちらかは黒マスです。? を黒マスにしたとき、A のどちらが黒マスでも白マスがつながったままでいられるか考えてみましょう",
+        message: "A の 2 マスは両方を白マスにすると 3 つの部屋にまたがるので、どちらかは黒マスです。? を黒マスにすると、A のどちらが黒マスでも白マスが分断されるか黒マスが隣り合ってしまいます",
+      };
+    }
+  },
+};
+
+const numberEitherWay: HeyawakeTechnique = {
+  id: "heyawake.number-either-way",
+  name: "数字系どっちにしても",
+  kind: "pattern",
+  lookFor: "黒マスがあと 1 つで、置ける場所が 2 マスに絞られた部屋を探して、その 2 マスのどちらとも斜めに黒マスでつながりそうなマスを見てみましょう。",
+  description:
+    "数字から、部屋の 2 マスのどちらかが黒マスと決まることがあります。" +
+    "あるマスを黒マスにすると、2 マスのどちらが黒マスでも白マスが分断されてしまう（または黒マスが隣り合う）なら、そのマスは白マスです。",
+  example: () => heyawakeExample(["abbbd", "acccc", "acccc", "acccc", "acccc"], { b: 1 }, ["bottom", "right"], ["..o", ".o#o", "o.o", "#o"]),
+  source: WIKI_HEYAWAKE,
+  difficulty: 5,
+  *find(problem, state) {
+    const rooms = numberPairs(problem, state);
+    for (const { pair, whites } of eitherOfPair(problem, state, rooms.map((r) => r.pair))) {
+      const room = rooms.find((r) => r.pair === pair)!.room;
+      yield {
+        techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋の、残り 1 つの黒マスが入る場所を見てみましょう。"),
+        reasons: [...labeled("A", cellHighlights(room.cells, "reason")), ...labeled("B", cellHighlights(pair, "reason"))],
+        changes: setAll(whites, WHITE),
+        guide: "A の部屋の残り 1 つの黒マスは B のどちらかに入ります。? を黒マスにしたとき、B のどちらが黒マスでも白マスがつながったままでいられるか考えてみましょう",
+        message: "A の部屋の残り 1 つの黒マスは B のどちらかに入ります。? を黒マスにすると、B のどちらが黒マスでも白マスが分断されるか黒マスが隣り合ってしまいます",
+      };
+    }
+  },
+};
+
 /** Cells of a rectangular room as rows of cells, or null if the room is not a rectangle. */
 function roomRows(problem: HeyawakeProblem, room: Room): number[][] | null {
   const { grid } = problem;
@@ -963,4 +1111,6 @@ export const heyawakeTechniques: HeyawakeTechnique[] = [
   oneTheorem,
   roomPlacement,
   eitherWay,
+  crossingCorridor,
+  numberEitherWay,
 ];
