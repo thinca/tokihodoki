@@ -98,12 +98,12 @@ interface AssumptionInfo {
 }
 
 /** How promising a cell is to assume, as a player would see it: rooms with few placements first. */
-function assumptionInfo(problem: HeyawakeProblem, state: BoardState, cell: number): AssumptionInfo {
+function assumptionInfo(problem: HeyawakeProblem, state: BoardState, cell: number, placementCount = roomPlacementCount(problem, state)): AssumptionInfo {
   const { grid } = problem;
   const room = problem.rooms[problem.roomOf[cell]];
   const need = room.clue - countIn(state, room.cells, BLACK);
   if (room.clue > 0 && need > 0) {
-    const count = placements(problem, state, room)?.count;
+    const count = placementCount(problem.roomOf[cell]);
     const highlights = labeled("A", cellHighlights(room.cells, "reason"));
     if (count !== undefined) {
       return {
@@ -132,10 +132,20 @@ function assumptionInfo(problem: HeyawakeProblem, state: BoardState, cell: numbe
   };
 }
 
+/** Number of placements in a room by its index, counted once per room. */
+function roomPlacementCount(problem: HeyawakeProblem, state: BoardState): (room: number) => number | undefined {
+  const counts = new Map<number, number | undefined>();
+  return (room) => {
+    if (!counts.has(room)) counts.set(room, placements(problem, state, problem.rooms[room])?.count);
+    return counts.get(room);
+  };
+}
+
 function assumptionCandidates(problem: HeyawakeProblem, state: BoardState): AssumptionCandidate[] {
+  const placementCount = roomPlacementCount(problem, state);
   return sortByKey(
     Array.from({ length: problem.grid.cellCount }, (_, c) => c).filter((c) => state.cells[c] === UNKNOWN),
-    (c) => assumptionInfo(problem, state, c).key,
+    (c) => assumptionInfo(problem, state, c, placementCount).key,
   ).map((cell) => ({ layer: "cells", index: cell, values: [BLACK, WHITE] }));
 }
 
