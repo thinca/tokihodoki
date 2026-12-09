@@ -115,6 +115,12 @@ function sourceOf(technique: Technique<Problem>): HTMLElement[] {
 /** Matches the CSS breakpoint where the hint panel becomes a sheet over the bottom of the screen. */
 const NARROW_SCREEN = window.matchMedia("(max-width: 720px)");
 
+/**
+ * Room to be left below the bar for the hint panel when the bar comes right below the board: the
+ * controls of the panel and a few lines, the rest of a longer hint scrolling inside it.
+ */
+const BOARD_FITS_ROOM_PX = 160;
+
 /** Options go before the puzzle as "key=value&", the only form pzprjs skips over. */
 const LEADING_OPTIONS = /^(?:\w+=\w*(?:&|$))+/;
 
@@ -220,6 +226,9 @@ export class App {
   start(): void {
     // The fixed controls on narrow screens leave the content above them.
     new ResizeObserver(([entry]) => document.body.style.setProperty("--controls-height", `${entry.target.getBoundingClientRect().height}px`)).observe($("controls"));
+    new ResizeObserver(() => this.updateBoardFits()).observe($("board-area"));
+    window.addEventListener("resize", () => this.updateBoardFits());
+    window.addEventListener("scroll", () => this.updateRoomBelowBar(), { passive: true });
     this.setupImport();
     this.setupToolbar();
     this.setupAbout();
@@ -338,6 +347,23 @@ export class App {
       $("help").append($("btn-check"), $("btn-mistakes"), $("btn-hint"));
       $("puzzle-actions").append(...actions);
     }
+  }
+
+  /**
+   * Whether the bar fits right below the board on a narrow screen, with room left below it for the
+   * hint panel. The bar is not counted in place, as where it goes depends on this.
+   */
+  private updateBoardFits(): void {
+    const tools = ["board", "board-status", "input-mode"].map($).filter((e) => e.offsetParent !== null);
+    const bottom = Math.max(0, ...tools.map((e) => e.getBoundingClientRect().bottom + window.scrollY));
+    const bar = $("btn-undo").offsetHeight;
+    document.body.classList.toggle("board-fits", bottom + bar + BOARD_FITS_ROOM_PX <= window.innerHeight);
+    this.updateRoomBelowBar();
+  }
+
+  /** The hint panel below the bar takes the rest of the screen, so that it is seen whole without scrolling the page. */
+  private updateRoomBelowBar(): void {
+    document.body.style.setProperty("--bar-bottom", `${$("controls").getBoundingClientRect().bottom}px`);
   }
 
   private setupToolbar(): void {
@@ -1379,7 +1405,7 @@ export class App {
     const panelOpen = $("hint-panel").classList.contains("visible");
     document.body.classList.toggle("panel-open", panelOpen);
     document.body.classList.toggle("solved", session.solved);
-    if (panelOpen && !this.notice?.success && !panelWasOpen && NARROW_SCREEN.matches) $("board").scrollIntoView({ block: "start", behavior: "smooth" });
+    if (panelOpen && !this.notice?.success && !panelWasOpen && NARROW_SCREEN.matches && !document.body.classList.contains("board-fits")) $("board").scrollIntoView({ block: "start", behavior: "smooth" });
     const { history } = session;
     ($("btn-undo") as HTMLButtonElement).disabled = !history.canUndo;
     ($("btn-redo") as HTMLButtonElement).disabled = !history.canRedo;

@@ -984,6 +984,33 @@ p.technique-source {
     padding-bottom: calc(var(--sheet-height) + var(--controls-height, 0px) + 0.5rem);
   }
 
+  /* When the board leaves room, the bar comes right below it, before the reading material, and the
+     hint panel opens below the bar, scrolling inside to stay on the screen; nothing above the bar
+     moves as it opens. */
+  body.board-fits #controls {
+    position: static;
+    padding: 0;
+    background: none;
+    border-top: none;
+  }
+
+  body.board-fits main,
+  body.board-fits.panel-open main {
+    padding-bottom: 0.5rem;
+  }
+
+  body.board-fits #hint-panel.visible {
+    position: static;
+    max-height: calc(100dvh - var(--bar-bottom, 0px) - 1.25rem);
+    border-width: 1px;
+    border-radius: 8px;
+    box-shadow: none;
+  }
+
+  body.board-fits #hint-panel.visible.showing-hint {
+    height: auto;
+  }
+
   /* Controls used while solving come right below the board; reading material goes last. */
   #puzzle-info {
     order: 1;
