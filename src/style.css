@@ -121,6 +121,7 @@ body.empty #side {
   min-width: 0;
 }
 
+body.empty #board-status,
 body.empty #tools {
   display: none;
 }
@@ -332,6 +333,7 @@ body.empty #tools {
 body.replaying #controls,
 body.replaying #trial-controls,
 body.replaying #help,
+body.replaying #input-mode,
 body.replaying #puzzle-actions {
   display: none;
 }
@@ -438,10 +440,12 @@ body.replaying #puzzle-actions {
   padding-left: 1.25rem;
 }
 
+/* Below the board: the input mode, which is seldom changed, folded up, the notes and the time. */
 #board-status {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  min-height: 1.75rem;
   margin-top: 0.25rem;
 }
 
@@ -484,11 +488,11 @@ body.replaying #puzzle-actions {
 }
 
 body:not(.debug) .debug,
-#more-menu:not(:popover-open) {
+.menu:not(:popover-open) {
   display: none;
 }
 
-#more-menu:popover-open {
+.menu:popover-open {
   position: fixed;
   inset: auto;
   margin: 0;
@@ -522,11 +526,10 @@ body.trial #board svg {
   outline: 3px solid rgba(255, 160, 0, 0.6);
 }
 
-#input-mode {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  font-size: 0.9rem;
+#btn-mode,
+#btn-notes {
+  font-size: 0.85rem;
+  padding: 0.15rem 0.6rem;
 }
 
 #input-mode[hidden] {
@@ -745,6 +748,10 @@ p.technique-source {
 
 /* Laid out in grids of even columns, so that the edges of the rows line up. */
 @media (min-width: 721px) {
+  #board-status {
+    contain: inline-size;
+  }
+
   /* As wide as the board, though not narrower than the tools need. */
   main {
     grid-template-columns: minmax(24rem, max-content) minmax(260px, 360px);
@@ -766,20 +773,10 @@ p.technique-source {
     margin-top: 0.5rem;
   }
 
-  #input-mode,
   #controls {
     grid-column: 1 / -1;
     display: grid;
     grid-template-columns: subgrid;
-  }
-
-  /* The pressed button tells that they are modes; the label would take a column of its own. */
-  #input-mode > span {
-    display: none;
-  }
-
-  #input-mode button {
-    min-width: 0;
   }
 
   /* While trying, the status stands where the button to start was, above the buttons to end. */

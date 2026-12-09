@@ -354,7 +354,7 @@ export class App {
    * hint panel. The bar is not counted in place, as where it goes depends on this.
    */
   private updateBoardFits(): void {
-    const tools = ["board", "board-status", "input-mode"].map($).filter((e) => e.offsetParent !== null);
+    const tools = ["board", "board-status"].map($).filter((e) => e.offsetParent !== null);
     const bottom = Math.max(0, ...tools.map((e) => e.getBoundingClientRect().bottom + window.scrollY));
     const bar = $("btn-undo").offsetHeight;
     document.body.classList.toggle("board-fits", bottom + bar + BOARD_FITS_ROOM_PX <= window.innerHeight);
@@ -366,23 +366,29 @@ export class App {
     document.body.style.setProperty("--bar-bottom", `${$("controls").getBoundingClientRect().bottom}px`);
   }
 
+  /** Opens the menu beside its button, upward from the lower half of the screen, and closes it once chosen from. */
+  private setupMenu(menu: HTMLElement, button: HTMLElement, align: "left" | "right"): void {
+    // Anchor positioning is not available everywhere yet.
+    menu.addEventListener("beforetoggle", (e) => {
+      if ((e as ToggleEvent).newState !== "open") return;
+      const anchor = button.getBoundingClientRect();
+      const { clientWidth, clientHeight } = document.documentElement;
+      const upward = anchor.top > clientHeight / 2;
+      menu.style.top = upward ? "auto" : `${anchor.bottom + 4}px`;
+      menu.style.bottom = upward ? `${clientHeight - anchor.top + 4}px` : "auto";
+      menu.style.left = align === "left" ? `${anchor.left}px` : "auto";
+      menu.style.right = align === "right" ? `${clientWidth - anchor.right}px` : "auto";
+    });
+    menu.addEventListener("click", (e) => {
+      if (e.target instanceof HTMLButtonElement && menu.matches(":popover-open")) menu.hidePopover();
+    });
+  }
+
   private setupToolbar(): void {
     this.arrangeToolbar();
     NARROW_SCREEN.addEventListener("change", () => this.arrangeToolbar());
-    const more = $("more-menu");
-    // Anchor positioning is not available everywhere yet.
-    more.addEventListener("beforetoggle", (e) => {
-      if ((e as ToggleEvent).newState !== "open") return;
-      const anchor = $("btn-more").getBoundingClientRect();
-      const { clientWidth, clientHeight } = document.documentElement;
-      const upward = anchor.top > clientHeight / 2;
-      more.style.top = upward ? "auto" : `${anchor.bottom + 4}px`;
-      more.style.bottom = upward ? `${clientHeight - anchor.top + 4}px` : "auto";
-      more.style.right = `${clientWidth - anchor.right}px`;
-    });
-    more.addEventListener("click", (e) => {
-      if (e.target instanceof HTMLButtonElement && more.matches(":popover-open")) more.hidePopover();
-    });
+    this.setupMenu($("more-menu"), $("btn-more"), "right");
+    this.setupMenu($("mode-menu"), $("btn-mode"), "left");
     $("btn-undo").addEventListener("click", () => this.undo());
     $("btn-redo").addEventListener("click", () => this.redo());
     $("btn-reset").addEventListener("click", () => this.reset());
@@ -1130,6 +1136,7 @@ export class App {
       $("btn-mode-cycle").title = "マスを押すたびに数字が順に変わります（右クリックで逆順）";
     }
     for (const mode of INPUT_MODES) $(`btn-mode-${mode}`).setAttribute("aria-pressed", String(this.inputMode === mode));
+    $("btn-mode").textContent = `入力: ${$(`btn-mode-${this.inputMode}`).textContent} ▾`;
   }
 
   private setupCellPanel(): void {
