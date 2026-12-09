@@ -191,6 +191,162 @@ const connectivity: HeyawakeTechnique = {
   },
 };
 
+/** Cells of `cells` in groups joined side by side. */
+function adjacentGroups({ grid }: HeyawakeProblem, cells: readonly number[]): number[][] {
+  const inSet = new Set(cells);
+  const seen = new Set<number>();
+  const groups: number[][] = [];
+  for (const start of cells) {
+    if (seen.has(start)) continue;
+    const group: number[] = [];
+    const stack = [start];
+    seen.add(start);
+    while (stack.length > 0) {
+      const c = stack.pop()!;
+      group.push(c);
+      for (const n of grid.cellNeighbors[c]) {
+        if (inSet.has(n) && !seen.has(n)) {
+          seen.add(n);
+          stack.push(n);
+        }
+      }
+    }
+    groups.push(group);
+  }
+  return groups;
+}
+
+/** The cells of a group in order along it when they make a single line, bent or not, else null. */
+function pathOrder({ grid }: HeyawakeProblem, group: number[]): number[] | null {
+  const inGroup = new Set(group);
+  const links = (c: number) => grid.cellNeighbors[c].filter((n) => inGroup.has(n));
+  if (group.some((c) => links(c).length > 2)) return null;
+  const start = group.length === 1 ? group[0] : group.find((c) => links(c).length === 1);
+  if (start === undefined) return null;
+  const order = [start];
+  let prev = -1;
+  let cur = start;
+  for (;;) {
+    const next = links(cur).find((n) => n !== prev);
+    if (next === undefined) break;
+    order.push(next);
+    prev = cur;
+    cur = next;
+  }
+  return order.length === group.length ? order : null;
+}
+
+/** Groups larger than this that are not a single line are not searched for their most black cells. */
+const MAX_SEARCHED_GROUP = 16;
+
+/**
+ * The most black cells a group of cells takes apart from one another, with the cells black and
+ * white in every way to place that many, or null when the group is too large to search.
+ */
+function fullestPlacement(problem: HeyawakeProblem, group: number[]): { most: number; blacks: number[]; whites: number[] } | null {
+  const line = pathOrder(problem, group);
+  if (line) {
+    const most = Math.ceil(line.length / 2);
+    if (line.length % 2 === 0) return { most, blacks: [], whites: [] };
+    return { most, blacks: line.filter((_, i) => i % 2 === 0), whites: line.filter((_, i) => i % 2 === 1) };
+  }
+  if (group.length > MAX_SEARCHED_GROUP) return null;
+  const { grid } = problem;
+  let most = -1;
+  let ways: number[][] = [];
+  const chosen: number[] = [];
+  const walk = (from: number) => {
+    if (chosen.length + group.length - from < most) return;
+    if (from === group.length) {
+      if (chosen.length > most) {
+        most = chosen.length;
+        ways = [];
+      }
+      ways.push([...chosen]);
+      return;
+    }
+    const c = group[from];
+    if (!chosen.some((x) => grid.cellNeighbors[c].includes(x))) {
+      chosen.push(c);
+      walk(from + 1);
+      chosen.pop();
+    }
+    walk(from + 1);
+  };
+  walk(0);
+  return {
+    most,
+    blacks: group.filter((c) => ways.every((w) => w.includes(c))),
+    whites: group.filter((c) => ways.every((w) => !w.includes(c))),
+  };
+}
+
+/**
+ * The parts the cells left for black cells in a room fall into, when together they take just as
+ * many black cells as the room still needs, so that each takes as many as it can; else null.
+ */
+function filledParts(problem: HeyawakeProblem, state: BoardState, room: Room) {
+  const { grid } = problem;
+  if (room.clue <= 0) return null;
+  const need = room.clue - countIn(state, room.cells, BLACK);
+  if (need <= 0) return null;
+  const open = unknownCells(state, room.cells).filter((c) => grid.cellNeighbors[c].every((n) => state.cells[n] !== BLACK));
+  const parts = [];
+  let most = 0;
+  for (const group of adjacentGroups(problem, open)) {
+    const fullest = fullestPlacement(problem, group);
+    if (!fullest) return null;
+    parts.push(fullest);
+    most += fullest.most;
+  }
+  return most === need ? { need, open, parts } : null;
+}
+
+/**
+ * When white cells divide the cells of a room left for black cells into parts, each part takes a
+ * limited number of black cells apart from one another. If the parts together take just as many
+ * as the room still needs, each takes as many as it can, which fixes the parts that can take that
+ * many in one way only, such as a line of an odd number of cells.
+ */
+const dividedRoom: HeyawakeTechnique = {
+  id: "heyawake.divided-room",
+  name: "寸断の黒",
+  kind: "pattern",
+  lookFor: "白マスで区切られて、黒マスを置ける場所が細切れになった部屋を探してみましょう。",
+  description:
+    "部屋の中に白マスが入って、黒マスを置ける場所がいくつかに区切られることがあります。区切られたそれぞれの場所に黒マスを隣り合わせずに置ける数には限りがあります。" +
+    "その合計が部屋に足りない黒マスの数とちょうど同じなら、どの場所にも置けるだけ黒マスが入ります。" +
+    "例えば 3 マス並んだ場所には 2 個入るので、両端が黒マスになります。" +
+    "1×2n の部屋の n は、端の 1 マスが白マスに決まると、残りが両端から 1 マスおきに黒マスになります。",
+  example: () => heyawakeExample(["bbbbbb", "aaaaaa", "bbbbbb"], { a: 3 }, ["top", "bottom", "left", "right"], ["", "..o"]),
+  source: WIKI_HEYAWAKE,
+  difficulty: 3,
+  *find(problem, state) {
+    for (const room of problem.rooms) {
+      const filled = filledParts(problem, state, room);
+      if (!filled) continue;
+      const { need, open, parts } = filled;
+      const blacks = parts.flatMap((p) => p.blacks);
+      const whites = parts.flatMap((p) => p.whites);
+      if (blacks.length + whites.length === 0) continue;
+      const counts = parts.map((p) => p.most);
+      const most = need;
+      const capacity =
+        parts.length > 1
+          ? `B は白マスで ${parts.length} つに区切られていて、黒マスを隣り合わせずに置けるのはそれぞれ最大 ${counts.join(" 個、")} 個、合わせて ${most} 個です`
+          : `B に黒マスを隣り合わせずに置けるのは最大 ${most} 個です`;
+      yield {
+        techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋で、黒マスを置ける場所がどう区切られているか見てみましょう。"),
+        reasons: [...labeled("A", cellHighlights(room.cells, "reason")), ...labeled("B", cellHighlights(open, "reason"))],
+        changes: [...setAll(blacks, BLACK), ...setAll(whites, WHITE)],
+        guide: `A の部屋に足りない黒マスは ${need} 個です。黒マスを置ける B に、隣り合わせずに最大でいくつ置けるか数えてみましょう`,
+        message: `A の部屋に足りない黒マスは ${need} 個です。${capacity}。ちょうど足りる数なので、どの場所にも置けるだけ黒マスが入ります`,
+      };
+    }
+  },
+};
+
 const MAX_PLACEMENTS = 20000;
 
 function binomial(n: number, k: number): number {
@@ -726,6 +882,7 @@ export const heyawakeTechniques: HeyawakeTechnique[] = [
   roomNeedsAll,
   steppingStones,
   threeRooms,
+  dividedRoom,
   corner22,
   edge23,
   whiteCross,

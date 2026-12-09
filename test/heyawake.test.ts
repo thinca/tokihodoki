@@ -76,6 +76,13 @@ describe("heyawake patterns", () => {
     expect(deduce("heyawake.one-theorem", rows, [-1, 2, -1, -1, -1], [".....", ".#...", "o...o", "....."])).toEqual([".....", "..oo.", ".o...", "....."]);
   });
 
+  it("fills each part of a room divided by white cells when they take just as many as needed", () => {
+    expect(deduce("heyawake.divided-room", ["aaaaaa"], [3], ["..o..."])).toEqual(["...#o#"]);
+    expect(deduce("heyawake.divided-room", ["aaaaaaaaaaaaaaaaaaaa"], [10], ["o..................."])).toEqual([".#o#o#o#o#o#o#o#o#o#"]);
+    expect(deduce("heyawake.divided-room", ["aaa", "aaa"], [2], [".oo", "o.."])).toEqual(["#..", "..."]);
+    expect(deduce("heyawake.divided-room", ["aaaaaa"], [2], ["..o..."])).toEqual(["......"]);
+  });
+
   it("shades the border side middle of a 2x3 room with 3 on the border", () => {
     expect(deduce("heyawake.edge-2x3", ["bbbbb", "baaab", "baaab"], [-1, 3])).toEqual([".....", ".#o#.", ".o#o."]);
     expect(deduce("heyawake.edge-2x3", ["bbbb", "aabb", "aabb", "aabb", "cccc"], [-1, 3, -1])).toEqual(["....", "o#..", "#o..", "o#..", "...."]);
