@@ -429,9 +429,19 @@ body.empty #side > :not(#puzzle-info) {
   padding-left: 1.25rem;
 }
 
+#board-status {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+#btn-notes[hidden] {
+  display: none;
+}
+
 #timer {
-  justify-self: end;
-  margin: 0.25rem 0.25rem 0;
+  margin: 0 0.25rem 0 auto;
   font-size: 0.85rem;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
@@ -529,18 +539,60 @@ body.trial #board svg {
   color: #fff;
 }
 
-#keypad {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
+#input-mode.values #btn-mode-cycle {
+  order: 1;
 }
 
-#keypad button {
-  min-width: 2.4rem;
-}
-
-#keypad:empty {
+#input-mode button[hidden] {
   display: none;
+}
+
+#cell-panel {
+  position: fixed;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 3), 2.6rem);
+  gap: 0.3rem;
+  padding: 0.4rem;
+  background: var(--panel);
+  border: 1px solid #bbb;
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+}
+
+#cell-panel[hidden] {
+  display: none;
+}
+
+/* Notes stay open for more digits; the color tells them from values. */
+#cell-panel.notes {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent), 0 4px 16px rgba(0, 0, 0, 0.2);
+}
+
+#cell-panel button {
+  min-width: 0;
+  min-height: 2.6rem;
+  padding: 0;
+  font-size: 1.05rem;
+}
+
+#cell-panel .actions {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 0.3rem;
+}
+
+#cell-panel .actions button {
+  font-size: 0.9rem;
+}
+
+#cell-panel button[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
 }
 
 .hint-button {
@@ -687,10 +739,6 @@ p.technique-source {
     min-height: 2.6rem;
     padding: 0.4rem 0.8rem;
   }
-
-  #keypad button {
-    min-width: 2.8rem;
-  }
 }
 
 @media (max-width: 720px) {
@@ -772,12 +820,6 @@ p.technique-source {
   #trial-controls button {
     flex: 1 1 0;
     padding-inline: 0.3rem;
-  }
-
-  #keypad {
-    display: grid;
-    grid-template-columns: repeat(6, 1fr);
-    gap: 0.4rem;
   }
 
   main {

@@ -194,8 +194,16 @@ export interface InputHandler<P extends Problem> {
    * When given, the UI lets the player choose the action for touch and left clicks.
    */
   modes?: { primary: string; secondary: string };
-  /** Buttons shown in the side panel (e.g. digits for touch devices). */
-  keypad?(problem: P): { label: string; key: string }[];
+  /**
+   * Keys offered in a panel beside the cell the pointer selects. `value` is what the key enters,
+   * shown pressed when the cell has it, as a value or among its notes.
+   */
+  panel?(problem: P): { label: string; key: string; value?: number }[];
+  /**
+   * Whether values can also be stepped through by clicking the cell, as in puzz.link. The UI then
+   * offers this beside the panel, as the "cycle" input mode; the "primary" one opens the panel.
+   */
+  cycles?: boolean;
   /** Whether the puzzle takes notes. The UI then offers a switch between values and notes. */
   takesNotes?: boolean;
 }

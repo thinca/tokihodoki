@@ -58,3 +58,38 @@ describe("sudoku notes", () => {
     expect(sudoku.isEditable(problem, "notes", 1)).toBe(false);
   });
 });
+
+describe("sudoku cycling", () => {
+  function tap(state: BoardState, notes: boolean, cell: number, action: "cycle" | "cycleBack" | "primary") {
+    const { r, c } = problem.grid.cellPosition(cell);
+    const ctx: InputContext<SudokuProblem> = {
+      problem,
+      state,
+      cursor: null,
+      notes,
+      setCursor: () => {},
+      apply: (changes: Change[]) => {
+        for (const ch of changes) state[ch.layer][ch.index] = ch.value;
+      },
+    };
+    sudoku.input.pointerDown(ctx, { x: c + 0.5, y: r + 0.5, action });
+  }
+
+  it("steps through the digits and blank both ways", () => {
+    const state = sudoku.createState(problem);
+    for (let i = 0; i < 4; i++) tap(state, false, 0, "cycle");
+    expect(state.cells[0]).toBe(4);
+    tap(state, false, 0, "cycle");
+    expect(state.cells[0]).toBe(0);
+    tap(state, false, 0, "cycleBack");
+    expect(state.cells[0]).toBe(4);
+  });
+
+  it("only selects for the panel, for notes and on given digits", () => {
+    const state = sudoku.createState(problem);
+    tap(state, false, 0, "primary");
+    tap(state, true, 0, "cycle");
+    tap(state, false, 1, "cycle");
+    expect(state.cells).toEqual(sudoku.createState(problem).cells);
+  });
+});

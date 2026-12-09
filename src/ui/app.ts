@@ -194,7 +194,8 @@ export class App {
   /** The hint view last brought into view on an enlarged board, so that it is scrolled to once. */
   private revealed: HintView | null = null;
   /** A gesture of a finger or the mouse on the board, until it ends, and whether it changed the board. */
-  private boardGesture: { changed: boolean; solved: boolean } | null = null;
+  /** `panelWas` is the cell whose panel was open when the gesture began, for a tap on it to close it. */
+  private boardGesture: { changed: boolean; solved: boolean; panelWas: number | null } | null = null;
   /** The hint shown when a finger last touched the board, for a pinch to bring back. */
   private hintBeforeGesture: { hint: HintSession | null; hintApplied: boolean; notice: App["notice"] } | null = null;
   private replaying: ReplaySession | null = null;
@@ -213,6 +214,8 @@ export class App {
   private shownHint: { move: Move; state: BoardState } | null = null;
   private inputMode: InputMode = DEFAULT_INPUT_MODE;
   private noteMode = false;
+  /** The cell whose panel of keys is open. */
+  private cellPanel: number | null = null;
 
   start(): void {
     // The fixed controls on narrow screens leave the content above them.
@@ -379,11 +382,17 @@ export class App {
         return;
       }
       if (mod || e.altKey) return;
+      if (e.key === "Escape" && this.cellPanel !== null) {
+        this.closeCellPanel();
+        return;
+      }
       // With Shift, e.key is the symbol on the digit key, which depends on the keyboard layout.
       const shiftedDigit = e.shiftKey && this.session.def.input.takesNotes ? /^(?:Digit|Numpad)(\d)$/.exec(e.code)?.[1] : undefined;
       const handled = this.withGesture(() => this.session!.def.input.key?.(this.inputContext(shiftedDigit !== undefined), shiftedDigit ?? e.key) ?? false);
       if (handled) e.preventDefault();
+      if (handled && !this.inputContext(shiftedDigit !== undefined).notes) this.closeCellPanel();
     });
+    this.setupCellPanel();
   }
 
   /**
@@ -752,7 +761,7 @@ export class App {
       }
       if (!this.session || activePointer !== null || this.replaying || this.notice?.board) return;
       this.hintBeforeGesture = { hint: this.hint, hintApplied: this.hintApplied, notice: this.notice };
-      this.boardGesture = { changed: false, solved: false };
+      this.boardGesture = { changed: false, solved: false, panelWas: this.cellPanel };
       const view = this.currentHintView();
       if (view?.hypotheticalState && !view.previewsChanges) return;
       // Entering something on the board instead of applying the hint closes its preview.
@@ -801,6 +810,9 @@ export class App {
         this.closeHint(gesture.solved);
         this.render();
       }
+      if (e.type !== "pointerup") return;
+      if (gesture && gesture.panelWas !== null && gesture.panelWas === this.session.cursor) this.closeCellPanel();
+      else this.openCellPanel();
     };
     root.addEventListener("pointerup", end);
     root.addEventListener("pointercancel", end);
@@ -1055,13 +1067,116 @@ export class App {
   }
 
   private renderInputMode(): void {
-    const modes = this.session?.def.input.modes;
-    $("input-mode").hidden = !modes;
-    if (!modes) return;
-    $("btn-mode-primary").textContent = modes.primary;
-    $("btn-mode-secondary").textContent = modes.secondary;
-    $("btn-mode-cycle").title = `なし→${modes.primary}→${modes.secondary}→なし の順に切り替えます`;
+    const input = this.session?.def.input;
+    const modes = input?.modes;
+    const values = !modes && input?.cycles === true;
+    $("input-mode").hidden = !modes && !values;
+    $("input-mode").classList.toggle("values", values);
+    $("btn-mode-secondary").hidden = values;
+    if (modes) {
+      $("btn-mode-primary").textContent = modes.primary;
+      $("btn-mode-secondary").textContent = modes.secondary;
+      $("btn-mode-cycle").textContent = "切り替え";
+      $("btn-mode-primary").title = "";
+      $("btn-mode-cycle").title = `なし→${modes.primary}→${modes.secondary}→なし の順に切り替えます`;
+    } else if (values) {
+      $("btn-mode-primary").textContent = "パネル";
+      $("btn-mode-cycle").textContent = "順繰り";
+      $("btn-mode-primary").title = "マスを押すと、そのそばに数字のパネルが開きます";
+      $("btn-mode-cycle").title = "マスを押すたびに数字が順に変わります（右クリックで逆順）";
+    }
     for (const mode of INPUT_MODES) $(`btn-mode-${mode}`).setAttribute("aria-pressed", String(this.inputMode === mode));
+  }
+
+  private setupCellPanel(): void {
+    const panel = $("cell-panel");
+    // Touching anything else closes it; a touch of the board decides once the tap ends.
+    document.addEventListener(
+      "pointerdown",
+      (e) => {
+        if (this.cellPanel === null || !(e.target instanceof Node) || panel.contains(e.target) || $("btn-notes").contains(e.target) || this.session?.svg.root.contains(e.target)) return;
+        this.closeCellPanel();
+      },
+      true,
+    );
+    window.addEventListener("scroll", () => this.renderCellPanel(), { capture: true, passive: true });
+    window.addEventListener("resize", () => this.renderCellPanel());
+    $("btn-notes").addEventListener("click", () => this.toggleNoteMode());
+  }
+
+  private toggleNoteMode(): void {
+    this.noteMode = !this.noteMode;
+    $("btn-notes").setAttribute("aria-pressed", String(this.noteMode));
+    this.renderCellPanel();
+  }
+
+  /** The panel opens on a tap of a cell that takes values, but not when the tap steps through them. */
+  private openCellPanel(): void {
+    const session = this.session;
+    const cell = session?.cursor ?? null;
+    if (!session?.def.input.panel || cell === null || this.replaying) return;
+    if (this.inputMode === "cycle" && !this.inputContext().notes) return;
+    if (!session.def.isEditable(session.problem, "cells", cell)) return;
+    this.cellPanel = cell;
+    this.renderCellPanel();
+  }
+
+  private closeCellPanel(): void {
+    if (this.cellPanel === null) return;
+    this.cellPanel = null;
+    this.renderCellPanel();
+  }
+
+  /**
+   * Below the cell, or above it near the bottom of the screen. For notes, of which a cell takes
+   * several, it stays open until something else is touched.
+   */
+  private renderCellPanel(): void {
+    const panel = $("cell-panel");
+    const session = this.session;
+    const cell = this.cellPanel;
+    const keys = session?.def.input.panel?.(session.problem);
+    if (!session || cell === null || !keys || this.replaying || session.cursor !== cell) {
+      this.cellPanel = null;
+      panel.hidden = true;
+      return;
+    }
+    const notes = this.inputContext().notes;
+    const { state } = session.history;
+    panel.classList.toggle("notes", notes);
+    panel.style.setProperty("--cols", String(Math.ceil(Math.sqrt(keys.length - 1))));
+    const buttons = keys.map(({ label, key, value }) => {
+      const pressed = value !== undefined && (notes ? (state.notes[cell] & (1 << value)) !== 0 : state.cells[cell] === value);
+      const button = el("button", { type: "button", "aria-pressed": String(pressed) }, label);
+      button.addEventListener("click", () => {
+        this.withGesture(() => session.def.input.key?.(this.inputContext(), key));
+        if (!notes) this.closeCellPanel();
+      });
+      return { button, value };
+    });
+    const actions = el("div", { class: "actions" }, ...buttons.filter((b) => b.value === undefined).map((b) => b.button));
+    if (session.def.input.takesNotes) {
+      const toggle = el("button", { type: "button", "aria-pressed": String(this.noteMode), title: $("btn-notes").title }, "メモ");
+      toggle.addEventListener("click", () => this.toggleNoteMode());
+      actions.append(toggle);
+    }
+    panel.replaceChildren(...buttons.filter((b) => b.value !== undefined).map((b) => b.button), actions);
+    panel.hidden = false;
+    const { svg, problem } = session;
+    const { r, c } = problem.grid.cellPosition(cell);
+    const rect = svg.root.getBoundingClientRect();
+    const viewBox = svg.root.viewBox.baseVal;
+    const scale = rect.width / viewBox.width;
+    const left = rect.left + ((c + svg.margin) * svg.unit - viewBox.x) * scale;
+    const top = rect.top + ((r + svg.margin) * svg.unit - viewBox.y) * scale;
+    const size = svg.unit * scale;
+    const { clientWidth, clientHeight } = document.documentElement;
+    const gap = 4;
+    const below = top + size + gap;
+    const y = below + panel.offsetHeight <= clientHeight ? below : Math.max(gap, top - gap - panel.offsetHeight);
+    const x = Math.min(Math.max(gap, left + size / 2 - panel.offsetWidth / 2), clientWidth - panel.offsetWidth - gap);
+    panel.style.left = `${x}px`;
+    panel.style.top = `${y}px`;
   }
 
   private renderEmpty(): void {
@@ -1084,7 +1199,7 @@ export class App {
     $("timer").hidden = true;
     $("hint-panel").replaceChildren();
     $("techniques").replaceChildren();
-    $("keypad").replaceChildren();
+    $("btn-notes").hidden = true;
     $("input-mode").hidden = true;
     $("hint-panel").classList.remove("visible");
     document.body.classList.remove("panel-open", "solved", "trial");
@@ -1185,7 +1300,8 @@ export class App {
           `最初は、マウスでは「${modes.primary}」、タッチでは「切り替え」が選ばれています。`,
         ]
       : def.inputHelp;
-    this.inputMode = DEFAULT_INPUT_MODE;
+    this.inputMode = def.input.modes ? DEFAULT_INPUT_MODE : "primary";
+    this.cellPanel = null;
     this.renderInputMode();
     $("puzzle-info").replaceChildren(
       el("h2", {}, `${def.name}`, el("span", { class: "size" }, ` ${problem.grid.cols}×${problem.grid.rows}`)),
@@ -1194,22 +1310,8 @@ export class App {
       el("p", { class: "external" }, el("a", { href: external, target: "_blank", rel: "noopener" }, "puzz.link で開く")),
     );
 
-    const keypad = $("keypad");
-    keypad.replaceChildren(
-      ...(def.input.keypad?.(problem) ?? []).map(({ label, key }) => {
-        const button = el("button", { type: "button" }, label);
-        button.addEventListener("click", () => this.withGesture(() => def.input.key?.(this.inputContext(), key)));
-        return button;
-      }),
-    );
-    if (def.input.takesNotes) {
-      const notes = el("button", { type: "button", id: "btn-notes", "aria-pressed": String(this.noteMode), title: "数字の候補を小さく書き込みます（Shift + 数字でも書き込めます）" }, "メモ");
-      notes.addEventListener("click", () => {
-        this.noteMode = !this.noteMode;
-        notes.setAttribute("aria-pressed", String(this.noteMode));
-      });
-      keypad.append(notes);
-    }
+    $("btn-notes").hidden = !def.input.takesNotes;
+    $("btn-notes").setAttribute("aria-pressed", String(this.noteMode));
 
     const sorted = def.techniques.slice().sort((a, b) => a.difficulty - b.difficulty);
     $("techniques").replaceChildren(
@@ -1238,6 +1340,7 @@ export class App {
     const session = this.session;
     if (!session) return;
     document.body.classList.toggle("replaying", this.replaying !== null);
+    this.renderCellPanel();
     const { moves } = session.history.record;
     ($("btn-replay") as HTMLButtonElement).disabled = moves.length === 0;
     ($("btn-share-record") as HTMLButtonElement).disabled = moves.length === 0;

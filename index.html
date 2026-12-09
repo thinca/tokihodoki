@@ -18,7 +18,10 @@
     <main>
       <section id="board-area">
         <div id="board"></div>
-        <p id="timer" hidden></p>
+        <div id="board-status">
+          <button id="btn-notes" type="button" aria-pressed="false" title="数字の候補を小さく書き込みます（Shift + 数字でも書き込めます）" hidden>メモ</button>
+          <p id="timer" hidden></p>
+        </div>
       </section>
       <aside id="side">
         <div id="puzzle-info"></div>
@@ -28,7 +31,6 @@
           <button id="btn-mode-primary" type="button"></button>
           <button id="btn-mode-secondary" type="button"></button>
         </div>
-        <div id="keypad"></div>
         <div id="controls">
           <button id="btn-undo" type="button" title="元に戻す (Ctrl+Z)" aria-label="戻す">↶<span class="long-label"> 戻す</span></button>
           <button id="btn-redo" type="button" title="やり直す (Ctrl+Y)" aria-label="進む">↷<span class="long-label"> 進む</span></button>
@@ -81,6 +83,7 @@
       <h3>そのほかの機能</h3>
       <ul>
         <li>仮置きモード: 試しに置いた手を色を変えて記録し、まとめて確定や破棄ができます。</li>
+        <li>数字の入力（数独）: マスを押すと、そのそばに数字のパネルが開きます。puzz.link のように、押すたびに数字が順に変わる「順繰り」も選べます。</li>
         <li>メモ（数独）: 入る数字の候補を小さく書き込めます。数字を入れると、同じタテ列・ヨコ列・ブロックのメモからその数字が消えます。</li>
         <li>盤面を共有: 今の盤面を開く URL をコピーします。仮置きの手も、ふつうの手として共有されます。</li>
         <li>手順の再生と共有: 今の盤面まで解いた手順を、仮置きも含めて再生できます。取り消した手は含まれません。手順を再生する URL もコピーでき、1 手ごとの時間をどれくらい細かく含めるか選べます。</li>
@@ -108,6 +111,7 @@
         </div>
       </form>
     </dialog>
+    <div id="cell-panel" hidden></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

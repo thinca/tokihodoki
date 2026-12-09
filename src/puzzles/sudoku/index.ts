@@ -103,6 +103,10 @@ function createInput(): InputHandler<SudokuProblem> {
     pointerDown(ctx, pointer) {
       const cell = ctx.problem.grid.cellAt(pointer.x, pointer.y);
       ctx.setCursor(cell >= 0 ? cell : null);
+      const step = { cycle: 1, cycleBack: -1 }[pointer.action as string];
+      if (cell < 0 || step === undefined || ctx.notes) return;
+      const { size } = ctx.problem;
+      setDigit({ ...ctx, cursor: cell }, (ctx.state.cells[cell] + step + size + 1) % (size + 1));
     },
     key(ctx, key) {
       const { grid, size } = ctx.problem;
@@ -126,10 +130,11 @@ function createInput(): InputHandler<SudokuProblem> {
       }
       return false;
     },
-    keypad(problem) {
-      const keys = Array.from({ length: problem.size }, (_, i) => ({ label: String(i + 1), key: DIGIT_KEYS[i] }));
+    panel(problem) {
+      const keys = Array.from({ length: problem.size }, (_, i) => ({ label: String(i + 1), key: DIGIT_KEYS[i], value: i + 1 }));
       return [...keys, { label: "消", key: "Delete" }];
     },
+    cycles: true,
     takesNotes: true,
   };
 }
@@ -140,9 +145,10 @@ export const sudoku: PuzzleDefinition<SudokuProblem> = {
   pzprIds: ["sudoku"],
   rules: ["空いているマスに数字を入れます。", "どのタテ列・ヨコ列・太線で囲まれたブロックにも、同じ数字は 1 つずつしか入りません。"],
   inputHelp: [
-    "マスをクリックして選び、キーボードまたは数字ボタンで入力します。",
-    "矢印キーで移動、Delete / Backspace で消去します。",
-    "「メモ」をオンにすると、入る数字の候補を小さく書き込めます。もう一度同じ数字を押すと消えます。Shift を押しながら数字を押しても書き込めます。",
+    "「パネル」では、マスをタップ（クリック）すると、そのそばに数字のパネルが開きます。数字を選ぶと入り、パネルは閉じます。",
+    "「順繰り」では、マスをタップ（クリック）するたびに 1→2→…→9→空白 の順に数字が変わります。右クリックでは逆順です。",
+    "マスを選んで、キーボードの数字でも入力できます。矢印キーで移動、Delete / Backspace で消去します。",
+    "盤面の下かパネルの「メモ」をオンにすると、入る数字の候補を小さく書き込めます。パネルは開いたままになり、数字を押すたびに付け外しします。外を押すと閉じます。Shift を押しながら数字を押しても書き込めます。",
     "数字を入れると、同じタテ列・ヨコ列・ブロックのメモからその数字が消えます。",
   ],
 
