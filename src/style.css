@@ -99,18 +99,30 @@ button.primary {
   color: #fff;
 }
 
+/* The board and the side column stand together in the middle, so that the side is never far from the board. */
 main {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1.5rem;
+  display: grid;
+  justify-content: center;
+  gap: 1.5rem 2rem;
   padding: 1.25rem;
-  align-items: flex-start;
+  align-items: start;
+}
+
+body.empty main {
+  grid-template-columns: minmax(0, 60rem);
+}
+
+body.empty #side {
+  display: none;
 }
 
 #board-area {
-  flex: 1 1 480px;
   display: grid;
-  justify-content: center;
+  min-width: 0;
+}
+
+body.empty #tools {
+  display: none;
 }
 
 #board.zoomed {
@@ -318,7 +330,9 @@ main {
 }
 
 body.replaying #controls,
-body.replaying #trial-controls {
+body.replaying #trial-controls,
+body.replaying #help,
+body.replaying #puzzle-actions {
   display: none;
 }
 
@@ -399,14 +413,9 @@ body.replaying #trial-controls {
 }
 
 #side {
-  flex: 0 1 360px;
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
-}
-
-body.empty #side > :not(#puzzle-info) {
-  display: none;
 }
 
 #puzzle-info h2 {
@@ -475,12 +484,8 @@ body.empty #side > :not(#puzzle-info) {
 }
 
 body:not(.debug) .debug,
-#btn-more {
-  display: none;
-}
-
 #more-menu:not(:popover-open) {
-  display: contents;
+  display: none;
 }
 
 #more-menu:popover-open {
@@ -595,9 +600,14 @@ body.trial #board svg {
   color: #fff;
 }
 
+#help {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.4rem;
+}
+
 .hint-button {
-  order: 1;
-  flex-basis: 100%;
+  grid-column: 1 / -1;
   font-size: 1.05rem;
   padding: 0.6rem;
   background: #fff8e1;
@@ -733,6 +743,83 @@ p.technique-source {
   color: #777;
 }
 
+/* Laid out in grids of even columns, so that the edges of the rows line up. */
+@media (min-width: 721px) {
+  /* As wide as the board, though not narrower than the tools need. */
+  main {
+    grid-template-columns: minmax(24rem, max-content) minmax(260px, 360px);
+  }
+
+  #board {
+    justify-self: center;
+  }
+
+  /* Three even columns, shared by the rows below the board so that their buttons line up; not
+     stretched along a large board, where buttons so wide would no longer read as buttons. */
+  #tools {
+    contain: inline-size;
+    justify-self: center;
+    width: min(100%, 26rem);
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.4rem;
+    margin-top: 0.5rem;
+  }
+
+  #input-mode,
+  #controls {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+  }
+
+  /* The pressed button tells that they are modes; the label would take a column of its own. */
+  #input-mode > span {
+    display: none;
+  }
+
+  #input-mode button {
+    min-width: 0;
+  }
+
+  /* While trying, the status stands where the button to start was, above the buttons to end. */
+  #trial-controls {
+    display: contents;
+  }
+
+  #trial-status {
+    grid-row: 1;
+    grid-column: 3;
+    align-self: center;
+    text-align: center;
+  }
+
+  #btn-more {
+    display: none;
+  }
+
+  #puzzle-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-top: -0.2rem;
+  }
+
+  /* Lighter than the buttons for playing, as these are about the puzzle as a whole. */
+  #puzzle-actions button {
+    padding: 0.15rem 0.6rem;
+    border-color: #ccc;
+    border-radius: 999px;
+    color: #444;
+    font-size: 0.8rem;
+  }
+
+  /* Apart from the others, as it throws the progress away. */
+  #btn-reset {
+    margin-left: auto;
+  }
+}
+
 @media (pointer: coarse) {
   button,
   select {
@@ -805,12 +892,19 @@ p.technique-source {
   }
 
   #btn-more {
-    display: block;
     order: 2;
   }
 
-  #more-menu:not(:popover-open) {
+  /* Their buttons are in the bar and its menu instead. */
+  #help,
+  #puzzle-actions {
     display: none;
+  }
+
+  #tools {
+    display: grid;
+    gap: 0.75rem;
+    margin-top: 0.5rem;
   }
 
   #trial-controls {
@@ -823,6 +917,7 @@ p.technique-source {
   }
 
   main {
+    display: flex;
     flex-direction: column;
     align-items: stretch;
     gap: 0.75rem;

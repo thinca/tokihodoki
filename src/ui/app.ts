@@ -324,7 +324,25 @@ export class App {
     return select;
   }
 
+  /**
+   * On narrow screens the hint button joins the bar at the bottom of the screen, and the rest goes
+   * into its menu. On wide ones the checks and the hint button stand above the hint panel, and the
+   * actions on the puzzle as a whole below its name, where nothing that opens moves them.
+   */
+  private arrangeToolbar(): void {
+    const actions = ["btn-share", "btn-replay", "btn-share-record", "btn-reset", "btn-answer"].map($);
+    if (NARROW_SCREEN.matches) {
+      $("controls").insertBefore($("btn-hint"), $("btn-more"));
+      $("more-menu").append(...["btn-reset", "btn-share", "btn-replay", "btn-share-record", "btn-check", "btn-mistakes", "btn-answer"].map($));
+    } else {
+      $("help").append($("btn-check"), $("btn-mistakes"), $("btn-hint"));
+      $("puzzle-actions").append(...actions);
+    }
+  }
+
   private setupToolbar(): void {
+    this.arrangeToolbar();
+    NARROW_SCREEN.addEventListener("change", () => this.arrangeToolbar());
     const more = $("more-menu");
     // Anchor positioning is not available everywhere yet.
     more.addEventListener("beforetoggle", (e) => {

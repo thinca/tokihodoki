@@ -22,36 +22,41 @@
           <button id="btn-notes" type="button" aria-pressed="false" title="数字の候補を小さく書き込みます（Shift + 数字でも書き込めます）" hidden>メモ</button>
           <p id="timer" hidden></p>
         </div>
+        <div id="tools">
+          <div id="input-mode" hidden>
+            <span>入力:</span>
+            <button id="btn-mode-cycle" type="button">切り替え</button>
+            <button id="btn-mode-primary" type="button"></button>
+            <button id="btn-mode-secondary" type="button"></button>
+          </div>
+          <div id="controls">
+            <button id="btn-undo" type="button" title="元に戻す (Ctrl+Z)" aria-label="戻す">↶<span class="long-label"> 戻す</span></button>
+            <button id="btn-redo" type="button" title="やり直す (Ctrl+Y)" aria-label="進む">↷<span class="long-label"> 進む</span></button>
+            <button id="btn-trial" type="button" title="以降の入力を仮置きとして記録します">仮置き</button>
+            <button id="btn-more" type="button" popovertarget="more-menu" title="その他の操作" aria-label="その他の操作">⋯<span class="long-label"> その他</span></button>
+            <div id="more-menu" popover>
+              <button id="btn-reset" type="button">最初から</button>
+              <button id="btn-share" type="button" title="今の盤面を開く URL をコピーします">盤面を共有</button>
+              <button id="btn-replay" type="button" title="この盤面まで解いた手順を再生します">手順を再生</button>
+              <button id="btn-share-record" type="button" title="この盤面まで解いた手順を再生する URL をコピーします">手順を共有</button>
+              <button id="btn-answer" type="button" class="debug">答えを見る</button>
+            </div>
+            <div id="trial-controls" hidden>
+              <span id="trial-status">仮置き中</span>
+              <button id="btn-trial-accept" type="button" class="accept">仮置き確定</button>
+              <button id="btn-trial-reject" type="button" class="reject" title="現在の段の仮置きを破棄します">仮置き破棄</button>
+              <button id="btn-trial-further" type="button" title="仮置きの中でさらに仮置きします">多重仮置き</button>
+            </div>
+          </div>
+        </div>
       </section>
       <aside id="side">
         <div id="puzzle-info"></div>
-        <div id="input-mode" hidden>
-          <span>入力:</span>
-          <button id="btn-mode-cycle" type="button">切り替え</button>
-          <button id="btn-mode-primary" type="button"></button>
-          <button id="btn-mode-secondary" type="button"></button>
-        </div>
-        <div id="controls">
-          <button id="btn-undo" type="button" title="元に戻す (Ctrl+Z)" aria-label="戻す">↶<span class="long-label"> 戻す</span></button>
-          <button id="btn-redo" type="button" title="やり直す (Ctrl+Y)" aria-label="進む">↷<span class="long-label"> 進む</span></button>
-          <button id="btn-trial" type="button" title="以降の入力を仮置きとして記録します">仮置き<span class="long-label">モード</span></button>
+        <div id="puzzle-actions"></div>
+        <div id="help">
+          <button id="btn-check" type="button">答え合わせ</button>
+          <button id="btn-mistakes" type="button">ミスチェック</button>
           <button id="btn-hint" type="button" class="hint-button">ヒント</button>
-          <button id="btn-more" type="button" popovertarget="more-menu" title="その他の操作" aria-label="その他の操作">⋯</button>
-          <div id="more-menu" popover>
-            <button id="btn-reset" type="button">最初から</button>
-            <button id="btn-share" type="button" title="今の盤面を開く URL をコピーします">盤面を共有</button>
-            <button id="btn-replay" type="button" title="この盤面まで解いた手順を再生します">手順を再生</button>
-            <button id="btn-share-record" type="button" title="この盤面まで解いた手順を再生する URL をコピーします">手順を共有</button>
-            <button id="btn-check" type="button">答え合わせ</button>
-            <button id="btn-mistakes" type="button">ミスチェック</button>
-            <button id="btn-answer" type="button" class="debug">答えを見る</button>
-          </div>
-          <div id="trial-controls" hidden>
-            <span id="trial-status">仮置き中</span>
-            <button id="btn-trial-accept" type="button" class="accept">仮置き確定</button>
-            <button id="btn-trial-reject" type="button" class="reject" title="現在の段の仮置きを破棄します">仮置き破棄</button>
-            <button id="btn-trial-further" type="button" title="仮置きの中でさらに仮置きします">多重仮置き</button>
-          </div>
         </div>
         <div id="hint-panel"></div>
         <div id="techniques"></div>
