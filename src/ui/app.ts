@@ -130,6 +130,12 @@ function splitSearch(search: string): { options: URLSearchParams; puzzle: string
   return { options: new URLSearchParams(options), puzzle: query.slice(options.length) };
 }
 
+/**
+ * Time to look for an assumption when advancing by hints, longer than for a hint, so that where it
+ * stops tells what the hints miss rather than how long they may take.
+ */
+const ADVANCE_HYPOTHESIS_TIME_LIMIT_MS = 30000;
+
 /** "?debug=1&<puzzle>" enables debugging features. The flag stays in the URL across puzzles. */
 const DEBUG = splitSearch(location.search).options.get("debug") === "1";
 
@@ -205,6 +211,8 @@ export class App {
   /** The hint shown when a finger last touched the board, for a pinch to bring back. */
   private hintBeforeGesture: { hint: HintSession | null; hintApplied: boolean; notice: App["notice"] } | null = null;
   private replaying: ReplaySession | null = null;
+  /** The session being advanced hint by hint for debugging, until it is stopped. */
+  private advancing: Session | null = null;
   /** Pending update of the page history with the replay position, which reloading keeps. */
   private replayUrlTimeout: number | null = null;
   private boardResizeObserver: ResizeObserver | null = null;
@@ -256,6 +264,7 @@ export class App {
     } else {
       this.saveTime();
       this.stopReplay();
+      this.stopAdvancing();
       this.replaying = null;
       this.session = null;
       this.renderEmpty();
@@ -339,10 +348,10 @@ export class App {
    * actions on the puzzle as a whole below its name, where nothing that opens moves them.
    */
   private arrangeToolbar(): void {
-    const actions = ["btn-share", "btn-replay", "btn-share-record", "btn-reset", "btn-answer"].map($);
+    const actions = ["btn-share", "btn-replay", "btn-share-record", "btn-reset", "btn-answer", "btn-advance"].map($);
     if (NARROW_SCREEN.matches) {
       $("controls").insertBefore($("btn-hint"), $("btn-more"));
-      $("more-menu").append(...["btn-reset", "btn-share", "btn-replay", "btn-share-record", "btn-check", "btn-mistakes", "btn-answer"].map($));
+      $("more-menu").append(...["btn-reset", "btn-share", "btn-replay", "btn-share-record", "btn-check", "btn-mistakes", "btn-answer", "btn-advance"].map($));
     } else {
       $("help").append($("btn-check"), $("btn-mistakes"), $("btn-hint"));
       $("puzzle-actions").append(...actions);
@@ -401,6 +410,7 @@ export class App {
     $("btn-check").addEventListener("click", () => this.checkAnswer());
     $("btn-mistakes").addEventListener("click", () => this.checkMistakes());
     $("btn-answer").addEventListener("click", () => this.showAnswer());
+    $("btn-advance").addEventListener("click", () => (this.advancing ? this.stopAdvancing() : this.advanceByHints()));
     $("btn-hint").addEventListener("click", () => this.hintAction().run?.());
     $("btn-trial").addEventListener("click", () => this.trialAction((h) => h.enterTrial()));
     $("btn-trial-further").addEventListener("click", () => this.trialAction((h) => h.enterTrial()));
@@ -476,6 +486,7 @@ export class App {
     history.clock = () => timer.elapsedMs(performance.now());
     if (solved) timer.finish(performance.now());
     this.saveTime();
+    this.stopAdvancing();
     this.session = { def, problem, url, history, cursor: null, svg, solved, lastMove: [], timer };
     markOpened(url.query);
     this.updateTimer();
@@ -1050,6 +1061,46 @@ export class App {
         "board" in solution ? { message: "答えを表示しています。", highlights: [], board: solution.board } : { message: `${solution.reason}。`, highlights: [] };
       this.render();
     });
+  }
+
+  /**
+   * Applies hints one after another as far as they lead, to see where they stop. Each hint is found
+   * in a task of its own, so that the board shows the progress and the button can stop it.
+   */
+  private advanceByHints(): void {
+    const session = this.session;
+    if (!session) return;
+    this.advancing = session;
+    this.hint = null;
+    let count = 0;
+    const finish = (message: string) => {
+      this.stopAdvancing();
+      this.notice = { message: `ヒントで ${count} 回進めました。${message}`, highlights: [] };
+      this.render();
+    };
+    const step = () => {
+      if (this.advancing !== session || this.session !== session) return;
+      const hint = findHint(session.def, session.problem, session.history.state, { lastMove: session.lastMove, timeLimitMs: ADVANCE_HYPOTHESIS_TIME_LIMIT_MS });
+      const changes = hint.type === "deduction" ? hint.deduction.changes : hint.type === "hypothesis" ? hint.hypothesis.conclusion : null;
+      if (!changes) {
+        finish(hint.type === "solved" ? "解き終わりました。" : hint.type === "contradiction" ? "盤面に矛盾があります。" : `${ADVANCE_HYPOTHESIS_TIME_LIMIT_MS / 1000} 秒探しても、これ以上ヒントが見つかりません。`);
+        return;
+      }
+      this.withGesture(() => this.applyChanges(changes));
+      count++;
+      this.notice = { message: `ヒントで進めています（${count} 回）。`, highlights: [] };
+      this.render();
+      setTimeout(step, 0);
+    };
+    $("btn-advance").textContent = "ヒントで進めるのを止める";
+    this.notice = { message: "ヒントで進めています。", highlights: [] };
+    this.render();
+    setTimeout(step, 0);
+  }
+
+  private stopAdvancing(): void {
+    this.advancing = null;
+    $("btn-advance").textContent = "ヒントで進める";
   }
 
   private applyAnswer(answer: BoardState): void {
