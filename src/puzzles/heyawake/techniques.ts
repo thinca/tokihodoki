@@ -646,6 +646,78 @@ const roomPlacement: HeyawakeTechnique = {
 /** Ways to place black cells in a room that a hint goes through one by one. */
 const MAX_CHECKED_WAYS = 3;
 
+/** Undecided cells outside a room that a way to place its black cells decides, with why. */
+function forcedOutside(problem: HeyawakeProblem, state: BoardState, room: Room, blacks: number[]) {
+  const { grid } = problem;
+  const placed = withPlacement(state, room, blacks);
+  const outside = (c: number) => problem.roomOf[c] !== problem.rooms.indexOf(room) && state.cells[c] === UNKNOWN;
+  const beside = new Set(blacks.flatMap((b) => grid.cellNeighbors[b]).filter(outside));
+  const cutting = new Set(cuttingCells(problem, placed).filter((c) => outside(c) && !beside.has(c)));
+  const lines = new Set<number>();
+  for (const c of room.cells) {
+    const { r, c: col } = grid.cellPosition(c);
+    for (let k = 0; k < grid.cols; k++) lines.add(grid.cell(r, k));
+    for (let k = 0; k < grid.rows; k++) lines.add(grid.cell(k, col));
+  }
+  const running = new Set(
+    [...lines].filter((c) => outside(c) && !beside.has(c) && !cutting.has(c) && [true, false].some((h) => whiteRun(problem, placed, c, h).borders >= 2)),
+  );
+  return { beside, cutting, running };
+}
+
+/**
+ * When the black cells of a room can go in only a few ways, a cell outside the room may come out
+ * the same in each: white as the neighbor of a black cell, white as it would cut the white cells
+ * apart if black, or black as it would let white cells run through three rooms if white.
+ */
+const eitherWay: HeyawakeTechnique = {
+  id: "heyawake.either-way",
+  name: "どっちにしても",
+  kind: "pattern",
+  lookFor: "黒マスの置き方が 2、3 通りに限られる部屋を探して、部屋のまわりのマスがどの置き方でも同じになるところを見てみましょう。",
+  description:
+    "部屋の黒マスの置き方が少ないときは、置き方ごとに部屋のまわりのマスがどうなるか比べます。" +
+    "ある置き方では黒マスの隣なので白マス、別の置き方では黒マスにすると白マスが分断されるので白マス、というように、どの置き方でも同じになるマスは決まります。" +
+    "2×n の部屋の n で、長い辺の外側の端以外のマスが白マスになる「腹の白」や、盤面の端に立てた部屋の両脇が白マスになる「足下の白」もこの考え方です。",
+  example: () => heyawakeExample(["bbbbbb", "baaaab", "baaaab", "bbbbbb"], { a: 4 }, ["top", "bottom", "left", "right"]),
+  source: WIKI_HEYAWAKE,
+  difficulty: 5,
+  *find(problem, state) {
+    for (const room of problem.rooms) {
+      if (room.clue <= 0 || room.clue - countIn(state, room.cells, BLACK) <= 0) continue;
+      const ways = placementWays(problem, state, room, MAX_CHECKED_WAYS);
+      if (!ways) continue;
+      const valid = ways.filter((w) => !brokenRule(problem, state, room, w));
+      if (valid.length < 2) continue;
+      const forced = valid.map((w) => forcedOutside(problem, state, room, w));
+      const whiteIn = (f: (typeof forced)[number], c: number) => f.beside.has(c) || f.cutting.has(c);
+      const candidates = new Set(forced.flatMap((f) => [...f.beside, ...f.cutting, ...f.running]));
+      const whites = [...candidates].filter((c) => forced.every((f) => whiteIn(f, c)));
+      const blacks = [...candidates].filter((c) => forced.every((f) => f.running.has(c)));
+      if (whites.length + blacks.length === 0) continue;
+      const targets = [...whites, ...blacks];
+      const cases = valid.map((w, i) => {
+        const f = forced[i];
+        const reasons = [
+          whites.some((c) => f.beside.has(c)) ? "黒マスの隣になる" : null,
+          whites.some((c) => f.cutting.has(c)) ? "黒マスにすると白マスが分断される" : null,
+          blacks.length > 0 ? "白マスにすると 3 つの部屋にまたがる" : null,
+        ].filter((r) => r !== null);
+        return { changes: setAll(w, BLACK), message: `この置き方では、? は${reasons.join("か、")}ので決まります`, highlights: [] };
+      });
+      yield {
+        techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋の黒マスの置き方ごとに、部屋のまわりのマスがどうなるか考えてみましょう。"),
+        reasons: labeled("A", cellHighlights(room.cells, "reason")),
+        cases,
+        changes: [...setAll(blacks, BLACK), ...setAll(whites, WHITE)],
+        guide: `A の部屋に黒マスを置く方法は ${valid.length} 通りです。それぞれの置き方で ? がどうなるか比べてみましょう`,
+        message: `A の部屋に黒マスを置く方法は ${valid.length} 通りですが、どの置き方でも ? は${targets.length === whites.length ? "白マス" : targets.length === blacks.length ? "黒マス" : "同じ"}になります`,
+      };
+    }
+  },
+};
+
 /** Cells of a rectangular room as rows of cells, or null if the room is not a rectangle. */
 function roomRows(problem: HeyawakeProblem, room: Room): number[][] | null {
   const { grid } = problem;
@@ -890,4 +962,5 @@ export const heyawakeTechniques: HeyawakeTechnique[] = [
   connectivity,
   oneTheorem,
   roomPlacement,
+  eitherWay,
 ];
