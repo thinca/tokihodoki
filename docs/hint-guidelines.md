@@ -1,0 +1,148 @@
+# Writing hints
+
+Hints are there to help players learn to solve, not to hand them the answer.
+A hint that is true but that the player cannot follow has failed.
+When finding a hint quickly and making it easy to follow pull in different directions, make it easy to follow.
+This document gathers what makes hints easy or hard to follow, learned from reviewing them on real boards.
+Check new puzzles, techniques and messages against it.
+
+## What a hint claims
+
+### State the reason that actually holds
+
+The reason a hint gives must be true as stated, not just lead to the right conclusion.
+
+- Bad: in Nurikabe, a hint shades a cell because "no island reaches it", while a 5 can reach it by going around. That route only fails because it would cut off a black cell.
+- Instead, use a technique whose reason is the one that holds, or state the real reason.
+
+### Make counts and amounts true to the words
+
+- Call a number of ways "few" (少ない, 限られている, 〜しかない) only when a player can try them one by one: at most `FEW_WAYS` (3).
+  Bad: 「置く方法は 8 通りです。置き方の少ない部屋は…」.
+  When there are more, give another reason or none.
+- Match quantifiers to the count. Bad: 「1 通りですが、どれもルールに反します」. Write 「1 通りだけですが、その置き方は…」.
+- Make the numbers a hint announces agree with what it then shows.
+  - Bad: 「3 通りです」 followed by 「2 通りの置き方を順に見てみましょう」, after which the finished board appears without the 2 ways.
+  - Bad: 「6 手ほどで矛盾が見つかるはずです」 followed by a replay of 5 steps.
+
+### Say something
+
+- A sentence must tell the player something they cannot already see.
+  Bad: 「? は「黒マス」・「白マス」に決まります」, which names every possible value.
+  When the values differ from place to place, refer to the board, which then shows what goes where.
+- Do not end with a fragment that restates the result.
+  Bad: 「…2 つのシマがつながってしまいます。黒マス。」
+
+### Introduce every term before using it
+
+- A word a player may not know must be explained where it first appears, or come from a technique the hint names.
+  - Bad: a hint said 「組のどちらが黒マスでも」 where no pair (組) had been introduced, because the pairs only acted through a chain of steps the text left out.
+  - Name each pair with a label, say why it is a pair, and say what follows from it, step by step.
+- Do not jump to a conclusion the player cannot reproduce.
+  Bad: 「4 手目: ここが白マスになります」 with no visible reason.
+
+### Name a technique only where it applies
+
+- The technique a hint names must match the board as the player sees it.
+  Bad: a pattern 「角から入る線（1 と 3）」 named where there is only a 1.
+- When a deduction needs a variation of a technique, explain how the variation fits.
+  An example is a 2-room that, with one black cell and some white cells decided, acts as a 1-room.
+  Do not name the technique as if it applied directly.
+
+### Do not mislead with the first step
+
+- The first level steers what the player expects.
+  - Bad: 「8 に注目しましょう」 ending in 「ここに 2 が入ります」. The player expects to place an 8.
+  - Point at what gets decided, or at something that does not suggest a wrong answer.
+
+### Never rely on uniqueness
+
+- Do not decide anything because the puzzle has a single solution.
+- Every deduction must follow from the rules.
+
+## How a hint reasons
+
+### Follow the path a person would take
+
+- Prefer reasoning that goes forward by the rules over reasoning that lists every case.
+  - Bad: 「この部屋には…黒マスを置く方法がありません」 found by listing all placements.
+  - A player instead sees that, once the 3-room is decided, the cells above it are white. A cell of the 4-room then has to be black, and a split follows.
+- When cases must be compared, keep them few. Show each on the board with the rule it breaks.
+  Pruning cases with several rules at once (「4 通りあり、どの置き方でも ? は同じ」) is hard to follow, so break it into steps.
+- Choose places to assume as a player would.
+  - Prefer rooms with few placements, line ends with few ways on, and islands with few ways to grow.
+  - Say why only when the reason is one a player can see and that holds (see `FEW_WAYS`).
+
+### Keep the steps that help and drop the rest
+
+- An assumption replays only the steps its contradiction needs.
+  Leave out moves that do not lead to it.
+- Keep a step that makes the board easier to read even if the contradiction does not strictly need it.
+  - An example is marking the cells beside a new black cell white, which shows how few places are left.
+  - Judge this by readability, not by step count alone.
+- Steps that a single move asks for in the same way make one hint.
+  An example is whitening around every black cell a move placed at once (`mergesAfterMove`).
+
+### Choose what to show next
+
+- Prefer the easiest technique, then the place that follows the player's last move.
+- Prefer deductions that lead to visible progress (`isKeyChange`), such as lines rather than crosses in Slitherlink.
+  A run of crosses that never leads to a line feels like no progress.
+
+## Text
+
+### Wording
+
+- Write full sentences in the polite form (です／ます), in the same voice across puzzles.
+- Use Nikoli's terms, or the names commonly used among solvers when Nikoli has none.
+- Link the explanation a name and idea come from (`source`). Mark links that download a file, such as （PDF）.
+- Classify techniques consistently.
+  - A basic rule (基本ルール) applies a rule to one place, whatever the numbers or shapes.
+  - A pattern (定石) is a conclusion worth memorizing for particular numbers or shapes.
+    A 0-room in Heyawake and the placements of a room are patterns.
+
+### Refer by label, never by "this" or "here"
+
+- Refer to places only by labels drawn on the board.
+  - `?` marks what is decided.
+  - Letters mark the reasons.
+  - `仮` marks an assumption.
+  - `!` marks a contradiction.
+- Bad: 「ここを「線」と仮定した場合…8 手目: ここをつなぐと…」, where the two 「ここ」 are different places.
+- Every label drawn must be named in the text, and every label in the text must be drawn.
+- Give each label one place.
+  When one cell has two roles (for example in two pairs), name the roles separately and do not stack letters on it.
+  When choosing among places to label, avoid cells that already carry one.
+
+### Name techniques instead of quoting them
+
+- A hint names the technique and tells how it applies to this board (`guide`).
+  The player can open the description by pressing the name.
+  Quoting the whole description at every hint makes hints long to read.
+- Write the `guide` so that it reads on its own, without the description.
+- Set an opened description apart from the hint, so that it does not read as part of it.
+
+### Make descriptions stand on their own
+
+- A technique's description is read on its own, from the list or from a hint.
+  It must explain the idea step by step: what to look for, why it holds, and what it decides.
+  Bad: an early description of 「どちらかの黒の壁」 that only a reader who already knew it could follow.
+- Give each pattern an `example` board. Label it like a hint and explain it in text below it, since a board alone is hard to read.
+- Show example boards only in the technique list.
+  In a hint, a board unrelated to the one being solved confuses.
+- Size an example board so that nothing it needs is cut off. Keep it small otherwise.
+
+## Board
+
+- Mark the board with frames and labels, not colors.
+  The board already uses colors for its own states (shaded, decided, trial).
+  A hint must not change colors elsewhere while it highlights.
+- Show what a hint decides lightly before it is applied, keeping the board's own colors.
+- Scroll an enlarged board to the places a hint points at.
+- Keep the board's size and the position of controls fixed while hints open, advance and close.
+
+## Checking
+
+- Turn each reported problem into a test on the board it was found on.
+- After changing messages, read the hints of every technique on the samples and on boards from reports.
+  Check them against this document.

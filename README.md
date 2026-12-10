@@ -80,11 +80,10 @@ scripts/
 2. Write techniques as `Technique` objects. `find` yields `Deduction`s; every deduction must be sound, because the solver and the uniqueness guarantee of the samples rely on it.
    Set `kind` to `"rule"` (基本ルール) when the deduction follows from applying a rule to one place, regardless of particular numbers or shapes.
    Set it to `"pattern"` (定石) for a conclusion worth memorizing for a particular number or shape, such as a 0 in Slitherlink or two adjacent 3s; these are special cases or combinations of the rules.
-   Label the reasons a deduction message names, and refer to them and to `?` (the decided elements) in the message instead of "this" or "here".
-   Write the message in sentences in the polite form (です／ます) telling why, and leave out what is decided: the hint follows it with "? は「…」に決まります。".
-   The `guide` of a deduction is shown with the technique, before the answer: it tells how the technique applies on this board, naming the same labels, without telling what is decided.
-   Give each pattern an `example` board; it is shown in the technique list with the pattern applied, its labels and the explanation the last hint would give. Hints do not show it, as a board unrelated to the one being solved would confuse.
-   Name techniques as Nikoli explains them, or by the names commonly used among solvers when Nikoli does not, and link the explanation the name and the idea come from in `source`.
+   The `message` of a deduction tells why, leaving out what is decided: the hint follows it with "? は「…」に決まります。".
+   The `guide` is shown with the name of the technique, before the answer: it tells how the technique applies on this board, naming the same labels, without telling what is decided.
+   Give each pattern an `example` board; it is shown in the technique list with the pattern applied, its labels and the explanation the last hint would give.
+   Write the texts following [Writing hints](docs/hint-guidelines.md).
    Slitherlink patterns that depend only on an arrangement of clues can be written with `shapeTechnique` (`src/puzzles/slither/shapes.ts`), which derives what they decide.
 3. Register the definition in `src/puzzles/registry.ts` and add samples to `src/samples.ts`.
 
