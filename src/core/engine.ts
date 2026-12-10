@@ -84,7 +84,7 @@ export function propagate<P extends Problem>(
 
     let progressed = false;
     for (const technique of techniques) {
-      const found = [...technique.find(problem, state)];
+      const found = afterStep(technique, [...technique.find(problem, state)], steps.at(-1));
       if (found.length === 0) continue;
       for (const deduction of found) {
         const effective = deduction.changes.filter((ch) => state[ch.layer][ch.index] !== ch.value);
@@ -123,9 +123,31 @@ function* candidates<P extends Problem>(def: PuzzleDefinition<P>, problem: P, st
       if (!deduction.changes.some((ch) => state[ch.layer][ch.index] === 0)) continue;
       found.push({ deduction, technique, followsLastMove: deduction.reasons.some((h) => moved.has(`${h.kind}:${h.index}`)) });
     }
-    yield* found.filter((c) => c.followsLastMove);
+    const following = found.filter((c) => c.followsLastMove);
+    if (technique.mergesAfterMove && following.length > 1) yield { ...following[0], deduction: merged(following.map((c) => c.deduction)) };
+    else yield* following;
     yield* found.filter((c) => !c.followsLastMove);
   }
+}
+
+/** The deductions with those following `last` merged into one, for a technique merging them. */
+function afterStep(technique: Technique<Problem>, found: Deduction[], last: Deduction | undefined): Deduction[] {
+  if (!technique.mergesAfterMove || !last) return found;
+  const moved = new Set(last.changes.map(changeKey));
+  const following = found.filter((d) => d.reasons.some((h) => moved.has(elementKey(h.kind, h.index))));
+  if (following.length < 2) return found;
+  return [merged(following), ...found.filter((d) => !following.includes(d))];
+}
+
+function merged(deductions: Deduction[]): Deduction {
+  const [first] = deductions;
+  const changes = new Map(deductions.flatMap((d) => d.changes).map((ch) => [changeKey(ch), ch]));
+  return {
+    ...first,
+    reasons: deductions.flatMap((d) => d.reasons),
+    changes: [...changes.values()],
+    pointers: first.pointers?.map((pointer, i) => ({ ...pointer, highlights: deductions.flatMap((d) => d.pointers?.[i]?.highlights ?? []) })),
+  };
 }
 
 function makesKeyChange<P extends Problem>(def: PuzzleDefinition<P>, state: BoardState, deduction: Deduction): boolean {
@@ -339,8 +361,8 @@ function withObviousSteps<P extends Problem>(def: PuzzleDefinition<P>, problem: 
     while (queue.length > 0) {
       const made = new Set(queue.shift()!.map(changeKey));
       for (const technique of obvious) {
-        for (const deduction of technique.find(problem, board)) {
-          if (!deduction.reasons.some((h) => made.has(elementKey(h.kind, h.index)))) continue;
+        const following = [...technique.find(problem, board)].filter((d) => d.reasons.some((h) => made.has(elementKey(h.kind, h.index))));
+        for (const deduction of technique.mergesAfterMove && following.length > 1 ? [merged(following)] : following) {
           const pending = deduction.changes.filter((ch) => board[ch.layer][ch.index] !== ch.value);
           if (pending.length === 0 || pending.some((ch) => conflictOf(board, ch))) continue;
           for (const ch of pending) board[ch.layer][ch.index] = ch.value;

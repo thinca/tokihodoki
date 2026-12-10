@@ -117,6 +117,12 @@ export interface Technique<P extends Problem> {
   source?: TechniqueSource;
   /** Smaller is easier. Techniques are tried in ascending order. */
   difficulty: number;
+  /**
+   * Whether the deductions following the player's last move make one hint, as when a move decides
+   * many elements at once and each of them asks for the same easy step. The words of one of them
+   * are shown for all, so they have to read the same.
+   */
+  mergesAfterMove?: boolean;
   /** Yields deductions available on the given state. Every change must target an undecided element. */
   find(problem: P, state: BoardState): Iterable<Deduction>;
 }

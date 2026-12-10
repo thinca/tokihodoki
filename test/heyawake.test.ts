@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Grid } from "../src/core/grid.ts";
 import { BLACK, WHITE, createHeyawakeProblem, decodeHeyawake, encodeHeyawake } from "../src/puzzles/heyawake/model.ts";
 import { heyawakeTechniques } from "../src/puzzles/heyawake/techniques.ts";
-import { solve } from "../src/core/engine.ts";
+import { chooseDeduction, propagate, solve } from "../src/core/engine.ts";
 import { parsePzprUrl } from "../src/core/pzpr-url.ts";
 import { heyawake } from "../src/puzzles/heyawake/index.ts";
 import { hintLevels, presentHint } from "../src/core/hint-presenter.ts";
@@ -131,6 +131,25 @@ describe("heyawake patterns", () => {
     expect(deduce("heyawake.edge-2x3", ["bbbb", "aabb", "aabb", "aabb", "cccc"], [-1, 3, -1])).toEqual(["....", "o#..", "#o..", "o#..", "...."]);
     expect(deduce("heyawake.edge-2x3", ["bbbb", "aaab", "aaab", "bbbb"], [-1, 3])).toEqual(["....", "....", "....", "...."]);
   });
+});
+
+it("whitens beside all the black cells of the last move in one hint", () => {
+  const problem = problemOf(["aaaaa", "aaaaa", "aaaaa"], [-1]);
+  const state = heyawake.createState(problem);
+  const blacks = [problem.grid.cell(0, 0), problem.grid.cell(1, 2), problem.grid.cell(2, 4)];
+  for (const c of blacks) state.cells[c] = BLACK;
+  const moved = blacks.slice(0, 2).map((index) => ({ layer: "cells" as const, index, value: BLACK }));
+  const chosen = chooseDeduction(heyawake, problem, state, moved);
+  expect(chosen?.deduction.techniqueId).toBe("heyawake.adjacent");
+  expect(chosen?.deduction.changes.map((ch) => ch.index).sort((a, b) => a - b)).toEqual([1, 2, 5, 6, 8, 12]);
+  expect(chooseDeduction(heyawake, problem, state)?.deduction.changes).toHaveLength(2);
+});
+
+it("whitens beside all the black cells of a step in one step on the way", () => {
+  const problem = problemOf(["bbbbb", "aaaaa", "bbbbb"], [-1, 3]);
+  const { steps } = propagate(heyawake, problem, heyawake.createState(problem));
+  expect(steps.map((s) => s.techniqueId).slice(0, 2)).toEqual(["heyawake.stepping-stones", "heyawake.adjacent"]);
+  expect(steps[1].changes).toHaveLength(6);
 });
 
 it("tells a puzzle whose room without a number may take another shaded cell", () => {

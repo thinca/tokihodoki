@@ -70,6 +70,7 @@ const adjacent: HeyawakeTechnique = {
   lookFor: "黒マスの上下左右に、まだ決まっていないマスがないか見てみましょう。",
   description: "黒マスは縦横に隣り合いません。黒マスの上下左右は白マスになります。",
   difficulty: 1,
+  mergesAfterMove: true,
   *find(problem, state) {
     const { grid } = problem;
     for (let c = 0; c < grid.cellCount; c++) {
