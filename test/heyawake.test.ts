@@ -126,6 +126,23 @@ describe("heyawake patterns", () => {
     ]);
   });
 
+  it("tells the white cells a wall of pairs splits apart", () => {
+    const rows = ["aaaaaaa", "aaaaaaa", "bbbbbbb", "ccccccc", "ccccccc"];
+    const problem = problemOf(rows, [-1, -1, -1]);
+    const stateOf = (decided: string[]) => ({
+      cells: decided.flatMap((row) => [...row].map((ch) => (ch === "o" ? WHITE : ch === "#" ? BLACK : 0))),
+      edges: [],
+      notes: [],
+    });
+    const labels = (highlights: { label?: string; index: number }[], label: string) => highlights.filter((h) => h.label === label).map((h) => h.index);
+    const technique = heyawakeTechniques.find((t) => t.id === "heyawake.pair-wall")!;
+    const [deduction] = technique.find(problem, stateOf(["...o...", "o.o.o..", "#o#o#o.", "o.o.o..", "...o..."]));
+    expect(deduction.message).toContain("黒マスと組でできた壁で白マス D と E が分断されてしまいます");
+    expect([...labels(deduction.reasons, "D"), ...labels(deduction.reasons, "E")]).toEqual([13, 27]);
+    const contradiction = heyawake.findContradiction(problem, stateOf(["...o...", "o.o.o.o", "#o#o#o#", "o.o.o.o", "...o..."]))!;
+    expect(contradiction.message).toContain("この壁で白マス D と E が分断されています");
+  });
+
   it("shades the border side middle of a 2x3 room with 3 on the border", () => {
     expect(deduce("heyawake.edge-2x3", ["bbbbb", "baaab", "baaab"], [-1, 3])).toEqual([".....", ".#o#.", ".o#o."]);
     expect(deduce("heyawake.edge-2x3", ["bbbb", "aabb", "aabb", "aabb", "cccc"], [-1, 3, -1])).toEqual(["....", "o#..", "#o..", "o#..", "...."]);

@@ -227,7 +227,27 @@ export function whitesConnected(problem: HeyawakeProblem, state: BoardState, blo
  * end, which lets no path through, and whose white cells join one side or the other.
  */
 export function whitesApartWhicheverBlack(problem: HeyawakeProblem, state: BoardState, pairs: readonly (readonly [number, number])[]): boolean {
+  return whitesSplitWhicheverBlack(problem, state, pairs) !== null;
+}
+
+/**
+ * Two white cells that `whitesApartWhicheverBlack` finds apart, or null. Given `near`, each is the
+ * nearest to it of its side, from the two sides nearest to it, taking those to `avoid` as far.
+ */
+export function whitesSplitWhicheverBlack(
+  problem: HeyawakeProblem,
+  state: BoardState,
+  pairs: readonly (readonly [number, number])[],
+  near?: number,
+  avoid?: ReadonlySet<number>,
+): [number, number] | null {
   const { grid } = problem;
+  const distance = (c: number) => {
+    const p = grid.cellPosition(c);
+    const q = grid.cellPosition(near!);
+    return Math.abs(p.r - q.r) + Math.abs(p.c - q.c) + (avoid?.has(c) ? grid.cellCount : 0);
+  };
+  const closer = (a: number, b: number) => near !== undefined && distance(a) < distance(b);
   const n = grid.cellCount;
   const pairsOf = new Map<number, number[]>();
   const inPair = new Uint8Array(n);
@@ -283,12 +303,15 @@ export function whitesApartWhicheverBlack(problem: HeyawakeProblem, state: Board
       }
     }
   }
-  let side = -1;
+  const sides = new Map<number, number>();
   for (let c = 0; c < n; c++) {
     if (state.cells[c] !== WHITE || deadEnd[area[c]]) continue;
     const root = find(area[c]);
-    if (side < 0) side = root;
-    else if (root !== side) return true;
+    const known = sides.get(root);
+    if (known === undefined || closer(c, known)) sides.set(root, c);
+    if (near === undefined && sides.size > 1) break;
   }
-  return false;
+  if (sides.size < 2) return null;
+  const [first, second] = [...sides.values()].sort((a, b) => (closer(a, b) ? -1 : closer(b, a) ? 1 : a - b));
+  return [first, second];
 }

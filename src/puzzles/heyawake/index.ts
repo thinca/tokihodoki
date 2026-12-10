@@ -12,7 +12,7 @@ import {
   type HeyawakeProblem,
 } from "./model.ts";
 import { solveHeyawake } from "./solver.ts";
-import { failedPlacements, heyawakeTechniques, placements, wallOfPairs } from "./techniques.ts";
+import { failedPlacements, heyawakeTechniques, placements, wallContradiction } from "./techniques.ts";
 import type { SvgBuilder } from "../../ui/svg.ts";
 
 /** Ways to place black cells in a room that a hint goes through to show none of them holds. */
@@ -55,8 +55,8 @@ function findContradiction(problem: HeyawakeProblem, state: BoardState): Contrad
     const whites = state.cells.flatMap((v, i) => (v === WHITE ? [i] : []));
     return { message: "白マスが分断されています。", highlights: cellHighlights(whites, "error") };
   }
-  const wall = wallOfPairs(problem, state, "error");
-  if (wall) return { message: `${wall.why}。組のどちらが黒マスでも、黒マスが斜めにつながって白マスが分断されます。`, highlights: wall.highlights };
+  const wall = wallContradiction(problem, state);
+  if (wall) return wall;
   // A room may be left no placement while each rule alone still holds, as when its black cells
   // would have to touch or to cut the white cells apart. Only a few ways can be checked by hand.
   for (const room of problem.rooms) {

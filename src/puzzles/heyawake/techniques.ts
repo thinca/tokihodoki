@@ -1,7 +1,7 @@
 import { Grid } from "../../core/grid.ts";
 import type { BoardState, Change, ContradictionCase, Highlight, Side, Technique, TechniqueExample, TechniqueSource } from "../../core/types.ts";
 import { cellHighlights, labeled, pointTo } from "../common.ts";
-import { BLACK, UNKNOWN, WHITE, countIn, createHeyawakeProblem, cuttingCells, linesOf, whiteRun, whitesApartWhicheverBlack, whitesConnected, type HeyawakeProblem, type Room } from "./model.ts";
+import { BLACK, UNKNOWN, WHITE, countIn, createHeyawakeProblem, cuttingCells, linesOf, whiteRun, whitesApartWhicheverBlack, whitesConnected, whitesSplitWhicheverBlack, type HeyawakeProblem, type Room } from "./model.ts";
 
 type HeyawakeTechnique = Technique<HeyawakeProblem>;
 
@@ -900,28 +900,109 @@ function letter(i: number): string {
 }
 
 /**
- * The pairs of the state that cut the white cells apart whichever cell of each is black, each
- * labeled with a letter of its own, with words telling why each has a black cell, and the number
- * of letters used; or null if the white cells stay together.
+ * The pairs of the state that cut the white cells apart whichever cell of each is black, in the
+ * order along the wall, and a white cell of each side nearest to `from`, other than those to
+ * `avoid` when the side has others; or null if the white cells stay together.
  */
-export function wallOfPairs(problem: HeyawakeProblem, state: BoardState, role: Highlight["role"], from?: number) {
-  const runPairsOfState = runPairs(problem, state);
-  const pairs = [...runPairsOfState, ...numberPairs(problem, state).map((r) => r.pair)];
-  if (!whitesApartWhicheverBlack(problem, state, pairs)) return null;
-  const needed = alongWall(problem, neededPairs(problem, state, pairs), from);
-  const runs = new Set(runPairsOfState.map(([a, b]) => `${a},${b}`));
-  const letters = needed.map((_, i) => letter(i));
-  const runLetters = letters.filter((_, i) => runs.has(needed[i].join(",")));
-  const numberLetters = letters.filter((l) => !runLetters.includes(l));
-  const each = (labels: string[]) => (labels.length === 1 ? `${labels[0]} の 2 マスは` : `${labels.join("、")} はそれぞれ 2 マスの組で、どれも`);
-  const why = [
-    ...(runLetters.length > 0 ? [`${each(runLetters)}両方を白マスにすると 3 つの部屋にまたがるので、どちらかが黒マスです`] : []),
-    ...(numberLetters.length > 0 ? [`${each(numberLetters)}部屋の残りの黒マスが入るのがそこだけなので、どちらかが黒マスです`] : []),
-  ].join("。");
+function wallOfPairs(problem: HeyawakeProblem, state: BoardState, from?: number, avoid?: ReadonlySet<number>) {
+  const pairs = blackPairs(problem, state);
+  const split = whitesSplitWhicheverBlack(problem, state, pairs, from, avoid);
+  if (!split) return null;
+  return { pairs: alongWall(problem, neededPairs(problem, state, pairs), from), split };
+}
+
+interface NamedPair {
+  pair: [number, number];
+  letter: string;
+  /** Whether both cells white would make white cells run through three rooms, or else a room needs a black cell there. */
+  run: boolean;
+}
+
+/** The pairs of the state named with letters from the `first` on. */
+function namePairs(problem: HeyawakeProblem, state: BoardState, pairs: [number, number][], first: number): NamedPair[] {
+  const key = ([a, b]: [number, number]) => `${Math.min(a, b)},${Math.max(a, b)}`;
+  const runs = new Set(runPairs(problem, state).map(key));
+  return pairs.map((pair, i) => ({ pair, letter: letter(first + i), run: runs.has(key(pair)) }));
+}
+
+function letters(pairs: NamedPair[]): string {
+  return pairs.map((p) => p.letter).join("、");
+}
+
+/** Sentences telling why each pair has a black cell. */
+function whyPairs(pairs: NamedPair[]): string[] {
+  const each = (some: NamedPair[]) => (some.length === 1 ? `${some[0].letter} の 2 マスは` : `${letters(some)} はそれぞれ 2 マスの組で、どれも`);
+  const runs = pairs.filter((p) => p.run);
+  const numbers = pairs.filter((p) => !p.run);
+  return [
+    ...(runs.length > 0 ? [`${each(runs)}両方を白マスにすると 3 つの部屋にまたがるので、どちらかが黒マスです`] : []),
+    ...(numbers.length > 0 ? [`${each(numbers)}部屋の残りの黒マスが入るのがそこだけなので、どちらかが黒マスです`] : []),
+  ];
+}
+
+/** Sentences telling that the pairs make a wall with black cells. */
+function wallOfNamedPairs(pairs: NamedPair[]): string[] {
+  if (pairs.length === 0) return [];
+  if (pairs.length === 1) return [`${pairs[0].letter} は、どちらが黒マスでも黒マスと斜めにつながるので、壁の一部になります`];
+  return [`${letters(pairs)} は、どれもどちらが黒マスでも黒マスやほかの組と斜めにつながるので、つながって壁になります`];
+}
+
+function pairHighlights(pairs: NamedPair[], role: Highlight["role"]): Highlight[] {
+  return pairs.flatMap(({ pair, letter }) => labeled(letter, cellHighlights(pair, role)));
+}
+
+/** Highlights of the white cells split apart, labeled from the `first` letter on, and their names. */
+function splitWhites([a, b]: [number, number], first: number, role: Highlight["role"]) {
   return {
-    highlights: needed.flatMap((pair, i) => labeled(letters[i], cellHighlights(pair, role))),
-    why,
-    nextLetter: letter(needed.length),
+    highlights: [...labeled(letter(first), cellHighlights([a], role)), ...labeled(letter(first + 1), cellHighlights([b], role))],
+    names: `白マス ${letter(first)} と ${letter(first + 1)}`,
+  };
+}
+
+/**
+ * Words telling how the cells of the cascade follow from `cell` black, the cells named with letters
+ * in the order they come, and highlights of them.
+ */
+function explainCascade(problem: HeyawakeProblem, state: BoardState, cell: number, causes: { by: number; white: number; black: number }[]) {
+  const key = (a: number, b: number) => `${Math.min(a, b)},${Math.max(a, b)}`;
+  const runs = new Set(runPairs(problem, state).map(([a, b]) => key(a, b)));
+  const names = new Map([[cell, "?"]]);
+  const name = (c: number) => {
+    if (!names.has(c)) names.set(c, letter(names.size - 1));
+    return names.get(c)!;
+  };
+  for (const { white, black } of causes) {
+    name(white);
+    name(black);
+  }
+  const reasons = causes.map(({ white, black }) => {
+    const why = runs.has(key(white, black)) ? "両方を白マスにすると 3 つの部屋にまたがる" : "部屋の残りの黒マスが入るのがそこだけな";
+    return `${name(white)} と ${name(black)} は、${why}ので、どちらかが黒マスです`;
+  });
+  const steps: string[] = [];
+  for (const [i, { by, white }] of causes.entries()) {
+    if (i > 0 && causes[i - 1].by === by && causes[i - 1].white === white) continue;
+    const blacks = causes.filter((c) => c.by === by && c.white === white).map((c) => name(c.black));
+    steps.push(`${name(by)} を黒マスにすると、${name(white)} が白マスになるので、${blacks.join(" と ")} が黒マスになります`);
+  }
+  const named = [...names.keys()].filter((c) => c !== cell);
+  return {
+    sentences: [...reasons, ...steps],
+    highlights: named.flatMap((c) => labeled(names.get(c)!, cellHighlights([c], "reason"))),
+    letters: named.length,
+    cells: new Set(named),
+  };
+}
+
+/** The contradiction of white cells cut apart by a wall of pairs whichever cell of each is black, or null. */
+export function wallContradiction(problem: HeyawakeProblem, state: BoardState): { message: string; highlights: Highlight[] } | null {
+  const wall = wallOfPairs(problem, state);
+  if (!wall) return null;
+  const pairs = namePairs(problem, state, wall.pairs, 0);
+  const whites = splitWhites(wall.split, pairs.length, "error");
+  return {
+    message: [...whyPairs(pairs), ...wallOfNamedPairs(pairs), `この壁で${whites.names} が分断されています`].join("。") + "。",
+    highlights: [...pairHighlights(pairs, "error"), ...whites.highlights],
   };
 }
 
@@ -937,14 +1018,16 @@ function partnersOf(pairs: readonly [number, number][]): Map<number, number[]> {
 
 /**
  * The cells with `cell` black and what follows at once: the neighbors of black cells white, and the
- * other cell of a pair black when one of them is white. Null if black cells come to touch, or both
- * cells of a pair to be white.
+ * other cell of a pair black when one of them is white, telling for each such black cell the
+ * white cell of its pair and the black cell that made it white. Null if black cells come to touch,
+ * or both cells of a pair to be white.
  */
 function blackenedWithPairs(problem: HeyawakeProblem, state: BoardState, cell: number, partners: Map<number, number[]>) {
   const { grid } = problem;
   const changed = new Map([[cell, BLACK]]);
   const value = (c: number) => changed.get(c) ?? state.cells[c];
   const blacks = [cell];
+  const causes: { by: number; white: number; black: number }[] = [];
   for (let k = 0; k < blacks.length; k++) {
     for (const n of grid.cellNeighbors[blacks[k]]) {
       if (value(n) === BLACK) return null;
@@ -955,10 +1038,11 @@ function blackenedWithPairs(problem: HeyawakeProblem, state: BoardState, cell: n
         if (value(other) === BLACK) continue;
         changed.set(other, BLACK);
         blacks.push(other);
+        causes.push({ by: blacks[k], white: n, black: other });
       }
     }
   }
-  return { changed, blacks };
+  return { changed, blacks, causes };
 }
 
 const AROUND = [
@@ -1102,9 +1186,13 @@ const pairWall: HeyawakeTechnique = {
   kind: "pattern",
   lookFor: "どちらかが黒マスになる 2 マスの組が、黒マスと斜めにつながって並んでいるところを探してみましょう。",
   description:
-    "どちらかが黒マスになる 2 マスの組は、どちらが黒マスでも斜めに隣の黒マスとつながるなら、黒マスの壁の一部になります。" +
-    "あるマスを黒マスにすると、組のどちらが黒マスかによらずこの壁が白マスを分断してしまうなら、そのマスは白マスです。" +
-    "幅 1 の部屋に 1 マスおきに黒マスが並ぶと、白マスの両側のどちらかが黒マスになるので、どちら側かは決まらなくても部屋に沿って壁ができます。",
+    "両方を白マスにすると 3 つの部屋にまたがってしまう 2 マスは、どちらかが黒マスになる組です。" +
+    "部屋の残りの黒マスが入る場所が 2 マスしかないときも、その 2 マスが組になります。" +
+    "組の 2 マスがどちらも同じ黒マスと斜めに接していれば、どちらが黒マスになっても、その黒マスと斜めにつながります。" +
+    "こうして黒マスと組が斜めにつながっていくと、どちらが黒マスかは決まらないまま、白マスを分ける壁ができます。" +
+    "あるマスを黒マスにすると、この壁で白マスが分断されてしまうなら、そのマスは白マスです。" +
+    "黒マスにしたマスの隣が組の片方なら、そこは白マスになるので、組のもう一方が黒マスになって壁に加わります。" +
+    "例えば幅 1 の部屋に 1 マスおきに黒マスが並ぶと、間の白マスの上下（左右）が組になり、部屋に沿って壁ができます。",
   example: () => heyawakeExample(["aaaaaaa", "aaaaaaa", "bbbbbbb", "ccccccc", "ccccccc"], {}, [], ["...o", "o.o.o", "#o#o#o", "o.o.o", "...o"]),
   source: WIKI_HEYAWAKE,
   difficulty: 6,
@@ -1124,17 +1212,21 @@ const pairWall: HeyawakeTechnique = {
       const cells = state.cells.slice();
       for (const [c, v] of blackened.changed) cells[c] = v;
       const blackenedState = { ...state, cells };
-      const wall = wallOfPairs(problem, blackenedState, "reason", x);
+      const cascade = explainCascade(problem, state, x, blackened.causes);
+      const wall = wallOfPairs(problem, blackenedState, x, cascade.cells);
       if (!wall) continue;
-      const forced = blackened.blacks.filter((b) => b !== x);
-      const then = forced.length > 0 ? `? を黒マスにすると ${wall.nextLetter} も黒マスになります。` : "";
+      const walls = namePairs(problem, blackenedState, wall.pairs, cascade.letters);
+      const whites = splitWhites(wall.split, cascade.letters + walls.length, "reason");
+      const known = [...whyPairs(walls), ...wallOfNamedPairs(walls), ...cascade.sentences];
+      const then = cascade.letters > 0 ? "すると" : "? を黒マスにすると、";
+      const cut = walls.length > 0 ? "黒マスと組でできた壁で" : "斜めにつながった黒マスで";
       yield {
         techniqueId: this.id,
         pointers: pointTo(this.lookFor, cellHighlights([x], "focus"), "枠で囲んだマスを黒マスにしたとき、まわりの組がどうつながるか見てみましょう。"),
-        reasons: [...wall.highlights, ...labeled(wall.nextLetter, cellHighlights(forced, "reason"))],
+        reasons: [...cascade.highlights, ...pairHighlights(walls, "reason"), ...whites.highlights],
         changes: setAll([x], WHITE),
-        guide: `${wall.why}。${then}? を黒マスにしたとき、組のどちらが黒マスでも白マスがつながったままでいられるか考えてみましょう`,
-        message: `${wall.why}。${then}? を黒マスにすると、組のどちらが黒マスでも、黒マスが斜めにつながって白マスが分断されてしまいます`,
+        guide: [...known, `? を黒マスにしたとき、${whites.names} がつながったままでいられるか考えてみましょう`].join("。"),
+        message: [...known, `${then}${cut}${whites.names} が分断されてしまいます`].join("。"),
       };
     }
   },
