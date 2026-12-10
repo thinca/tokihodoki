@@ -1,6 +1,7 @@
 import {
   cloneState,
   elementKind,
+  type AssumptionCandidate,
   type BoardState,
   type Change,
   type Contradiction,
@@ -236,41 +237,95 @@ export function findHypothesis<P extends Problem>(
   state: BoardState,
   options: HypothesisOptions = {},
 ): Hypothesis | null {
-  const maxSteps = options.maxSteps ?? 300;
-  const goodEnough = options.goodEnough ?? 8;
   const deadline = performance.now() + (options.timeLimitMs ?? 3000);
-  let best: Hypothesis | null = null;
-
-  for (const candidate of def.assumptionCandidates(problem, state)) {
-    const failures: Hypothesis[] = [];
-    for (const value of candidate.values) {
-      const assumption: Change = { layer: candidate.layer, index: candidate.index, value };
-      const assumed = cloneState(state);
-      assumed[candidate.layer][candidate.index] = value;
-      const limit = best ? Math.min(maxSteps, best.steps.length) : maxSteps;
-      const result = propagate(def, problem, assumed, { maxSteps: limit });
-      if (result.contradiction) {
-        failures.push({
-          assumption,
-          steps: result.steps,
-          contradiction: result.contradiction,
-          hypotheticalState: result.state,
-          conclusion: [],
-        });
-      }
-    }
-    const survivors = candidate.values.filter((v) => !failures.some((f) => f.assumption.value === v));
-    if (survivors.length === 1 && failures.length > 0) {
-      const shortest = failures.reduce((a, b) => (a.steps.length <= b.steps.length ? a : b));
-      const conclusion: Change[] = [{ layer: candidate.layer, index: candidate.index, value: survivors[0] }];
-      if (!best || shortest.steps.length < best.steps.length) {
-        best = { ...shortest, conclusion };
-        if (best.steps.length <= goodEnough) return best;
-      }
-    }
+  const choice = new HypothesisChoice(options);
+  const candidates = def.assumptionCandidates(problem, state);
+  for (let i = 0; i < candidates.length && !choice.settled; i++) {
+    choice.add(i, tryAssumption(def, problem, state, candidates[i], choice.maxSteps));
     if (performance.now() > deadline) break;
   }
-  return best;
+  return choice.best;
+}
+
+/**
+ * The hypothesis from assuming each value of the candidate, when all but one of them lead to a
+ * contradiction within `maxSteps` deductions: the shortest of those, concluding the value left.
+ */
+export function tryAssumption<P extends Problem>(
+  def: PuzzleDefinition<P>,
+  problem: P,
+  state: BoardState,
+  candidate: AssumptionCandidate,
+  maxSteps: number,
+): Hypothesis | null {
+  const failures: Hypothesis[] = [];
+  for (const value of candidate.values) {
+    const assumption: Change = { layer: candidate.layer, index: candidate.index, value };
+    const assumed = cloneState(state);
+    assumed[candidate.layer][candidate.index] = value;
+    const result = propagate(def, problem, assumed, { maxSteps });
+    if (result.contradiction) {
+      failures.push({ assumption, steps: result.steps, contradiction: result.contradiction, hypotheticalState: result.state, conclusion: [] });
+    }
+  }
+  const survivors = candidate.values.filter((v) => !failures.some((f) => f.assumption.value === v));
+  if (survivors.length !== 1 || failures.length === 0) return null;
+  const shortest = failures.reduce((a, b) => (a.steps.length <= b.steps.length ? a : b));
+  return { ...shortest, conclusion: [{ layer: candidate.layer, index: candidate.index, value: survivors[0] }] };
+}
+
+/**
+ * Chooses among the hypotheses of the candidates as trying them in order would: the shortest,
+ * the earliest of equally short ones, unless one of at most `goodEnough` steps comes first. The
+ * candidates may be tried in any order, as by several workers at once.
+ */
+export class HypothesisChoice {
+  private readonly maxStepsAtMost: number;
+  private readonly goodEnough: number;
+  private readonly tried: (Hypothesis | null)[] = [];
+  private inOrder = 0;
+  private bestInOrder: Hypothesis | null = null;
+
+  constructor(options: HypothesisOptions = {}) {
+    this.maxStepsAtMost = options.maxSteps ?? 300;
+    this.goodEnough = options.goodEnough ?? 8;
+  }
+
+  /**
+   * Deductions to follow when trying a candidate. A hypothesis longer than one already found is
+   * never chosen, except one of at most `goodEnough` steps coming before it.
+   */
+  get maxSteps(): number {
+    const shortest = this.shortest();
+    return shortest ? Math.min(this.maxStepsAtMost, Math.max(this.goodEnough, shortest.steps.length)) : this.maxStepsAtMost;
+  }
+
+  /** Whether candidates not tried yet can no longer be chosen. */
+  get settled(): boolean {
+    return this.bestInOrder !== null && this.bestInOrder.steps.length <= this.goodEnough;
+  }
+
+  /** The hypothesis chosen among the candidates tried so far. */
+  get best(): Hypothesis | null {
+    return this.settled ? this.bestInOrder : this.shortest();
+  }
+
+  /** Records the hypothesis of the candidate at `index` in the order, or null if it gave none. */
+  add(index: number, hypothesis: Hypothesis | null): void {
+    this.tried[index] = hypothesis;
+    while (!this.settled && this.inOrder in this.tried) {
+      const next = this.tried[this.inOrder++];
+      if (next && (!this.bestInOrder || next.steps.length < this.bestInOrder.steps.length)) this.bestInOrder = next;
+    }
+  }
+
+  private shortest(): Hypothesis | null {
+    let shortest: Hypothesis | null = null;
+    for (const hypothesis of this.tried) {
+      if (hypothesis && (!shortest || hypothesis.steps.length < shortest.steps.length)) shortest = hypothesis;
+    }
+    return shortest;
+  }
 }
 
 /** A contradiction on the board, or a deduction that would change a decided element. */
@@ -427,27 +482,34 @@ export function findHint<P extends Problem>(
   state: BoardState,
   options: HypothesisOptions & { lastMove?: readonly Change[] } = {},
 ): Hint {
+  const hint = hintWithoutAssumption(def, problem, state, options.lastMove);
+  if (hint) return hint;
+  return hintFromHypothesis(def, problem, state, findHypothesis(def, problem, state, options));
+}
+
+/** The hint when one can be given without assuming anything, or null. */
+export function hintWithoutAssumption<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, lastMove?: readonly Change[]): Hint | null {
   const contradiction = def.findContradiction(problem, state);
   if (contradiction) return { type: "contradiction", contradiction };
   if (def.check(problem, state).solved) return { type: "solved" };
-  const found = chooseDeduction(def, problem, state, options.lastMove);
-  if (found) {
-    return {
-      type: "deduction",
-      deduction: found.deduction,
-      technique: found.technique as unknown as Technique<Problem>,
-      followsLastMove: found.followsLastMove,
-      leadsTo: found.leadsTo,
-      stepsToKey: found.stepsToKey,
-    };
-  }
-  const hypothesis = findHypothesis(def, problem, state, options);
-  if (hypothesis) {
-    const simplified = simplifyHypothesis(def, problem, state, hypothesis);
-    const shortened = simplifyHypothesis(def, problem, state, shortcutHypothesis(def, problem, state, simplified));
-    return { type: "hypothesis", hypothesis: withObviousSteps(def, problem, state, shortened) };
-  }
-  return { type: "stuck" };
+  const found = chooseDeduction(def, problem, state, lastMove);
+  if (!found) return null;
+  return {
+    type: "deduction",
+    deduction: found.deduction,
+    technique: found.technique as unknown as Technique<Problem>,
+    followsLastMove: found.followsLastMove,
+    leadsTo: found.leadsTo,
+    stepsToKey: found.stepsToKey,
+  };
+}
+
+/** The hint telling the hypothesis found, made easier to follow, or that none was found. */
+export function hintFromHypothesis<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, hypothesis: Hypothesis | null): Hint {
+  if (!hypothesis) return { type: "stuck" };
+  const simplified = simplifyHypothesis(def, problem, state, hypothesis);
+  const shortened = simplifyHypothesis(def, problem, state, shortcutHypothesis(def, problem, state, simplified));
+  return { type: "hypothesis", hypothesis: withObviousSteps(def, problem, state, shortened) };
 }
 
 export interface SolveResult {
