@@ -88,6 +88,38 @@ export function countIn(state: BoardState, cells: readonly number[], value: numb
   return n;
 }
 
+/** A row or a column of cells, with whether a room border lies after each of them. */
+interface Line {
+  cells: Int32Array;
+  bordered: Uint8Array;
+}
+
+const linesCache = new WeakMap<HeyawakeProblem, { lines: Line[]; lineOf: Int32Array[]; positionOf: Int32Array[] }>();
+
+/** The rows and the columns, and for each axis, the line and the position on it of each cell. */
+export function linesOf(problem: HeyawakeProblem) {
+  let cached = linesCache.get(problem);
+  if (cached) return cached;
+  const { grid } = problem;
+  const lines: Line[] = [];
+  const lineOf = [new Int32Array(grid.cellCount), new Int32Array(grid.cellCount)];
+  const positionOf = [new Int32Array(grid.cellCount), new Int32Array(grid.cellCount)];
+  const add = (axis: number, cells: number[]) => {
+    const bordered = new Uint8Array(cells.length);
+    cells.forEach((cell, i) => {
+      lineOf[axis][cell] = lines.length;
+      positionOf[axis][cell] = i;
+      if (i + 1 < cells.length && problem.borderEdges.has(grid.edgeBetween(cell, cells[i + 1]))) bordered[i] = 1;
+    });
+    lines.push({ cells: Int32Array.from(cells), bordered });
+  };
+  for (let r = 0; r < grid.rows; r++) add(0, Array.from({ length: grid.cols }, (_, c) => grid.cell(r, c)));
+  for (let c = 0; c < grid.cols; c++) add(1, Array.from({ length: grid.rows }, (_, r) => grid.cell(r, c)));
+  cached = { lines, lineOf, positionOf };
+  linesCache.set(problem, cached);
+  return cached;
+}
+
 /**
  * The run of white cells through `cell` along one axis, assuming `cell` itself is white,
  * and the number of room borders it crosses.
@@ -198,8 +230,10 @@ export function whitesApartWhicheverBlack(problem: HeyawakeProblem, state: Board
   const { grid } = problem;
   const n = grid.cellCount;
   const pairsOf = new Map<number, number[]>();
+  const inPair = new Uint8Array(n);
   pairs.forEach(([a, b], i) => {
     for (const c of [a, b]) {
+      inPair[c] = 1;
       const list = pairsOf.get(c);
       if (list) list.push(i);
       else pairsOf.set(c, [i]);
@@ -209,7 +243,7 @@ export function whitesApartWhicheverBlack(problem: HeyawakeProblem, state: Board
   const deadEnd: boolean[] = [];
   const stack: number[] = [];
   for (let start = 0; start < n; start++) {
-    if (area[start] >= 0 || state.cells[start] === BLACK || pairsOf.has(start)) continue;
+    if (area[start] >= 0 || state.cells[start] === BLACK || inPair[start]) continue;
     const id = deadEnd.length;
     let shared: number[] | null = null;
     area[start] = id;
@@ -218,8 +252,8 @@ export function whitesApartWhicheverBlack(problem: HeyawakeProblem, state: Board
       const cell = stack.pop()!;
       for (const m of grid.cellNeighbors[cell]) {
         if (state.cells[m] === BLACK || area[m] >= 0) continue;
-        const of = pairsOf.get(m);
-        if (of) {
+        if (inPair[m]) {
+          const of = pairsOf.get(m)!;
           shared = shared === null ? of : shared.filter((i) => of.includes(i));
           continue;
         }
@@ -241,7 +275,7 @@ export function whitesApartWhicheverBlack(problem: HeyawakeProblem, state: Board
   for (const [cell, of] of pairsOf) {
     for (const m of grid.cellNeighbors[cell]) {
       if (state.cells[m] === BLACK) continue;
-      const other = pairsOf.get(m);
+      const other = inPair[m] ? pairsOf.get(m) : undefined;
       if (other) {
         if (!other.some((i) => of.includes(i))) join(deadEnd.length + cell, deadEnd.length + m);
       } else if (!deadEnd[area[m]]) {

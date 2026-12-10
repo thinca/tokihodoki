@@ -1,7 +1,7 @@
 import { Grid } from "../../core/grid.ts";
 import type { BoardState, Change, ContradictionCase, Highlight, Side, Technique, TechniqueExample, TechniqueSource } from "../../core/types.ts";
 import { cellHighlights, labeled, pointTo } from "../common.ts";
-import { BLACK, UNKNOWN, WHITE, countIn, createHeyawakeProblem, cuttingCells, whiteRun, whitesApartWhicheverBlack, whitesConnected, type HeyawakeProblem, type Room } from "./model.ts";
+import { BLACK, UNKNOWN, WHITE, countIn, createHeyawakeProblem, cuttingCells, linesOf, whiteRun, whitesApartWhicheverBlack, whitesConnected, type HeyawakeProblem, type Room } from "./model.ts";
 
 type HeyawakeTechnique = Technique<HeyawakeProblem>;
 
@@ -719,46 +719,26 @@ const eitherWay: HeyawakeTechnique = {
   },
 };
 
-/**
- * Borders crossed by the straight run of white cells through `start` along one axis, taking the
- * cells in `assumed` as white as well.
- */
-function runBordersWith(problem: HeyawakeProblem, state: BoardState, start: number, horizontal: boolean, assumed: number[]): number {
-  const { grid } = problem;
-  const { r, c } = grid.cellPosition(start);
-  let borders = 0;
-  for (const dir of [-1, 1]) {
-    let prev = start;
-    for (let k = 1; ; k++) {
-      const next = horizontal ? grid.cell(r, c + dir * k) : grid.cell(r + dir * k, c);
-      if (next < 0 || (state.cells[next] !== WHITE && !assumed.includes(next))) break;
-      if (problem.borderEdges.has(grid.edgeBetween(prev, next))) borders++;
-      prev = next;
-    }
-  }
-  return borders;
-}
-
 /** Pairs of undecided cells that cannot both be white, as white cells would run through three rooms. */
 function runPairs(problem: HeyawakeProblem, state: BoardState): [number, number][] {
-  const { grid } = problem;
+  const { lines, lineOf, positionOf } = linesOf(problem);
+  const white = (cell: number) => state.cells[cell] === WHITE;
   const pairs: [number, number][] = [];
-  for (let a = 0; a < grid.cellCount; a++) {
+  for (let a = 0; a < problem.grid.cellCount; a++) {
     if (state.cells[a] !== UNKNOWN) continue;
-    for (const horizontal of [true, false]) {
-      const run = whiteRun(problem, state, a, horizontal);
-      if (run.borders >= 2) continue;
-      const { r, c } = grid.cellPosition(a);
-      for (const dir of [-1, 1]) {
-        let k = 1;
-        let b = -1;
-        for (;; k++) {
-          b = horizontal ? grid.cell(r, c + dir * k) : grid.cell(r + dir * k, c);
-          if (b < 0 || state.cells[b] !== WHITE) break;
-        }
-        if (b <= a || state.cells[b] !== UNKNOWN) continue;
-        if (runBordersWith(problem, state, a, horizontal, [a, b]) >= 2) pairs.push([a, b]);
-      }
+    for (let axis = 0; axis < 2; axis++) {
+      const { cells, bordered } = lines[lineOf[axis][a]];
+      const i = positionOf[axis][a];
+      let borders = 0;
+      for (let k = i; k > 0 && white(cells[k - 1]); k--) borders += bordered[k - 1];
+      let j = i;
+      for (; j + 1 < cells.length && white(cells[j + 1]); j++) borders += bordered[j];
+      if (borders >= 2 || j + 1 >= cells.length) continue;
+      const b = cells[j + 1];
+      if (state.cells[b] !== UNKNOWN) continue;
+      borders += bordered[j];
+      for (j++; j + 1 < cells.length && white(cells[j + 1]); j++) borders += bordered[j];
+      if (borders >= 2) pairs.push([a, b]);
     }
   }
   return pairs;
@@ -868,17 +848,27 @@ const numberEitherWay: HeyawakeTechnique = {
 };
 
 /** Pairs of undecided cells at least one of which is black. */
-export function blackPairs(problem: HeyawakeProblem, state: BoardState): [number, number][] {
+function blackPairs(problem: HeyawakeProblem, state: BoardState): [number, number][] {
   return [...runPairs(problem, state), ...numberPairs(problem, state).map((r) => r.pair)];
 }
 
 /** Pairs of `pairs` that the white cells need to be cut apart: none of them can be left out. */
 function neededPairs(problem: HeyawakeProblem, state: BoardState, pairs: readonly [number, number][]): [number, number][] {
-  const needed = pairs.slice();
-  for (let i = needed.length - 1; i >= 0; i--) {
-    if (whitesApartWhicheverBlack(problem, state, needed.toSpliced(i, 1))) needed.splice(i, 1);
-  }
-  return needed;
+  const kept = pairs.map(() => true);
+  const without = (from: number, to: number) => pairs.filter((_, i) => kept[i] && (i < from || i >= to));
+  // Most pairs are far from the wall, so whole ranges of them are left out at once, halving the
+  // ranges that cannot, from the last pair back as when leaving them out one by one.
+  const leaveOut = (from: number, to: number) => {
+    if (whitesApartWhicheverBlack(problem, state, without(from, to))) {
+      kept.fill(false, from, to);
+    } else if (to - from > 1) {
+      const middle = (from + to) >> 1;
+      leaveOut(middle, to);
+      leaveOut(from, middle);
+    }
+  };
+  leaveOut(0, pairs.length);
+  return pairs.filter((_, i) => kept[i]);
 }
 
 /**
@@ -910,14 +900,16 @@ function letter(i: number): string {
 }
 
 /**
- * The pairs that cut the white cells apart whichever cell of each is black, each labeled with a
- * letter of its own, with words telling why each has a black cell, and the number of letters
- * used; or null if the white cells stay together.
+ * The pairs of the state that cut the white cells apart whichever cell of each is black, each
+ * labeled with a letter of its own, with words telling why each has a black cell, and the number
+ * of letters used; or null if the white cells stay together.
  */
-export function wallOfPairs(problem: HeyawakeProblem, state: BoardState, pairs: readonly [number, number][], role: Highlight["role"], from?: number) {
+export function wallOfPairs(problem: HeyawakeProblem, state: BoardState, role: Highlight["role"], from?: number) {
+  const runPairsOfState = runPairs(problem, state);
+  const pairs = [...runPairsOfState, ...numberPairs(problem, state).map((r) => r.pair)];
   if (!whitesApartWhicheverBlack(problem, state, pairs)) return null;
   const needed = alongWall(problem, neededPairs(problem, state, pairs), from);
-  const runs = new Set(runPairs(problem, state).map(([a, b]) => `${a},${b}`));
+  const runs = new Set(runPairsOfState.map(([a, b]) => `${a},${b}`));
   const letters = needed.map((_, i) => letter(i));
   const runLetters = letters.filter((_, i) => runs.has(needed[i].join(",")));
   const numberLetters = letters.filter((l) => !runLetters.includes(l));
@@ -1132,7 +1124,7 @@ const pairWall: HeyawakeTechnique = {
       const cells = state.cells.slice();
       for (const [c, v] of blackened.changed) cells[c] = v;
       const blackenedState = { ...state, cells };
-      const wall = wallOfPairs(problem, blackenedState, blackPairs(problem, blackenedState), "reason", x);
+      const wall = wallOfPairs(problem, blackenedState, "reason", x);
       if (!wall) continue;
       const forced = blackened.blacks.filter((b) => b !== x);
       const then = forced.length > 0 ? `? を黒マスにすると ${wall.nextLetter} も黒マスになります。` : "";
