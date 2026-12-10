@@ -1,5 +1,5 @@
 import { decodeBoard, encodeBoard } from "../core/board-code.ts";
-import { findHint, findMistakes, highlightsOfChanges, type Hint, type SolveResult } from "../core/engine.ts";
+import { findMistakes, highlightsOfChanges, type Hint, type SolveResult } from "../core/engine.ts";
 import { hintLevels, hintSteps, presentHint, type HintView } from "../core/hint-presenter.ts";
 import { PlayHistory, type Move, type PlayRecord, type SavedProgress } from "../core/play-history.ts";
 import { TIME_PRECISIONS, decodeRecord, encodeRecord, replay, type TimePrecision } from "../core/play-record.ts";
@@ -11,6 +11,7 @@ import { samples } from "../samples.ts";
 import { renderExample } from "./example.ts";
 import { BoardZoom, type Point } from "./board-zoom.ts";
 import { drawHighlights } from "./highlights.ts";
+import { HintSearch } from "./hint-search.ts";
 import { PlayTimer, formatDuration, type SavedTime } from "./play-timer.ts";
 import { STORAGE_PREFIX, forgetAllPuzzles, forgetPuzzle, markMoved, markOpened, savedKey, savedPuzzles, type SavedPuzzle } from "./saved-puzzles.ts";
 import { SvgBuilder } from "./svg.ts";
@@ -131,10 +132,13 @@ function splitSearch(search: string): { options: URLSearchParams; puzzle: string
 }
 
 /**
- * Time to look for an assumption when advancing by hints, longer than for a hint, so that where it
- * stops tells what the hints miss rather than how long they may take.
+ * Time to look for an assumption. Searched for in the worker, a hint may take long without
+ * freezing the page, and where hints stop tells what they miss rather than how long they take.
  */
-const ADVANCE_HYPOTHESIS_TIME_LIMIT_MS = 30000;
+const HYPOTHESIS_TIME_LIMIT_MS = 30000;
+
+/** A hint found sooner than this shows up without telling that it was searched for, not to flicker. */
+const SEARCH_NOTICE_DELAY_MS = 300;
 
 /** "?debug=1&<puzzle>" enables debugging features. The flag stays in the URL across puzzles. */
 const DEBUG = splitSearch(location.search).options.get("debug") === "1";
@@ -202,6 +206,12 @@ function $(id: string): HTMLElement {
 export class App {
   private session: Session | null = null;
   private hint: HintSession | null = null;
+  private readonly hintSearch = new HintSearch();
+  /**
+   * The hint being searched for, told once it takes long enough to be noticed, with the time it has
+   * taken, ticking each second.
+   */
+  private searching: { startedAt: number; ticks: number[] } | null = null;
   private boardZoom: BoardZoom | null = null;
   /** The hint view last brought into view on an enlarged board, so that it is scrolled to once. */
   private revealed: HintView | null = null;
@@ -487,6 +497,7 @@ export class App {
     if (solved) timer.finish(performance.now());
     this.saveTime();
     this.stopAdvancing();
+    this.cancelHintSearch();
     this.session = { def, problem, url, history, cursor: null, svg, solved, lastMove: [], timer };
     markOpened(url.query);
     this.updateTimer();
@@ -968,6 +979,7 @@ export class App {
 
   /** Puts the hint away after the board changed. */
   private closeHint(solved: boolean): void {
+    this.cancelHintSearch();
     this.hint = null;
     this.hintApplied = false;
     this.notice = solved ? this.solvedNotice() : null;
@@ -1064,8 +1076,8 @@ export class App {
   }
 
   /**
-   * Applies hints one after another as far as they lead, to see where they stop. Each hint is found
-   * in a task of its own, so that the board shows the progress and the button can stop it.
+   * Applies hints one after another as far as they lead, to see where they stop. The board shows the
+   * progress as each hint is found in the worker, and the button can stop it between them or in one.
    */
   private advanceByHints(): void {
     const session = this.session;
@@ -1078,27 +1090,29 @@ export class App {
       this.notice = { message: `ヒントで ${count} 回進めました。${message}`, highlights: [] };
       this.render();
     };
-    const step = () => {
+    const step = async () => {
       if (this.advancing !== session || this.session !== session) return;
-      const hint = findHint(session.def, session.problem, session.history.state, { lastMove: session.lastMove, timeLimitMs: ADVANCE_HYPOTHESIS_TIME_LIMIT_MS });
+      const hint = await this.searchHint(session);
+      if (!hint || this.advancing !== session) return;
       const changes = hint.type === "deduction" ? hint.deduction.changes : hint.type === "hypothesis" ? hint.hypothesis.conclusion : null;
       if (!changes) {
-        finish(hint.type === "solved" ? "解き終わりました。" : hint.type === "contradiction" ? "盤面に矛盾があります。" : `${ADVANCE_HYPOTHESIS_TIME_LIMIT_MS / 1000} 秒探しても、これ以上ヒントが見つかりません。`);
+        finish(hint.type === "solved" ? "解き終わりました。" : hint.type === "contradiction" ? "盤面に矛盾があります。" : `${HYPOTHESIS_TIME_LIMIT_MS / 1000} 秒探しても、これ以上ヒントが見つかりません。`);
         return;
       }
       this.withGesture(() => this.applyChanges(changes));
       count++;
       this.notice = { message: `ヒントで進めています（${count} 回）。`, highlights: [] };
       this.render();
-      setTimeout(step, 0);
+      void step();
     };
     $("btn-advance").textContent = "ヒントで進めるのを止める";
     this.notice = { message: "ヒントで進めています。", highlights: [] };
     this.render();
-    setTimeout(step, 0);
+    void step();
   }
 
   private stopAdvancing(): void {
+    if (this.advancing) this.cancelHintSearch();
     this.advancing = null;
     $("btn-advance").textContent = "ヒントで進める";
   }
@@ -1125,12 +1139,45 @@ export class App {
       this.render();
       return;
     }
-    if (this.hint) return;
-    this.withBusy(() => {
-      this.hint = { hint: findHint(session.def, session.problem, session.history.state, { lastMove: session.lastMove }), level: 1 };
+    if (this.hint || this.searching) return;
+    void this.searchHint(session).then((hint) => {
+      if (!hint) return;
+      this.hint = { hint, level: 1 };
       this.recordHint(this.hint);
       this.render();
     });
+  }
+
+  /**
+   * Searches for a hint on the board as it is, showing that it does. Null when the search was
+   * cancelled, or the board changed meanwhile.
+   */
+  private async searchHint(session: Session): Promise<Hint | null> {
+    const state = cloneState(session.history.state);
+    const found = this.hintSearch.find(session.def, session.url, state, { lastMove: session.lastMove, timeLimitMs: HYPOTHESIS_TIME_LIMIT_MS });
+    const render = () => this.render();
+    const searching = { startedAt: performance.now(), ticks: [window.setTimeout(render, SEARCH_NOTICE_DELAY_MS), window.setInterval(render, 1000)] };
+    this.searching = searching;
+    this.render();
+    try {
+      const hint = await found;
+      return this.session === session && statesEqual(state, session.history.state) ? hint : null;
+    } finally {
+      for (const tick of searching.ticks) window.clearTimeout(tick);
+      if (this.searching === searching) this.endSearch();
+    }
+  }
+
+  private cancelHintSearch(): void {
+    this.hintSearch.cancel();
+    this.endSearch();
+  }
+
+  private endSearch(): void {
+    if (!this.searching) return;
+    for (const tick of this.searching.ticks) window.clearTimeout(tick);
+    this.searching = null;
+    this.render();
   }
 
   /** Keeps in the record how far a hint was shown; telling that the board is solved is no hint. */
@@ -1645,6 +1692,7 @@ export class App {
    */
   private hintAction(view = this.currentHintView()): { label: string; run: (() => void) | null } {
     const answer = this.notice?.board;
+    if (this.searching) return { label: "ヒント", run: null };
     if (!view && answer) return { label: "盤面に反映", run: () => this.applyAnswer(answer) };
     if (!view) return { label: this.hintApplied && !this.notice ? "次のヒント" : "ヒント", run: () => this.nextHint() };
     const hint = this.hint!;
@@ -1657,6 +1705,13 @@ export class App {
 
   private renderHintPanel(view: HintView | null): void {
     const panel = $("hint-panel");
+    const searchedMs = this.searching ? performance.now() - this.searching.startedAt : 0;
+    if (this.searching && !this.advancing && searchedMs >= SEARCH_NOTICE_DELAY_MS) {
+      const seconds = Math.floor(searchedMs / 1000);
+      panel.replaceChildren(this.hintControls("ヒント"), el("p", { class: "searching" }, seconds > 0 ? `ヒントを探しています（${seconds} 秒）` : "ヒントを探しています"));
+      panel.classList.add("visible", "showing-hint");
+      return;
+    }
     if (!view && !this.notice && this.hintApplied) {
       panel.replaceChildren(this.hintControls("ヒント"), el("p", {}, "盤面に反映しました。"));
       panel.classList.add("visible", "showing-hint");
@@ -1702,6 +1757,7 @@ export class App {
   private hintControls(level: string, back?: HTMLButtonElement): HTMLElement {
     const close = el("button", { type: "button" }, "閉じる");
     close.addEventListener("click", () => {
+      this.cancelHintSearch();
       this.hint = null;
       this.hintApplied = false;
       this.notice = null;

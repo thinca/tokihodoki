@@ -1201,3 +1201,22 @@ svg.hypothetical .answer {
 .hl-edge.hl-error {
   stroke: var(--error);
 }
+
+#hint-panel .searching::before {
+  content: "";
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  margin-right: 0.5em;
+  border: 2px solid #ccc;
+  border-top-color: #555;
+  border-radius: 50%;
+  vertical-align: -0.1em;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
