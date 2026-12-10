@@ -1,7 +1,7 @@
 import { Grid } from "../../core/grid.ts";
 import { decodeNumber16 } from "../../core/pzpr-url.ts";
 import { cloneState, type AssumptionCandidate, type BoardState, type Change, type CheckResult, type Highlight, type Contradiction, type InputHandler, type PuzzleDefinition } from "../../core/types.ts";
-import { answerClass, cellHighlights, drawGridLines } from "../common.ts";
+import { FEW_WAYS, answerClass, cellHighlights, drawGridLines } from "../common.ts";
 import { EMPTY, candidates, createSudokuProblem, houseLabel, type SudokuProblem } from "./model.ts";
 import { sudokuTechniques } from "./techniques.ts";
 import { solveSudoku } from "./solver.ts";
@@ -62,7 +62,7 @@ function assumptionCandidates(problem: SudokuProblem, state: BoardState): Assump
 
 function describeAssumption(problem: SudokuProblem, state: BoardState, assumption: Change): { message: string; highlights: Highlight[] } | null {
   const values = candidates(problem, state, assumption.index);
-  if (values.length > 3) return null;
+  if (values.length > FEW_WAYS) return null;
   return {
     message: `仮 のマスに入る候補は ${values.join(" と ")} の ${values.length} つだけです。候補の少ないマスは、仮定を試しやすい場所です。`,
     highlights: [],

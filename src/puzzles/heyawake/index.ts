@@ -1,6 +1,6 @@
 import { Grid } from "../../core/grid.ts";
 import type { AssumptionCandidate, BoardState, Change, CheckResult, Highlight, Contradiction, PuzzleDefinition } from "../../core/types.ts";
-import { answerClass, cellHighlights, createCellToggleInput, drawGridLines, labeled, sortByKey } from "../common.ts";
+import { FEW_WAYS, answerClass, cellHighlights, createCellToggleInput, drawGridLines, labeled, sortByKey } from "../common.ts";
 import {
   BLACK,
   UNKNOWN,
@@ -104,34 +104,25 @@ function assumptionInfo(problem: HeyawakeProblem, state: BoardState, cell: numbe
   const { grid } = problem;
   const room = problem.rooms[problem.roomOf[cell]];
   const need = room.clue - countIn(state, room.cells, BLACK);
+  const decided = grid.cellNeighbors[cell].filter((n) => state.cells[n] !== UNKNOWN).length;
+  const surrounded =
+    decided >= 2
+      ? { message: `仮 のまわりの ${decided} マスがすでに決まっています。黒マスか白マスかで、白マスのつながり方が大きく変わる場所です。`, highlights: [] }
+      : null;
   if (room.clue > 0 && need > 0) {
     const count = placementCount(problem.roomOf[cell]);
-    const highlights = labeled("A", cellHighlights(room.cells, "reason"));
-    if (count !== undefined) {
-      return {
-        key: [0, count],
-        reason: {
-          message: `仮 のマスを含む A の部屋に、黒マスを隣り合わせずにあと ${need} 個置く方法は ${count} 通りです。置き方の少ない部屋は、仮定を試しやすい場所です。`,
-          highlights,
-        },
-      };
-    }
     return {
-      key: [0, Infinity],
-      reason: {
-        message: `仮 のマスを含む A の部屋は、未確定の ${countIn(state, room.cells, UNKNOWN)} マスに黒マスをあと ${need} 個置く必要があります。`,
-        highlights,
-      },
+      key: [0, count ?? Infinity],
+      reason:
+        count !== undefined && count <= FEW_WAYS
+          ? {
+              message: `仮 のマスを含む A の部屋に、黒マスを隣り合わせずにあと ${need} 個置く方法は ${count} 通りしかありません。置き方の少ない部屋は、仮定を試しやすい場所です。`,
+              highlights: labeled("A", cellHighlights(room.cells, "reason")),
+            }
+          : surrounded,
     };
   }
-  const decided = grid.cellNeighbors[cell].filter((n) => state.cells[n] !== UNKNOWN).length;
-  return {
-    key: [1, -decided],
-    reason:
-      decided >= 2
-        ? { message: `仮 のまわりの ${decided} マスがすでに決まっています。黒マスか白マスかで、白マスのつながり方が大きく変わる場所です。`, highlights: [] }
-        : null,
-  };
+  return { key: [1, -decided], reason: surrounded };
 }
 
 /** Number of placements in a room by its index, counted once per room. */

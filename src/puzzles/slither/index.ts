@@ -13,7 +13,7 @@ import {
   vertexHighlight,
   type SlitherProblem,
 } from "./model.ts";
-import { answerClass, nextMarkValue, labeled, sortByKey } from "../common.ts";
+import { FEW_WAYS, answerClass, nextMarkValue, labeled, sortByKey } from "../common.ts";
 import { slitherTechniques } from "./techniques.ts";
 import { solveSlither } from "./solver.ts";
 
@@ -119,10 +119,13 @@ function assumptionInfo({ grid, clues }: SlitherProblem, state: BoardState, comp
     const { c, need, unknowns, ways } = numbered;
     return {
       key: [1, ways],
-      reason: {
-        message: `A の ${clues[c]} は、未確定の ${unknowns} 辺から線をあと ${need} 本選ぶ必要があり、選び方は ${ways} 通りです。選び方が少ない数字のまわりは、仮定を試しやすい場所です。`,
-        highlights: labeled("A", [cellHighlight(c)]),
-      },
+      reason:
+        ways <= FEW_WAYS
+          ? {
+              message: `A の ${clues[c]} は、未確定の ${unknowns} 辺から線をあと ${need} 本選ぶ必要があり、選び方は ${ways} 通りしかありません。選び方が少ない数字のまわりは、仮定を試しやすい場所です。`,
+              highlights: labeled("A", [cellHighlight(c)]),
+            }
+          : null,
     };
   }
   return { key: [2], reason: null };

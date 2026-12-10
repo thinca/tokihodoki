@@ -86,6 +86,9 @@ export function createCellToggleInput<P extends Problem>(
 }
 
 /** Sorts items by keys compared element by element, keeping the order of equal ones. */
+/** Most ways something can go that a hint calls few, as a player can try them one by one. */
+export const FEW_WAYS = 3;
+
 export function sortByKey<T>(items: T[], keyOf: (item: T) => number[]): T[] {
   const keyed = items.map((item) => ({ item, key: keyOf(item) }));
   keyed.sort((a, b) => {

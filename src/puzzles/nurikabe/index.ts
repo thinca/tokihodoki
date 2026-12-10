@@ -1,7 +1,7 @@
 import { Grid } from "../../core/grid.ts";
 import { decodeNumber16 } from "../../core/pzpr-url.ts";
 import type { AssumptionCandidate, BoardState, Change, CheckResult, Highlight, Contradiction, PuzzleDefinition } from "../../core/types.ts";
-import { answerClass, cellHighlights, createCellToggleInput, drawGridLines, labeled, sortByKey } from "../common.ts";
+import { FEW_WAYS, answerClass, cellHighlights, createCellToggleInput, drawGridLines, labeled, sortByKey } from "../common.ts";
 import {
   BLACK,
   UNKNOWN,
@@ -98,31 +98,31 @@ function assumptionInfo(problem: NurikabeProblem, state: BoardState, whites: Reg
     .map((region) => ({ region, need: (requiredSize(problem, region) ?? 0) - region.cells.length }))
     .filter(({ need }) => need > 0)
     .sort((a, b) => a.region.exits.length - b.region.exits.length || a.need - b.need)[0];
+  const stray = adjacent.find((region) => region.clues.length === 0);
+  const blacks = grid.cellNeighbors[cell].filter((n) => state.cells[n] === BLACK).length;
+  const other = stray
+    ? {
+        message: "数字につながっていない白マス A に隣り合っています。A がどのシマとつながるかが決め手になる場所です。",
+        highlights: labeled("A", cellHighlights(stray.cells, "reason")),
+      }
+    : blacks > 0
+      ? { message: "黒マスのかたまりに接しています。黒マスのつながり方や 2×2 のかたまりに関わる場所です。", highlights: [] }
+      : null;
   if (growing) {
     const { region, need } = growing;
     return {
       key: [0, region.exits.length, need],
-      reason: {
-        message: `隣のシマ A はあと ${need} マス必要で、広がれる先は ${region.exits.length} か所です。シマの広がり方が限られている場所は、仮定を試しやすい場所です。`,
-        highlights: labeled("A", cellHighlights(region.cells, "reason")),
-      },
+      reason:
+        region.exits.length <= FEW_WAYS
+          ? {
+              message: `隣のシマ A はあと ${need} マス必要で、広がれる先は ${region.exits.length} か所しかありません。シマの広がり方が限られている場所は、仮定を試しやすい場所です。`,
+              highlights: labeled("A", cellHighlights(region.cells, "reason")),
+            }
+          : other,
     };
   }
-  const stray = adjacent.find((region) => region.clues.length === 0);
-  if (stray) {
-    return {
-      key: [1, stray.exits.length],
-      reason: {
-        message: "数字につながっていない白マス A に隣り合っています。A がどのシマとつながるかが決め手になる場所です。",
-        highlights: labeled("A", cellHighlights(stray.cells, "reason")),
-      },
-    };
-  }
-  const blacks = grid.cellNeighbors[cell].filter((n) => state.cells[n] === BLACK).length;
-  return {
-    key: [2, -blacks],
-    reason: blacks > 0 ? { message: "黒マスのかたまりに接しています。黒マスのつながり方や 2×2 のかたまりに関わる場所です。", highlights: [] } : null,
-  };
+  if (stray) return { key: [1, stray.exits.length], reason: other };
+  return { key: [2, -blacks], reason: other };
 }
 
 function assumptionCandidates(problem: NurikabeProblem, state: BoardState): AssumptionCandidate[] {
