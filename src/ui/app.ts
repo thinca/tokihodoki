@@ -1,6 +1,6 @@
 import { decodeBoard, encodeBoard } from "../core/board-code.ts";
 import { findMistakes, highlightsOfChanges, type Hint, type SolveResult } from "../core/engine.ts";
-import { hintLevels, hintSteps, presentHint, type HintView } from "../core/hint-presenter.ts";
+import { hintLevels, hintSteps, presentHint, type HintText, type HintView } from "../core/hint-presenter.ts";
 import { PlayHistory, type Move, type PlayRecord, type SavedProgress } from "../core/play-history.ts";
 import { TIME_PRECISIONS, decodeRecord, encodeRecord, replay, type TimePrecision } from "../core/play-record.ts";
 import { parsePzprUrl, type PzprUrl } from "../core/pzpr-url.ts";
@@ -88,6 +88,8 @@ interface HintSession {
   hint: Hint;
   level: number;
   step?: number;
+  /** Techniques named in the hint whose descriptions the player opened. */
+  opened?: Set<string>;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
@@ -104,6 +106,12 @@ function puzzleSources(): HTMLElement[] {
     el("li", {}, link("https://puzsq.logicpuzzle.app/", "パズルスクエアJP"), ": 多くの作者がペンシルパズルを投稿しています。"),
     el("li", {}, link("https://puzz.link/db/", "puzz.link puzzle index"), ": puzz.link で遊べる問題の一覧です。"),
   ];
+}
+
+/** Without the example board in hints, where a board unrelated to the one being solved would confuse. */
+function describeTechnique(def: PuzzleDefinition<Problem>, technique: Technique<Problem>, withExample: boolean): HTMLElement[] {
+  const example = withExample ? renderExample(def, technique) : null;
+  return [el("p", {}, technique.description), ...(example ? [example] : []), ...sourceOf(technique)];
 }
 
 function sourceOf(technique: Technique<Problem>): HTMLElement[] {
@@ -1463,26 +1471,20 @@ export class App {
     $("btn-notes").setAttribute("aria-pressed", String(this.noteMode));
 
     const sorted = def.techniques.slice().sort((a, b) => a.difficulty - b.difficulty);
-    $("techniques").replaceChildren(
-      ...(["rule", "pattern"] as const).flatMap((kind) => {
-        const techniques = sorted.filter((t) => t.kind === kind);
-        if (techniques.length === 0) return [];
-        return [
-          el("h3", {}, TECHNIQUE_KIND_LABELS[kind]),
-          ...techniques.map((t) => {
-            const example = renderExample(def, t);
-            return el(
-              "details",
-              { "data-technique": t.id },
-              el("summary", {}, t.name),
-              el("p", {}, t.description),
-              ...(example ? [example] : []),
-              ...sourceOf(t),
-            );
-          }),
-        ];
-      }),
+    const kinds = (["rule", "pattern"] as const).filter((kind) => sorted.some((t) => t.kind === kind));
+    const list = el(
+      "details",
+      { id: "technique-list" },
+      el("summary", {}, kinds.map((kind) => TECHNIQUE_KIND_LABELS[kind]).join("と")),
+      ...kinds.flatMap((kind) => [
+        el("h3", {}, TECHNIQUE_KIND_LABELS[kind]),
+        ...sorted
+          .filter((t) => t.kind === kind)
+          .map((t) => el("details", { "data-technique": t.id }, el("summary", {}, t.name), ...describeTechnique(def, t, true))),
+      ]),
     );
+    list.open = document.querySelector<HTMLDetailsElement>("#technique-list")?.open ?? false;
+    $("techniques").replaceChildren(list);
   }
 
   private render(): void {
@@ -1613,7 +1615,7 @@ export class App {
 
   /** `previewed` are changes drawn on the board before they are applied, lighter than the rest. */
   private sameView(a: HintView, b: HintView | null): boolean {
-    return b !== null && a.title === b.title && a.paragraphs.join() === b.paragraphs.join() && a.steps?.current === b.steps?.current;
+    return b !== null && JSON.stringify([a.title, a.paragraphs]) === JSON.stringify([b.title, b.paragraphs]) && a.steps?.current === b.steps?.current;
   }
 
   /** Scrolls an enlarged board to the places a hint points at. */
@@ -1738,11 +1740,34 @@ export class App {
     back.addEventListener("click", () => this.previousHint());
     const controls = this.hintControls(levels > 1 ? `ヒント ${hint.level} / ${levels}` : "ヒント", back);
     if (steps) controls.append(el("div", { class: "steps" }, el("span", {}, `${steps.current} / ${steps.total}`)));
-    const children: Node[] = [controls, el("h3", {}, view.title), ...view.paragraphs.map((p) => el("p", {}, p))];
-    const technique = view.explains ? this.session!.def.techniques.find((t) => t.id === view.explains) : undefined;
-    if (technique) children.push(...sourceOf(technique));
-    panel.replaceChildren(...children);
+    panel.replaceChildren(controls, ...this.hintText("h3", view.title), ...view.paragraphs.flatMap((p) => this.hintText("p", p)));
     panel.classList.add("visible", "showing-hint");
+  }
+
+  /** The text, with the descriptions opened of the techniques it names following it. */
+  private hintText(tag: "h3" | "p", text: HintText): HTMLElement[] {
+    const hint = this.hint!;
+    const { def } = this.session!;
+    const opened = (hint.opened ??= new Set());
+    const descriptions: HTMLElement[] = [];
+    const parts = (typeof text === "string" ? [text] : text).map((part) => {
+      if (typeof part === "string") return part;
+      const technique = def.techniques.find((t) => t.id === part.technique);
+      if (!technique) return "";
+      const open = opened.has(technique.id);
+      const button = el("button", { type: "button", class: "technique-ref", "aria-expanded": String(open), title: open ? "説明を閉じます" : "説明を開きます" }, technique.name);
+      button.addEventListener("click", () => {
+        if (open) opened.delete(technique.id);
+        else opened.add(technique.id);
+        this.render();
+      });
+      if (open) {
+        const caption = el("p", { class: "technique-caption" }, `${TECHNIQUE_KIND_LABELS[technique.kind]}「${technique.name}」とは`);
+        descriptions.push(el("aside", { class: "technique-description" }, caption, ...describeTechnique(def, technique, false)));
+      }
+      return button;
+    });
+    return [el(tag, {}, ...parts), ...descriptions];
   }
 
   /** The main button of the hint panel, disabled without an action. */

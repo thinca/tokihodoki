@@ -32,7 +32,8 @@ The page works on phones. As one finger enters marks on the board, two fingers z
 
 ## Hints
 
-A hint for a rule or pattern first narrows down where to look, then names the rule or pattern, and finally shows the concrete deduction.
+A hint for a rule or pattern first narrows down where to look, then names the rule or pattern with how it applies on this board, and finally shows the concrete deduction.
+Hints name techniques rather than quoting them; pressing a name opens its description in the hint.
 How best to narrow down depends on the puzzle and the technique, so a deduction may bring its own steps (`pointers`), as many as it needs. In sudoku, a hint names the digit to follow, then frames the row, column or box to look in. In the other puzzles, it tells what to look for, then frames what the deduction starts from (a clue, a point, an island, a room, ...) without showing what gets decided (`pointTo` in `src/puzzles/common.ts`).
 Without them, a hint tells what to look for on the board without telling where, then frames everything the deduction involves.
 The last of these steps mentions when the player's last move made it possible.

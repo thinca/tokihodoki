@@ -700,6 +700,10 @@ body.solved #board svg {
   outline: 3px solid rgba(47, 133, 90, 0.6);
 }
 
+#technique-list > summary {
+  font-weight: bold;
+}
+
 #techniques h3 {
   font-size: 1rem;
   margin: 0.5rem 0 0.25rem;
@@ -740,6 +744,38 @@ svg.technique-example {
 
 p.technique-source {
   font-size: 0.8rem;
+}
+
+/* A technique named in a hint reads as part of the sentence, opening its description below. */
+#hint-panel button.technique-ref {
+  font: inherit;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+/* Set apart as a card, so that it does not read as part of the hint. */
+#hint-panel .technique-description {
+  margin: 0.3rem 0 0.7rem;
+  padding: 0.4rem 0.75rem;
+  background: #f3f5f8;
+  border: 1px solid #d6d6d6;
+  border-radius: 6px;
+  color: #444;
+}
+
+#hint-panel .technique-description p {
+  font-size: 0.85rem;
+}
+
+#hint-panel p.technique-caption {
+  margin-top: 0.1rem;
+  font-weight: bold;
+  color: var(--muted);
 }
 
 #techniques details p.technique-source {

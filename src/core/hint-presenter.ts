@@ -1,9 +1,17 @@
 import { highlightsOfChanges, type Hint } from "./engine.ts";
-import { TECHNIQUE_KIND_LABELS, cloneState, type BoardState, type Change, type Deduction, type Highlight, type HintPointer, type Layer, type Problem, type PuzzleDefinition } from "./types.ts";
+import { TECHNIQUE_KIND_LABELS, cloneState, type BoardState, type Change, type Deduction, type Highlight, type HintPointer, type Layer, type Problem, type PuzzleDefinition, type Technique } from "./types.ts";
+
+/** A technique named in a hint, whose description the player may open there. */
+export interface TechniqueRef {
+  technique: string;
+}
+
+/** Text of a hint, naming techniques rather than quoting them. */
+export type HintText = string | (string | TechniqueRef)[];
 
 export interface HintView {
-  title: string;
-  paragraphs: string[];
+  title: HintText;
+  paragraphs: HintText[];
   highlights: Highlight[];
   /** Board to display instead of the player's board. */
   hypotheticalState?: BoardState;
@@ -11,9 +19,7 @@ export interface HintView {
   previewsChanges?: boolean;
   /** Changes that can be applied to the player's board at this level. */
   applicable?: Change[];
-  /** Technique the view explains, whose source to cite. */
-  explains?: string;
-  /** Related technique ids, to show their descriptions. */
+  /** Techniques the view is about, marked in the list of techniques. */
   techniqueIds: string[];
   /** Step navigation for hypothesis replay. */
   steps?: { current: number; total: number };
@@ -87,9 +93,17 @@ function leadsToParagraph(def: PuzzleDefinition<Problem>, next: Deduction | unde
   return [steps <= 1 ? `これで、次に${value}が決まる場所ができます。` : `あと ${steps - 1} 手進めると、${value}が決まる場所ができます。`];
 }
 
-function firstStepParagraph(def: PuzzleDefinition<Problem>, first: Deduction | undefined): string[] {
-  const technique = first && def.techniques.find((t) => t.id === first.techniqueId);
-  return technique ? [`仮定するとすぐに、${TECHNIQUE_KIND_LABELS[technique.kind]}「${technique.name}」が使えます。`] : [];
+function named(technique: Technique<Problem>): (string | TechniqueRef)[] {
+  return [`${TECHNIQUE_KIND_LABELS[technique.kind]}「`, { technique: technique.id }, "」"];
+}
+
+function techniqueOf(def: PuzzleDefinition<Problem>, deduction: Deduction): Technique<Problem> | undefined {
+  return def.techniques.find((t) => t.id === deduction.techniqueId);
+}
+
+function firstStepParagraph(def: PuzzleDefinition<Problem>, first: Deduction | undefined): HintText[] {
+  const technique = first && techniqueOf(def, first);
+  return technique ? [["仮定するとすぐに、", ...named(technique), "が使えます。"]] : [];
 }
 
 function describe(def: PuzzleDefinition<Problem>, layer: Layer, value: number): string {
@@ -159,10 +173,9 @@ export function presentHint(
       }
       if (level === pointers.length + 1) {
         return {
-          title: `${TECHNIQUE_KIND_LABELS[technique.kind]}「${technique.name}」`,
-          paragraphs: [technique.description, `この盤面では、${deduction.guide}。`],
+          title: named(technique),
+          paragraphs: [`${deduction.guide}。`],
           highlights: [...deduction.reasons, ...targets],
-          explains: technique.id,
           techniqueIds: [technique.id],
         };
       }
@@ -194,7 +207,7 @@ export function presentHint(
       const preview = cloneState(state);
       for (const ch of deduction.changes) preview[ch.layer][ch.index] = ch.value;
       return {
-        title: `${TECHNIQUE_KIND_LABELS[technique.kind]}「${technique.name}」`,
+        title: named(technique),
         paragraphs: [...explained.paragraphs, ...leadsToParagraph(def, hint.leadsTo, hint.stepsToKey)],
         highlights: explained.highlights,
         ...(explained.showsBoard ? { hypotheticalState: preview, previewsChanges: true } : {}),
@@ -247,8 +260,9 @@ export function presentHint(
       const last = !shownCase && played > 0 ? steps[played - 1] : undefined;
       const reached = played === steps.length;
       const finished = shown === total;
-      const paragraphs = [`${ASSUMPTION_LABEL} を${describe(def, assumption.layer, assumption.value)}と仮定した場合の盤面です。`];
-      if (last) paragraphs.push(`${played} 手目: ${last.message}。`);
+      const paragraphs: HintText[] = [`${ASSUMPTION_LABEL} を${describe(def, assumption.layer, assumption.value)}と仮定した場合の盤面です。`];
+      const lastTechnique = last && techniqueOf(def, last);
+      if (last) paragraphs.push([`${played} 手目`, ...(lastTechnique ? ["（", ...named(lastTechnique), "）"] : []), `: ${last.message}。`]);
       const marked = contradiction.highlights.some((h) => h.role === "error");
       if (reached && (cases.length === 0 || shownCase)) paragraphs.push(`矛盾${marked && !shownCase ? `（盤面の ${CONTRADICTION_LABEL}）` : ""}: ${contradiction.message}`);
       if (shownCase) paragraphs.push(`置き方 ${caseIndex + 1}（盤面の ${CONTRADICTION_LABEL}）: ${shownCase.message}。`);
