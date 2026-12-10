@@ -108,6 +108,24 @@ describe("heyawake patterns", () => {
     ]);
   });
 
+  it("whitens a cell that would close a wall of pairs one of which is black", () => {
+    const rows = ["aaaaaaa", "aaaaaaa", "bbbbbbb", "ccccccc", "ccccccc"];
+    expect(deduce("heyawake.pair-wall", rows, [-1, -1, -1], ["...o...", "o.o.o..", "#o#o#o.", "o.o.o..", "...o..."])).toEqual([
+      ".......",
+      ".......",
+      "......o",
+      ".......",
+      ".......",
+    ]);
+    expect(deduce("heyawake.pair-wall", rows, [-1, -1, -1], ["...o...", "o.o.o..", "#o.o#o.", "o.o.o..", "...o..."])).toEqual([
+      ".......",
+      ".......",
+      ".......",
+      ".......",
+      ".......",
+    ]);
+  });
+
   it("shades the border side middle of a 2x3 room with 3 on the border", () => {
     expect(deduce("heyawake.edge-2x3", ["bbbbb", "baaab", "baaab"], [-1, 3])).toEqual([".....", ".#o#.", ".o#o."]);
     expect(deduce("heyawake.edge-2x3", ["bbbb", "aabb", "aabb", "aabb", "cccc"], [-1, 3, -1])).toEqual(["....", "o#..", "#o..", "o#..", "...."]);

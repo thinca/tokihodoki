@@ -185,3 +185,76 @@ export function whitesConnected(problem: HeyawakeProblem, state: BoardState, blo
   }
   return reached === whites;
 }
+
+/**
+ * Whether the white cells are cut apart whichever cell of each pair is black, given that at least
+ * one cell of each pair is black. Testing every way to choose the black cells would take a time
+ * doubling with each pair, so this takes the pair cells as black, which would cut too much, and then
+ * lets the white cells through each of them, which may join too much. A path through both cells of
+ * a pair is the only one that cannot be: an area that touches the cells of one pair alone is a dead
+ * end, which lets no path through, and whose white cells join one side or the other.
+ */
+export function whitesApartWhicheverBlack(problem: HeyawakeProblem, state: BoardState, pairs: readonly (readonly [number, number])[]): boolean {
+  const { grid } = problem;
+  const n = grid.cellCount;
+  const pairsOf = new Map<number, number[]>();
+  pairs.forEach(([a, b], i) => {
+    for (const c of [a, b]) {
+      const list = pairsOf.get(c);
+      if (list) list.push(i);
+      else pairsOf.set(c, [i]);
+    }
+  });
+  const area = new Int32Array(n).fill(-1);
+  const deadEnd: boolean[] = [];
+  const stack: number[] = [];
+  for (let start = 0; start < n; start++) {
+    if (area[start] >= 0 || state.cells[start] === BLACK || pairsOf.has(start)) continue;
+    const id = deadEnd.length;
+    let shared: number[] | null = null;
+    area[start] = id;
+    stack.push(start);
+    while (stack.length > 0) {
+      const cell = stack.pop()!;
+      for (const m of grid.cellNeighbors[cell]) {
+        if (state.cells[m] === BLACK || area[m] >= 0) continue;
+        const of = pairsOf.get(m);
+        if (of) {
+          shared = shared === null ? of : shared.filter((i) => of.includes(i));
+          continue;
+        }
+        area[m] = id;
+        stack.push(m);
+      }
+    }
+    deadEnd.push(shared !== null && shared.length > 0);
+  }
+  const parent = new Int32Array(deadEnd.length + n);
+  for (let i = 0; i < parent.length; i++) parent[i] = i;
+  const find = (x: number): number => {
+    while (parent[x] !== x) x = parent[x] = parent[parent[x]];
+    return x;
+  };
+  const join = (x: number, y: number) => {
+    parent[find(x)] = find(y);
+  };
+  for (const [cell, of] of pairsOf) {
+    for (const m of grid.cellNeighbors[cell]) {
+      if (state.cells[m] === BLACK) continue;
+      const other = pairsOf.get(m);
+      if (other) {
+        if (!other.some((i) => of.includes(i))) join(deadEnd.length + cell, deadEnd.length + m);
+      } else if (!deadEnd[area[m]]) {
+        join(deadEnd.length + cell, area[m]);
+      }
+    }
+  }
+  let side = -1;
+  for (let c = 0; c < n; c++) {
+    if (state.cells[c] !== WHITE || deadEnd[area[c]]) continue;
+    const root = find(area[c]);
+    if (side < 0) side = root;
+    else if (root !== side) return true;
+  }
+  return false;
+}

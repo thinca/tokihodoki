@@ -1,7 +1,7 @@
 import { Grid } from "../../core/grid.ts";
-import type { BoardState, Change, ContradictionCase, Side, Technique, TechniqueExample, TechniqueSource } from "../../core/types.ts";
+import type { BoardState, Change, ContradictionCase, Highlight, Side, Technique, TechniqueExample, TechniqueSource } from "../../core/types.ts";
 import { cellHighlights, labeled, pointTo } from "../common.ts";
-import { BLACK, UNKNOWN, WHITE, countIn, createHeyawakeProblem, cuttingCells, whiteRun, whitesConnected, type HeyawakeProblem, type Room } from "./model.ts";
+import { BLACK, UNKNOWN, WHITE, countIn, createHeyawakeProblem, cuttingCells, whiteRun, whitesApartWhicheverBlack, whitesConnected, type HeyawakeProblem, type Room } from "./model.ts";
 
 type HeyawakeTechnique = Technique<HeyawakeProblem>;
 
@@ -866,6 +866,287 @@ const numberEitherWay: HeyawakeTechnique = {
   },
 };
 
+/** Pairs of undecided cells at least one of which is black. */
+export function blackPairs(problem: HeyawakeProblem, state: BoardState): [number, number][] {
+  return [...runPairs(problem, state), ...numberPairs(problem, state).map((r) => r.pair)];
+}
+
+/** Pairs of `pairs` that the white cells need to be cut apart: none of them can be left out. */
+function neededPairs(problem: HeyawakeProblem, state: BoardState, pairs: readonly [number, number][]): [number, number][] {
+  const needed = pairs.slice();
+  for (let i = needed.length - 1; i >= 0; i--) {
+    if (whitesApartWhicheverBlack(problem, state, needed.toSpliced(i, 1))) needed.splice(i, 1);
+  }
+  return needed;
+}
+
+/**
+ * Pairs in the order to follow them along the wall, nearest first to `from`, or else to the
+ * border, and then each nearest to the one before.
+ */
+function alongWall({ grid }: HeyawakeProblem, pairs: [number, number][], from?: number): [number, number][] {
+  const center = ([a, b]: [number, number]) => {
+    const p = grid.cellPosition(a);
+    const q = grid.cellPosition(b);
+    return { r: (p.r + q.r) / 2, c: (p.c + q.c) / 2 };
+  };
+  const toBorder = ({ r, c }: { r: number; c: number }) => Math.min(r, c, grid.rows - 1 - r, grid.cols - 1 - c);
+  const apart = (p: { r: number; c: number }, q: { r: number; c: number }) => Math.max(Math.abs(p.r - q.r), Math.abs(p.c - q.c));
+  const left = pairs.slice();
+  const ordered: [number, number][] = [];
+  let distance = (pair: [number, number]) => (from === undefined ? toBorder(center(pair)) : apart(center(pair), grid.cellPosition(from)));
+  while (left.length > 0) {
+    const i = left.reduce((best, pair, j) => (distance(pair) < distance(left[best]) ? j : best), 0);
+    const [next] = left.splice(i, 1);
+    ordered.push(next);
+    distance = (pair) => apart(center(pair), center(next));
+  }
+  return ordered;
+}
+
+function letter(i: number): string {
+  return i < 26 ? String.fromCharCode(65 + i) : `Z${i - 25}`;
+}
+
+/**
+ * The pairs that cut the white cells apart whichever cell of each is black, each labeled with a
+ * letter of its own, with words telling why each has a black cell, and the number of letters
+ * used; or null if the white cells stay together.
+ */
+export function wallOfPairs(problem: HeyawakeProblem, state: BoardState, pairs: readonly [number, number][], role: Highlight["role"], from?: number) {
+  if (!whitesApartWhicheverBlack(problem, state, pairs)) return null;
+  const needed = alongWall(problem, neededPairs(problem, state, pairs), from);
+  const runs = new Set(runPairs(problem, state).map(([a, b]) => `${a},${b}`));
+  const letters = needed.map((_, i) => letter(i));
+  const runLetters = letters.filter((_, i) => runs.has(needed[i].join(",")));
+  const numberLetters = letters.filter((l) => !runLetters.includes(l));
+  const each = (labels: string[]) => (labels.length === 1 ? `${labels[0]} の 2 マスは` : `${labels.join("、")} はそれぞれ 2 マスの組で、どれも`);
+  const why = [
+    ...(runLetters.length > 0 ? [`${each(runLetters)}両方を白マスにすると 3 つの部屋にまたがるので、どちらかが黒マスです`] : []),
+    ...(numberLetters.length > 0 ? [`${each(numberLetters)}部屋の残りの黒マスが入るのがそこだけなので、どちらかが黒マスです`] : []),
+  ].join("。");
+  return {
+    highlights: needed.flatMap((pair, i) => labeled(letters[i], cellHighlights(pair, role))),
+    why,
+    nextLetter: letter(needed.length),
+  };
+}
+
+/** For each cell of the pairs, the cells it makes a pair with. */
+function partnersOf(pairs: readonly [number, number][]): Map<number, number[]> {
+  const partners = new Map<number, number[]>();
+  for (const [a, b] of pairs) {
+    partners.set(a, [...(partners.get(a) ?? []), b]);
+    partners.set(b, [...(partners.get(b) ?? []), a]);
+  }
+  return partners;
+}
+
+/**
+ * The cells with `cell` black and what follows at once: the neighbors of black cells white, and the
+ * other cell of a pair black when one of them is white. Null if black cells come to touch, or both
+ * cells of a pair to be white.
+ */
+function blackenedWithPairs(problem: HeyawakeProblem, state: BoardState, cell: number, partners: Map<number, number[]>) {
+  const { grid } = problem;
+  const changed = new Map([[cell, BLACK]]);
+  const value = (c: number) => changed.get(c) ?? state.cells[c];
+  const blacks = [cell];
+  for (let k = 0; k < blacks.length; k++) {
+    for (const n of grid.cellNeighbors[blacks[k]]) {
+      if (value(n) === BLACK) return null;
+      if (value(n) === WHITE) continue;
+      changed.set(n, WHITE);
+      for (const other of partners.get(n) ?? []) {
+        if (value(other) === WHITE) return null;
+        if (value(other) === BLACK) continue;
+        changed.set(other, BLACK);
+        blacks.push(other);
+      }
+    }
+  }
+  return { changed, blacks };
+}
+
+const AROUND = [
+  [-1, -1],
+  [-1, 0],
+  [-1, 1],
+  [0, 1],
+  [1, 1],
+  [1, 0],
+  [1, -1],
+  [0, -1],
+] as const;
+
+function kingAdjacent({ grid }: HeyawakeProblem, a: number, b: number): boolean {
+  const p = grid.cellPosition(a);
+  const q = grid.cellPosition(b);
+  return a !== b && Math.abs(p.r - q.r) <= 1 && Math.abs(p.c - q.c) <= 1;
+}
+
+/**
+ * Walls of black cells and pairs, as a function from a cell around a given cell to the wall it
+ * makes there, if any. A pair joins a wall when it touches it at a corner whichever of its cells is
+ * black, and touches a cell when both of its cells do.
+ */
+function pairWalls(problem: HeyawakeProblem, state: BoardState, pairs: readonly [number, number][]) {
+  const { grid } = problem;
+  const n = grid.cellCount;
+  const border = n + pairs.length;
+  const parent = Array.from({ length: border + 1 }, (_, i) => i);
+  const find = (x: number): number => {
+    while (parent[x] !== x) x = parent[x] = parent[parent[x]];
+    return x;
+  };
+  const join = (x: number, y: number) => {
+    parent[find(x)] = find(y);
+  };
+  const onBorder = (c: number) => {
+    const { r, c: col } = grid.cellPosition(c);
+    return r === 0 || col === 0 || r === grid.rows - 1 || col === grid.cols - 1;
+  };
+  const around = (c: number) => {
+    const { r, c: col } = grid.cellPosition(c);
+    return AROUND.map(([dr, dc]) => grid.cell(r + dr, col + dc)).filter((x) => x >= 0);
+  };
+  const pairsOf = new Map<number, number[]>();
+  pairs.forEach((pair, i) => {
+    for (const c of pair) pairsOf.set(c, [...(pairsOf.get(c) ?? []), i]);
+  });
+  for (let c = 0; c < n; c++) {
+    if (state.cells[c] !== BLACK) continue;
+    if (onBorder(c)) join(c, border);
+    for (const m of around(c)) if (state.cells[m] === BLACK) join(c, m);
+  }
+  pairs.forEach(([a, b], i) => {
+    if (onBorder(a) && onBorder(b)) join(n + i, border);
+    for (const m of around(a)) {
+      if (!kingAdjacent(problem, b, m)) continue;
+      if (state.cells[m] === BLACK) join(n + i, m);
+      for (const j of pairsOf.get(m) ?? []) {
+        const [x, y] = pairs[j];
+        if (j !== i && [x, y].every((q) => kingAdjacent(problem, a, q) && kingAdjacent(problem, b, q))) join(n + i, n + j);
+      }
+    }
+  });
+  const wallAt = (cell: number, at: number): number => {
+    if (at < 0) return find(border);
+    if (state.cells[at] === BLACK) return find(at);
+    for (const i of pairsOf.get(at) ?? []) {
+      const [a, b] = pairs[i];
+      if (kingAdjacent(problem, cell, a === at ? b : a)) return find(n + i);
+    }
+    return -1;
+  };
+  return wallAt;
+}
+
+/** The number of pieces around a cell that cells which may make a wall come in, to rule cells out quickly. */
+function wallPieces({ grid }: HeyawakeProblem, state: BoardState, partners: Map<number, number[]>, cell: number): number {
+  const { r, c } = grid.cellPosition(cell);
+  let pieces = 0;
+  let last = false;
+  for (let i = 0; i <= AROUND.length; i++) {
+    const [dr, dc] = AROUND[i % AROUND.length];
+    const m = grid.cell(r + dr, c + dc);
+    const wall = m < 0 || state.cells[m] === BLACK || partners.has(m);
+    if (wall && !last && i > 0) pieces++;
+    last = wall;
+  }
+  return pieces;
+}
+
+/**
+ * Whether new black cells would close a wall: one of them has a wall come around it apart in two
+ * places, the others joining the walls they touch.
+ */
+function closesWall({ grid }: HeyawakeProblem, wallAt: (cell: number, at: number) => number, blacks: readonly number[]): boolean {
+  const fresh = new Set(blacks);
+  const ring = (b: number) => {
+    const { r, c } = grid.cellPosition(b);
+    return AROUND.map(([dr, dc]) => {
+      const m = grid.cell(r + dr, c + dc);
+      return m >= 0 && fresh.has(m) ? -2 - m : wallAt(b, m);
+    });
+  };
+  const rings = new Map(blacks.map((b) => [b, ring(b)]));
+  for (const b of blacks) {
+    const parent = new Map<number, number>();
+    const find = (x: number): number => {
+      while (parent.has(x)) x = parent.get(x)!;
+      return x;
+    };
+    for (const other of blacks) {
+      if (other === b) continue;
+      for (const w of rings.get(other)!) {
+        if (w === -1 || w === -2 - b || find(w) === find(-2 - other)) continue;
+        parent.set(find(w), find(-2 - other));
+      }
+    }
+    const walls = rings.get(b)!.map((w) => (w === -1 ? -1 : find(w)));
+    const start = walls.indexOf(-1);
+    if (start < 0) continue;
+    const seen = new Set<number>();
+    let piece: number[] = [];
+    for (let k = 1; k <= walls.length; k++) {
+      const w = walls[(start + k) % walls.length];
+      if (w !== -1) {
+        piece.push(w);
+        continue;
+      }
+      if (piece.some((x) => seen.has(x))) return true;
+      for (const x of piece) seen.add(x);
+      piece = [];
+    }
+  }
+  return false;
+}
+
+const pairWall: HeyawakeTechnique = {
+  id: "heyawake.pair-wall",
+  name: "どちらかの黒の壁",
+  kind: "pattern",
+  lookFor: "どちらかが黒マスになる 2 マスの組が、黒マスと斜めにつながって並んでいるところを探してみましょう。",
+  description:
+    "どちらかが黒マスになる 2 マスの組は、どちらが黒マスでも斜めに隣の黒マスとつながるなら、黒マスの壁の一部になります。" +
+    "あるマスを黒マスにすると、組のどちらが黒マスかによらずこの壁が白マスを分断してしまうなら、そのマスは白マスです。" +
+    "幅 1 の部屋に 1 マスおきに黒マスが並ぶと、白マスの両側のどちらかが黒マスになるので、どちら側かは決まらなくても部屋に沿って壁ができます。",
+  example: () => heyawakeExample(["aaaaaaa", "aaaaaaa", "bbbbbbb", "ccccccc", "ccccccc"], {}, [], ["...o", "o.o.o", "#o#o#o", "o.o.o", "...o"]),
+  source: WIKI_HEYAWAKE,
+  difficulty: 6,
+  *find(problem, state) {
+    const pairs = blackPairs(problem, state);
+    if (pairs.length === 0) return;
+    const partners = partnersOf(pairs);
+    const wallAt = pairWalls(problem, state, pairs);
+    for (let x = 0; x < problem.grid.cellCount; x++) {
+      if (state.cells[x] !== UNKNOWN) continue;
+      const cascades = problem.grid.cellNeighbors[x].some((n) => partners.has(n));
+      if (!cascades && (wallPieces(problem, state, partners, x) < 2 || !closesWall(problem, wallAt, [x]))) continue;
+      // A cell whose black would make black cells touch through the pairs is left to the
+      // techniques that tell that, as no wall is to be shown.
+      const blackened = blackenedWithPairs(problem, state, x, partners);
+      if (!blackened || (cascades && !closesWall(problem, wallAt, blackened.blacks))) continue;
+      const cells = state.cells.slice();
+      for (const [c, v] of blackened.changed) cells[c] = v;
+      const blackenedState = { ...state, cells };
+      const wall = wallOfPairs(problem, blackenedState, blackPairs(problem, blackenedState), "reason", x);
+      if (!wall) continue;
+      const forced = blackened.blacks.filter((b) => b !== x);
+      const then = forced.length > 0 ? `? を黒マスにすると ${wall.nextLetter} も黒マスになります。` : "";
+      yield {
+        techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights([x], "focus"), "枠で囲んだマスを黒マスにしたとき、まわりの組がどうつながるか見てみましょう。"),
+        reasons: [...wall.highlights, ...labeled(wall.nextLetter, cellHighlights(forced, "reason"))],
+        changes: setAll([x], WHITE),
+        guide: `${wall.why}。${then}? を黒マスにしたとき、組のどちらが黒マスでも白マスがつながったままでいられるか考えてみましょう`,
+        message: `${wall.why}。${then}? を黒マスにすると、組のどちらが黒マスでも、黒マスが斜めにつながって白マスが分断されてしまいます`,
+      };
+    }
+  },
+};
+
 /** Cells of a rectangular room as rows of cells, or null if the room is not a rectangle. */
 function roomRows(problem: HeyawakeProblem, room: Room): number[][] | null {
   const { grid } = problem;
@@ -1113,4 +1394,5 @@ export const heyawakeTechniques: HeyawakeTechnique[] = [
   eitherWay,
   crossingCorridor,
   numberEitherWay,
+  pairWall,
 ];
