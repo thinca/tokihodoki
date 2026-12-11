@@ -1,7 +1,7 @@
 import type { SolveResult } from "../../core/engine.ts";
 import { SatSolver, addCount, negative, positive, solveUniquely, type Literal } from "../../core/sat.ts";
 import type { BoardState } from "../../core/types.ts";
-import { apartCuts, cellGroups, satSolveResult } from "../common.ts";
+import { apartConflicts, apartCuts, cellGroups, satSolveResult } from "../common.ts";
 import { BLACK, WHITE, blocks2x2, hasClue, type NurikabeProblem } from "./model.ts";
 
 /**
@@ -65,7 +65,7 @@ export function solveNurikabe(problem: NurikabeProblem, initial: BoardState, tim
       });
     return [...strays, ...apartCuts(grid, isShaded, shaded)];
   };
-  const result = solveUniquely(solver, cells, cuts, deadline);
+  const result = solveUniquely(solver, cells, cuts, deadline, (value) => apartConflicts(grid, value, shaded));
   return satSolveResult(result, initial, (values) => ({
     cells: values.map((black) => (black ? BLACK : WHITE)),
     edges: initial.edges.slice(),

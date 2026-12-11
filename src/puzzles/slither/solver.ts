@@ -1,7 +1,7 @@
 import type { SolveResult } from "../../core/engine.ts";
 import { SatSolver, addCount, negative, positive, solveUniquely, type Literal } from "../../core/sat.ts";
 import type { BoardState } from "../../core/types.ts";
-import { apartCuts, satSolveResult } from "../common.ts";
+import { apartConflicts, apartCuts, satSolveResult } from "../common.ts";
 import { CROSS, LINE, type SlitherProblem } from "./model.ts";
 
 /**
@@ -47,7 +47,11 @@ export function solveSlither(problem: SlitherProblem, initial: BoardState, timeL
     ...apartCuts(grid, value, inside),
     ...apartCuts(grid, (c) => !value(c), outside, onBorder),
   ];
-  const result = solveUniquely(solver, edges, cuts, deadline);
+  const check = (value: (v: number) => number): Literal[][] => [
+    ...apartConflicts(grid, value, inside),
+    ...apartConflicts(grid, (c) => -value(c), outside, onBorder),
+  ];
+  const result = solveUniquely(solver, edges, cuts, deadline, check);
   return satSolveResult(result, initial, (values) => ({
     cells: initial.cells.slice(),
     edges: values.map((line) => (line ? LINE : CROSS)),

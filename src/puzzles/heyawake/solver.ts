@@ -1,7 +1,7 @@
 import type { SolveResult } from "../../core/engine.ts";
 import { SatSolver, addCount, negative, positive, solveUniquely } from "../../core/sat.ts";
 import type { BoardState } from "../../core/types.ts";
-import { apartCuts, satSolveResult } from "../common.ts";
+import { apartConflicts, apartCuts, satSolveResult } from "../common.ts";
 import { BLACK, WHITE, type HeyawakeProblem } from "./model.ts";
 
 /**
@@ -36,7 +36,13 @@ export function solveHeyawake(problem: HeyawakeProblem, initial: BoardState, tim
       solver.addClause(line.slice(borders[k], borders[k + 1] + 2).map(positive));
     }
   }
-  const result = solveUniquely(solver, cells, (shaded) => apartCuts(grid, (c) => !shaded(c), negative), deadline);
+  const result = solveUniquely(
+    solver,
+    cells,
+    (shaded) => apartCuts(grid, (c) => !shaded(c), negative),
+    deadline,
+    (shaded) => apartConflicts(grid, (c) => -shaded(c), negative),
+  );
   return satSolveResult(result, initial, (values) => ({
     cells: values.map((black) => (black ? BLACK : WHITE)),
     edges: initial.edges.slice(),

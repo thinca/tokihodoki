@@ -129,15 +129,26 @@ export function cellGroups(grid: Grid, member: (cell: number) => boolean): numbe
  * board; without `rooted`, the largest group is the one the others are cut off from.
  */
 export function apartCuts(grid: Grid, member: (cell: number) => boolean, join: (cell: number) => Literal, rooted?: (cell: number) => boolean): Literal[][] {
-  const groups = cellGroups(grid, member);
-  const largest = groups.reduce<number[] | null>((a, b) => (a && a.length >= b.length ? a : b), null);
+  return apartConflicts(grid, (cell) => (member(cell) ? 1 : -1), join, rooted);
+}
+
+/**
+ * The clauses of `apartCuts` while the search has decided only some cells: `member` is 1 for a
+ * member, -1 for a cell that is not, and 0 for an undecided one, through which members may still
+ * join. Each clause is broken by the cells decided so far.
+ */
+export function apartConflicts(grid: Grid, member: (cell: number) => number, join: (cell: number) => Literal, rooted?: (cell: number) => boolean): Literal[][] {
+  const groups = cellGroups(grid, (cell) => member(cell) >= 0)
+    .map((cells) => ({ cells, members: cells.filter((c) => member(c) > 0) }))
+    .filter((g) => g.members.length > 0);
+  const largest = groups.reduce<(typeof groups)[number] | null>((a, b) => (a && a.cells.length >= b.cells.length ? a : b), null);
   const leave = (cell: number) => negate(join(cell));
   return groups
-    .filter((cells) => (rooted ? !cells.some(rooted) : cells !== largest))
-    .map((cells) => [
-      ...cells.map(leave),
-      ...[...new Set(cells.flatMap((c) => grid.cellNeighbors[c].filter((n) => !member(n))))].map(join),
-      ...(rooted ? [] : [leave(largest![0])]),
+    .filter((g) => (rooted ? !g.cells.some(rooted) : g !== largest))
+    .map((g) => [
+      ...g.members.map(leave),
+      ...[...new Set(g.cells.flatMap((c) => grid.cellNeighbors[c].filter((n) => member(n) < 0)))].map(join),
+      ...(rooted ? [] : [leave(largest!.members[0])]),
     ]);
 }
 

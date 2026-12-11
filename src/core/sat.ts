@@ -19,6 +19,11 @@ const RESTART_UNIT = 100;
 const FIRST_REDUCE = 2000;
 const REDUCE_STEP = 300;
 const DEADLINE_CHECK_INTERVAL = 256;
+/**
+ * Decisions between asks to `check`: asking at every one makes easy problems several times
+ * slower, as finding the groups of cells costs more than a few wrong decisions.
+ */
+const CHECK_INTERVAL = 4;
 
 /** The Luby sequence 1 1 2 1 1 2 4 1 1 2 …, the restart intervals that suit most problems. */
 function luby(i: number): number {
@@ -104,9 +109,12 @@ export class SatSolver {
 
   /**
    * Looks for an assignment satisfying every clause: true when found, to be read by value, false
-   * when there is none, null when the deadline passed first.
+   * when there is none, null when the deadline passed first. `check` is asked, whenever nothing
+   * more follows from the clauses, for clauses that the assignment so far breaks (each literal
+   * false), such as for rules too large to be added up front; the search goes back as from any
+   * other conflict.
    */
-  solve(deadline = Infinity): boolean | null {
+  solve(deadline = Infinity, check?: (value: (v: number) => number) => Literal[][]): boolean | null {
     if (this.unsatisfiable) return false;
     this.backtrack(0);
     if (this.propagate()) {
@@ -114,10 +122,12 @@ export class SatSolver {
       return false;
     }
     let conflicts = 0;
+    let checks = 0;
     let restarts = 0;
     let restartAt = luby(0) * RESTART_UNIT;
     for (;;) {
-      const conflict = this.propagate();
+      let conflict = this.propagate();
+      if (!conflict && check && ++checks % CHECK_INTERVAL === 0) conflict = this.broken(check);
       if (conflict) {
         conflicts++;
         if (this.trailLimits.length === 0) {
@@ -155,6 +165,31 @@ export class SatSolver {
       this.trailLimits.push(this.trail.length);
       this.assign(this.phases[v] > 0 ? positive(v) : negative(v), null);
     }
+  }
+
+  /**
+   * The first clause from `check` that the assignment breaks, added as learned, with the search
+   * taken back to the deepest level among its literals so that it reads as a conflict there.
+   */
+  private broken(check: (value: (v: number) => number) => Literal[][]): Clause | null {
+    for (const found of check((v) => this.assigns[v])) {
+      const lits = [...new Set(found)];
+      if (lits.length === 0 || lits.some((lit) => this.literalValue(lit) >= 0)) continue;
+      const level = Math.max(...lits.map((lit) => this.levels[lit >> 1]));
+      if (level === 0) {
+        this.backtrack(0);
+        return { lits, learned: false, lbd: 0, deleted: false };
+      }
+      this.backtrack(level);
+      lits.sort((x, y) => this.levels[y >> 1] - this.levels[x >> 1]);
+      const clause = { lits, learned: lits.length > 1, lbd: this.lbd(lits), deleted: false };
+      if (lits.length > 1) {
+        this.attach(clause);
+        this.learnedCount++;
+      }
+      return clause;
+    }
+    return null;
   }
 
   /** The value of the variable in the assignment the last solve found. */
@@ -426,17 +461,20 @@ export interface UniqueSolveResult {
 /**
  * Solves, then solves again without the solution found to tell whether it is the only one. Rules
  * too large to be added at first, such as connectivity, come from `cuts`: given a solution, it
- * returns clauses ruling it out where it breaks them, or none where it keeps them.
+ * returns clauses ruling it out where it breaks them, or none where it keeps them. `check` finds
+ * the same while the search goes on, from the variables decided so far (1, -1, or 0 undecided),
+ * which saves finding many solutions that break them.
  */
 export function solveUniquely(
   solver: SatSolver,
   variables: readonly number[],
   cuts: (value: (v: number) => boolean) => Literal[][],
   deadline: number,
+  check?: (value: (v: number) => number) => Literal[][],
 ): UniqueSolveResult {
   let first: boolean[] | null = null;
   for (;;) {
-    const found = performance.now() > deadline ? null : solver.solve(deadline);
+    const found = performance.now() > deadline ? null : solver.solve(deadline, check);
     if (found === null) return { status: "stuck", values: first, other: null };
     if (!found) return { status: first ? "solved" : "contradiction", values: first, other: null };
     const clauses = cuts((v) => solver.value(v));
