@@ -230,7 +230,10 @@ export interface HypothesisOptions {
   timeLimitMs?: number;
 }
 
-/** Finds an assumption that quickly leads to a contradiction. */
+/**
+ * Finds an assumption that quickly leads to a contradiction. When none does, assumptions are
+ * tried again reading one level deeper (`nested`), which hard puzzles need.
+ */
 export function findHypothesis<P extends Problem>(
   def: PuzzleDefinition<P>,
   problem: P,
@@ -238,13 +241,79 @@ export function findHypothesis<P extends Problem>(
   options: HypothesisOptions = {},
 ): Hypothesis | null {
   const deadline = performance.now() + (options.timeLimitMs ?? 3000);
-  const choice = new HypothesisChoice(options);
   const candidates = def.assumptionCandidates(problem, state);
-  for (let i = 0; i < candidates.length && !choice.settled; i++) {
-    choice.add(i, tryAssumption(def, problem, state, candidates[i], choice.maxSteps));
-    if (performance.now() > deadline) break;
+  for (const nested of [false, true]) {
+    const choice = new HypothesisChoice(options);
+    for (let i = 0; i < candidates.length && !choice.settled; i++) {
+      choice.add(i, tryAssumption(def, problem, state, candidates[i], choice.maxSteps, nested));
+      if (performance.now() > deadline) return choice.best;
+    }
+    if (choice.best) return choice.best;
   }
-  return choice.best;
+  return null;
+}
+
+/** Deductions an assumption made inside another may follow before it has to lead somewhere. */
+const NESTED_MAX_STEPS = 30;
+
+/**
+ * The step concluding an element from assuming its other value inside an assumption, when the
+ * techniques alone go no further there: the shortest of them. Looking only around the outer
+ * assumption, as a player might, leaves hard boards stuck, as the place to read further is often
+ * elsewhere.
+ */
+function nestedStep<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState): Deduction | null {
+  let best: Hypothesis | null = null;
+  const maxDifficulty = nestedMaxDifficulty(def);
+  for (const candidate of def.assumptionCandidates(problem, state)) {
+    const inner: Hypothesis | null = tryAssumption(def, problem, state, candidate, best ? best.steps.length - 1 : NESTED_MAX_STEPS, false, maxDifficulty);
+    if (inner) best = inner;
+  }
+  return best && stepOfNested(def, best);
+}
+
+/**
+ * The hardest techniques an assumption inside another follows: the easier half, as a player reads
+ * the inner one quickly, and the hard ones take most of the time of a search that tries each
+ * place twice over.
+ */
+function nestedMaxDifficulty<P extends Problem>(def: PuzzleDefinition<P>): number {
+  const difficulties = [...new Set(def.techniques.map((t) => t.difficulty))].sort((a, b) => a - b);
+  return difficulties[Math.floor((difficulties.length - 1) / 2)];
+}
+
+function stepOfNested<P extends Problem>(def: PuzzleDefinition<P>, inner: Hypothesis): Deduction {
+  const { assumption, conclusion } = inner;
+  const value = (ch: Change) => `「${def.describeValue(ch.layer, ch.value)}」`;
+  const counted = inner.steps.length > 0 ? `${inner.steps.length} 手で` : "すぐに";
+  return {
+    techniqueId: NESTED_TECHNIQUE_ID,
+    reasons: [],
+    changes: conclusion,
+    assumed: assumption,
+    guide: `? をさらに${value(assumption)}と仮定して、矛盾が見つかるか考えてみましょう`,
+    message: `? をさらに${value(assumption)}と仮定すると、${counted}矛盾が見つかるので、? は${value(conclusion[0])}に決まります`,
+  };
+}
+
+/** The id of the steps concluded from an assumption inside another, which no technique finds. */
+export const NESTED_TECHNIQUE_ID = "nested-assumption";
+
+/** `propagate`, assuming once more where the techniques go no further, until a contradiction or `maxSteps` steps. */
+function propagateNested<P extends Problem>(def: PuzzleDefinition<P>, problem: P, initial: BoardState, maxSteps: number): PropagationResult {
+  let state = initial;
+  const steps: Deduction[] = [];
+  for (;;) {
+    const result = propagate(def, problem, state, { maxSteps: maxSteps - steps.length });
+    steps.push(...result.steps);
+    state = result.state;
+    if (result.contradiction || steps.length >= maxSteps) return { state, steps, contradiction: result.contradiction };
+    const step = nestedStep(def, problem, state);
+    if (!step) return { state, steps, contradiction: null };
+    state = cloneState(state);
+    for (const ch of step.changes) state[ch.layer][ch.index] = ch.value;
+    steps.push(step);
+  }
 }
 
 /**
@@ -257,13 +326,15 @@ export function tryAssumption<P extends Problem>(
   state: BoardState,
   candidate: AssumptionCandidate,
   maxSteps: number,
+  nested = false,
+  maxDifficulty = Infinity,
 ): Hypothesis | null {
   const failures: Hypothesis[] = [];
   for (const value of candidate.values) {
     const assumption: Change = { layer: candidate.layer, index: candidate.index, value };
     const assumed = cloneState(state);
     assumed[candidate.layer][candidate.index] = value;
-    const result = propagate(def, problem, assumed, { maxSteps });
+    const result = nested ? propagateNested(def, problem, assumed, maxSteps) : propagate(def, problem, assumed, { maxSteps, maxDifficulty });
     if (result.contradiction) {
       failures.push({ assumption, steps: result.steps, contradiction: result.contradiction, hypotheticalState: result.state, conclusion: [] });
     }
@@ -352,6 +423,11 @@ function rederive<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state
   const pending = step.changes.filter((ch) => state[ch.layer][ch.index] !== ch.value);
   if (pending.some((ch) => conflictOf(state, ch))) return null;
   if (pending.length === 0) return { ...step, changes: pending };
+  if (step.assumed) {
+    const { layer, index, value } = step.assumed;
+    const inner = tryAssumption(def, problem, state, { layer, index, values: [value, pending[0].value] }, NESTED_MAX_STEPS);
+    return inner && inner.conclusion[0].value === pending[0].value ? stepOfNested(def, inner) : null;
+  }
   const key = (ch: Change) => `${ch.layer}:${ch.index}:${ch.value}`;
   const own = def.techniques.find((t) => t.id === step.techniqueId);
   for (const technique of [...(own ? [own] : []), ...sortedTechniques(def).filter((t) => t !== own)]) {

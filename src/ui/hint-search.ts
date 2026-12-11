@@ -14,7 +14,7 @@ export type SentHint = Exclude<Hint, DeductionHint> | (Omit<DeductionHint, "tech
  */
 type Request = { url: PzprUrl; state: BoardState } & (
   | { type: "start"; lastMove: Change[] }
-  | { type: "try"; candidate: AssumptionCandidate; maxSteps: number }
+  | { type: "try"; candidate: AssumptionCandidate; maxSteps: number; nested: boolean }
   | { type: "explain"; hypothesis: Hypothesis | null }
 );
 
@@ -74,7 +74,11 @@ export class HintSearch {
     const start = await this.call(this.idleWorker(), { type: "start", url, state, lastMove: options.lastMove });
     if ("hint" in start) return start.hint;
     if (!("candidates" in start)) throw new Error("unexpected answer");
-    const hypothesis = await this.tryCandidates(url, state, start.candidates, options.timeLimitMs ?? DEFAULT_TIME_LIMIT_MS);
+    // Reading one level deeper only when no single assumption leads anywhere, as findHypothesis.
+    const deadline = performance.now() + (options.timeLimitMs ?? DEFAULT_TIME_LIMIT_MS);
+    const hypothesis =
+      (await this.tryCandidates(url, state, start.candidates, deadline, false)) ??
+      (performance.now() < deadline ? await this.tryCandidates(url, state, start.candidates, deadline, true) : null);
     const explained = await this.call(this.idleWorker(), { type: "explain", url, state, hypothesis });
     if (!("hint" in explained)) throw new Error("unexpected answer");
     return explained.hint;
@@ -84,9 +88,8 @@ export class HintSearch {
    * The hypothesis chosen as by trying the candidates in order, each worker taking the next
    * candidate when done with one. Candidates are no longer taken after the time limit.
    */
-  private tryCandidates(url: PzprUrl, state: BoardState, candidates: AssumptionCandidate[], timeLimitMs: number): Promise<Hypothesis | null> {
+  private tryCandidates(url: PzprUrl, state: BoardState, candidates: AssumptionCandidate[], deadline: number, nested: boolean): Promise<Hypothesis | null> {
     const choice = new HypothesisChoice();
-    const deadline = performance.now() + timeLimitMs;
     let next = 0;
     let running = 0;
     let finished = false;
@@ -108,7 +111,7 @@ export class HintSearch {
         }
         const index = next++;
         running++;
-        this.call(worker, { type: "try", url, state, candidate: candidates[index], maxSteps: choice.maxSteps }).then((answer) => {
+        this.call(worker, { type: "try", url, state, candidate: candidates[index], maxSteps: choice.maxSteps, nested }).then((answer) => {
           running--;
           choice.add(index, "hypothesis" in answer ? answer.hypothesis : null);
           take(worker);

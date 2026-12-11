@@ -28,7 +28,7 @@ function respond(request: HintRequest): HintResponse {
       return hint ? { id, hint: sent(hint) } : { id, candidates: def.assumptionCandidates(problem, state) };
     }
     case "try":
-      return { id, hypothesis: tryAssumption(def, problem, state, request.candidate, request.maxSteps) };
+      return { id, hypothesis: tryAssumption(def, problem, state, request.candidate, request.maxSteps, request.nested) };
     case "explain":
       return { id, hint: sent(hintFromHypothesis(def, problem, state, request.hypothesis)) };
   }

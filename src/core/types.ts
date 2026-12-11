@@ -77,6 +77,11 @@ export interface Deduction {
    * that compares the ways something can go. The hint goes through them before the answer.
    */
   cases?: ContradictionCase[];
+  /**
+   * For a step inside an assumption that is itself concluded from assuming the other value, as
+   * when one assumption alone does not lead to a contradiction: that other value.
+   */
+  assumed?: Change;
 }
 
 export interface HintPointer {
