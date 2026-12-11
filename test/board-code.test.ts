@@ -34,7 +34,7 @@ describe.each(samples)("$name", ({ url }) => {
 
   it("restores the last move, writing nothing for none", () => {
     const state = cloneState(initial);
-    const layer: Layer = parsed.pid === "slither" ? "edges" : "cells";
+    const layer = (["cells", "edges"] as Layer[]).find((l) => state[l].some((_, i) => def.isEditable(problem, l, i)))!;
     const editable = state[layer].flatMap((_, i) => (def.isEditable(problem, layer, i) ? [i] : []));
     const moved = [editable[0], editable[editable.length - 1]];
     for (const i of moved) state[layer][i] = 1;

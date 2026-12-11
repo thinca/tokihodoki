@@ -1169,6 +1169,16 @@ svg.with-rooms .grid-frame {
   stroke: var(--trial);
 }
 
+/* Joins the centers of two cells in one block, as puzz.link marks them, lighter than borders. */
+.aux-line {
+  stroke: #d33;
+  stroke-width: 2;
+}
+
+.aux-line.trial {
+  stroke: var(--trial);
+}
+
 .shaded.trial {
   fill: var(--trial);
 }

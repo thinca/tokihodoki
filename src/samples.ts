@@ -4,7 +4,7 @@ export interface Sample {
 }
 
 /**
- * The intro samples of slither, nurikabe, sudoku and Light Up come from pzprjs test data; the others were made
+ * The intro samples of slither, nurikabe, sudoku, Light Up and Shikaku come from pzprjs test data; the others were made
  * with scripts/generate-samples.ts. Clue positions in slither and sudoku are symmetric under a half
  * turn, as is customary, and the tiers follow the generator: intro and the unlabeled ones need no assumption, and
  * 難しめ needs a few short ones.
@@ -22,4 +22,5 @@ export const samples: Sample[] = [
   { name: "数独 4×4 (入門)", url: "sudoku/4/4/g1k23k3g" },
   { name: "数独 9×9", url: "sudoku/9/9/g3g6i7h2h574k4i2g1m69h7g3h13m5g4i6k852h9h9i8g6g" },
   { name: "美術館 6×6 (入門)", url: "akari/6/6/nekcakbl" },
+  { name: "四角に切れ 6×6 (入門)", url: "shikaku/6/6/j3g56h6t6h23g5j" },
 ];
