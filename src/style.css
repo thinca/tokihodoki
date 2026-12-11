@@ -1133,6 +1133,34 @@ svg.with-rooms .grid-frame {
   fill: rgba(43, 108, 176, 0.18);
 }
 
+/* Light Up: black cells, the cells lights shine on, lights and the marks of no light. */
+.wall {
+  fill: #333;
+}
+
+.lit {
+  fill: rgba(250, 204, 21, 0.28);
+}
+
+.bulb {
+  fill: #f2c200;
+  stroke: var(--line);
+  stroke-width: 2;
+}
+
+.bulb.trial {
+  fill: var(--trial);
+}
+
+.no-light {
+  stroke: #d33;
+  stroke-width: 2;
+}
+
+.no-light.trial {
+  stroke: var(--trial);
+}
+
 .line.trial {
   stroke: var(--trial);
 }
