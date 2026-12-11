@@ -66,7 +66,8 @@ const LABEL = /(?<![A-Za-z0-9])[A-Z](?![A-Za-z]| 字)|\?|!|仮(?= )/g;
 /** Labels the text names, leaving out the names of techniques. */
 export function labelsIn(text: HintText): Set<string> {
   const parts = typeof text === "string" ? [text] : text.filter((p): p is string => typeof p === "string");
-  return new Set(parts.flatMap((p) => p.match(LABEL) ?? []));
+  const numbers = parts.flatMap((p) => [...p.matchAll(/((?:\d+、)*\d+) の線/g)].flatMap((m) => m[1].split("、")));
+  return new Set([...parts.flatMap((p) => p.match(LABEL) ?? []), ...numbers]);
 }
 
 /** Wording against docs/hint-guidelines.md that can be told from the text alone. */

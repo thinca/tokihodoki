@@ -12,7 +12,7 @@ import {
   vertexHighlight,
   type SlitherProblem,
 } from "./model.ts";
-import { labeled, pointTo } from "../common.ts";
+import { cellHighlights, labeled, pointTo } from "../common.ts";
 import { shapeTechnique } from "./shapes.ts";
 
 type SlitherTechnique = Technique<SlitherProblem>;
@@ -623,6 +623,82 @@ const cornerOneZero = shapeTechnique({
   border: ["top", "left"],
 });
 
+/**
+ * The shortest way from a cell to another across decided edges, with whether it crosses an odd
+ * number of lines, so that the two lie on different sides of the loop. `outside` stands for the
+ * outside of the board, which lies outside the loop.
+ */
+function sideWay({ grid }: SlitherProblem, state: BoardState, from: number, to: number): { cells: number[]; edges: number[]; flipped: boolean } | null {
+  const outside = grid.cellCount;
+  const across = (cell: number): [number, number][] =>
+    cell === outside
+      ? grid.edgeCells.flatMap((cells, e) => (cells.length === 1 && state.edges[e] !== UNKNOWN ? [[e, cells[0]] as [number, number]] : []))
+      : grid.cellEdges[cell].filter((e) => state.edges[e] !== UNKNOWN).map((e) => [e, grid.edgeCells[e].find((c) => c !== cell) ?? outside]);
+  const previous = new Map<number, [number, number] | null>([[from, null]]);
+  const queue = [from];
+  for (let head = 0; head < queue.length && !previous.has(to); head++) {
+    for (const [edge, next] of across(queue[head])) {
+      if (previous.has(next)) continue;
+      previous.set(next, [queue[head], edge]);
+      queue.push(next);
+    }
+  }
+  if (!previous.has(to)) return null;
+  const cells: number[] = [];
+  const edges: number[] = [];
+  for (let at = to; ; ) {
+    cells.push(at);
+    const step = previous.get(at);
+    if (!step) break;
+    edges.push(step[1]);
+    at = step[0];
+  }
+  return { cells: cells.reverse(), edges, flipped: edges.filter((e) => state.edges[e] === LINE).length % 2 === 1 };
+}
+
+const insideOutside: SlitherTechnique = {
+  id: "slither.inside-outside",
+  name: "内側と外側",
+  kind: "rule",
+  lookFor: "線と × をたどって、ループの内側か外側かがわかるマスを探してみましょう。",
+  description:
+    "ループは盤面を内側と外側に分けます。盤面の外は外側です。" +
+    "線をはさんで隣り合うマスは内側と外側に分かれ、× をはさんで隣り合うマスは同じ側にあります。" +
+    "2 つのマスの間をたどって、またいだ線を数えると、偶数回なら同じ側、奇数回なら違う側です。" +
+    "同じ側のマスの間の辺は × に、違う側のマスの間の辺は線になります。",
+  source: { title: "HandWiki「Slitherlink」Jordan curve theorem", url: "https://handwiki.org/wiki/Slitherlink" },
+  difficulty: 7,
+  *find(problem, state) {
+    const { grid } = problem;
+    const outside = grid.cellCount;
+    for (let e = 0; e < grid.edgeCount; e++) {
+      if (state.edges[e] !== UNKNOWN) continue;
+      const [a, b = outside] = grid.edgeCells[e];
+      const way = sideWay(problem, state, a, b);
+      if (!way) continue;
+      const cells = way.cells.filter((c) => c !== outside);
+      const route = way.cells.includes(outside) ? "A のマスと盤面の外（ループの外側）を通って" : "A のマスを";
+      const crossed = way.edges.filter((edge) => state.edges[edge] === LINE).reverse();
+      const lines = crossed.length;
+      const numbered = lines === 1 ? "1 の線" : `${[...crossed.keys()].map((i) => i + 1).join("、")} の線`;
+      const crossing = lines === 0 ? "線を 1 回もまたがないので" : `${numbered}を順にまたいで ${lines} 回、${way.flipped ? "奇数" : "偶数"}回なので`;
+      yield {
+        techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights(cells, "focus"), "枠で囲んだマスを、線と × をまたぎながらたどってみましょう。"),
+        reasons: [
+          ...labeled("A", cellHighlights(cells, "reason")),
+          ...edgeHighlights(way.edges, "reason").map((h) => (crossed.includes(h.index) ? { ...h, label: String(crossed.indexOf(h.index) + 1) } : h)),
+        ],
+        changes: [{ layer: "edges", index: e, value: way.flipped ? LINE : CROSS }],
+        guide: `${route} ? の片側からもう片側までたどって、${lines === 0 ? "線をまたぐか" : `${numbered}をまたぐ回数を数えて、内側か外側か`}考えてみましょう`,
+        message: way.flipped
+          ? `${route} ? の片側からもう片側までたどると、${crossing}、? の両側はループの内側と外側に分かれ、間には線が通ります`
+          : `${route} ? の片側からもう片側までたどると、${crossing}、? の両側はループの同じ側にあり、間には線を引けません`,
+      };
+    }
+  },
+};
+
 export const slitherTechniques: SlitherTechnique[] = [
   zero,
   zeroThree,
@@ -644,4 +720,5 @@ export const slitherTechniques: SlitherTechnique[] = [
   adjacentThrees,
   diagonalThrees,
   avoidSmallLoop,
+  insideOutside,
 ];
