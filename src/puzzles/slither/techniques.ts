@@ -559,6 +559,19 @@ const zeroThree = shapeTechnique({
   clues: ["03"],
 });
 
+const diagonalZeroThree = shapeTechnique({
+  id: "slither.shape-diagonal-03",
+  name: "ナナメに隣り合う 3 と 0",
+  lookFor: "0 とナナメに隣り合っている 3 を探してみましょう。",
+  description:
+    "0 と 3 がナナメに隣り合っていると、3 のうち 0 に近い角に集まる 2 辺が線になります。" +
+    "その角には 0 の側から線が来られないので、線が角を通るなら 3 の 2 辺を続けて通るしかなく、" +
+    "通らないなら 3 は残りの 2 辺しか使えず 3 本になりません。",
+  source: { title: "Conceptis「Slitherlink techniques」", url: "https://www.conceptispuzzles.com/index.aspx?uri=puzzle/slitherlink/techniques" },
+  difficulty: 2,
+  clues: ["3.", ".0"],
+});
+
 const edgeZeroTwo = shapeTechnique({
   id: "slither.shape-edge-02",
   name: "辺の 2 と 0",
@@ -613,6 +626,7 @@ const cornerOneZero = shapeTechnique({
 export const slitherTechniques: SlitherTechnique[] = [
   zero,
   zeroThree,
+  diagonalZeroThree,
   edgeZeroTwo,
   cornerThreeZero,
   cornerOneZero,
