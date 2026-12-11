@@ -1,6 +1,6 @@
 import { Grid } from "../../core/grid.ts";
 import type { BoardState, Change, Highlight, Side, Technique, TechniqueExample, TechniqueSource } from "../../core/types.ts";
-import { cellHighlights, labeled, pointTo } from "../common.ts";
+import { cellGroups, cellHighlights, labeled, pointTo } from "../common.ts";
 import {
   BLACK,
   UNKNOWN,
@@ -476,6 +476,116 @@ const poolBreaker: NurikabeTechnique = {
   },
 };
 
+/** Groups of cells that are not black, which black cells part from each other; islands stay within one. */
+function areas(problem: NurikabeProblem, state: BoardState): { cells: number[]; whites: number; clueSum: number | null }[] {
+  return cellGroups(problem.grid, (c) => state.cells[c] !== BLACK).map((cells) => {
+    const clues = cells.filter((c) => problem.clues[c] !== -1).map((c) => problem.clues[c]);
+    return { cells, whites: cells.filter((c) => state.cells[c] === WHITE).length, clueSum: clues.some((k) => k < 0) ? null : clues.reduce((x, y) => x + y, 0) };
+  });
+}
+
+const areaCount: NurikabeTechnique = {
+  id: "nurikabe.area-count",
+  name: "区画の白マスの数",
+  kind: "rule",
+  lookFor: "黒マスで仕切られて、ほかとつながっていない一角を探して、中の数字を足してみましょう。",
+  description:
+    "シマは黒マスを越えられないので、黒マスで仕切られた区画に入る白マスの数は、区画の中の数字の合計と同じです。" +
+    "白マスがもう合計だけあれば残りは黒マス、未確定のマスを全部白マスにしてちょうど合計になるなら全部白マスです。",
+  difficulty: 5,
+  *find(problem, state) {
+    if (!state.cells.includes(BLACK)) return;
+    for (const area of areas(problem, state)) {
+      const unknown = area.cells.filter((c) => state.cells[c] === UNKNOWN);
+      if (area.clueSum === null || unknown.length === 0) continue;
+      const full = area.whites === area.clueSum;
+      if (!full && area.whites + unknown.length !== area.clueSum) continue;
+      yield {
+        techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights(area.cells, "focus"), "枠で囲んだ一角の数字を足して、白マスの数と比べてみましょう。"),
+        reasons: labeled("A", cellHighlights(area.cells, "reason")),
+        changes: setAll(unknown, full ? BLACK : WHITE),
+        guide: `A は黒マスで仕切られた区画で、中の数字の合計は ${area.clueSum} です。白マスの数と比べて、? がどうなるか考えてみましょう`,
+        message: full
+          ? `A は黒マスで仕切られた区画で、白マスは中の数字の合計の ${area.clueSum} マスがもうそろっているので、? は白マスにできません`
+          : `A は黒マスで仕切られた区画で、白マスは中の数字の合計の ${area.clueSum} マス入ります。白マスは ${area.whites} マスなので、? を全部白マスにしてちょうど足ります`,
+      };
+    }
+  },
+};
+
+const areaDepth: NurikabeTechnique = {
+  id: "nurikabe.area-depth",
+  name: "区画の奥",
+  kind: "rule",
+  lookFor: "黒マスで仕切られた広い一角で、入る黒マスが少ないところを探してみましょう。",
+  description:
+    "黒マスで仕切られた区画に入る黒マスの数は、区画の広さから中の数字の合計を引いた数です。" +
+    "区画の中の黒マスは、区画のまわりの黒マスとつながらなければなりません。" +
+    "まわりの黒マスから離れすぎていて、そこまで黒マスを並べるには数が足りないマスは、白マスです。",
+  difficulty: 6,
+  *find(problem, state) {
+    const { grid } = problem;
+    if (!state.cells.includes(BLACK)) return;
+    for (const area of areas(problem, state)) {
+      if (area.clueSum === null) continue;
+      const blacks = area.cells.length - area.clueSum;
+      const distance = new Map<number, number>();
+      const queue: number[] = [];
+      for (const c of area.cells) {
+        if (state.cells[c] === UNKNOWN && grid.cellNeighbors[c].some((n) => state.cells[n] === BLACK)) {
+          distance.set(c, 1);
+          queue.push(c);
+        }
+      }
+      for (let head = 0; head < queue.length; head++) {
+        const c = queue[head];
+        for (const n of grid.cellNeighbors[c]) {
+          if (state.cells[n] !== UNKNOWN || distance.has(n)) continue;
+          distance.set(n, distance.get(c)! + 1);
+          queue.push(n);
+        }
+      }
+      const far = area.cells.filter((c) => state.cells[c] === UNKNOWN && (distance.get(c) ?? Infinity) > blacks);
+      if (far.length === 0) continue;
+      yield {
+        techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights(area.cells, "focus"), "枠で囲んだ一角に、黒マスがいくつ入るか数えてみましょう。"),
+        reasons: labeled("A", cellHighlights(area.cells, "reason")),
+        changes: setAll(far, WHITE),
+        guide: `A は黒マスで仕切られた区画です。入る黒マスの数を、広さと中の数字の合計から求めて、? まで黒マスを並べられるか考えてみましょう`,
+        message:
+          `A は黒マスで仕切られた ${area.cells.length} マスの区画で、中の数字の合計は ${area.clueSum} なので、入る黒マスは ${blacks} マスです。` +
+          `? を黒マスにすると、まわりの黒マスとつなぐのに ${blacks} マスより多くの黒マスが要ります`,
+      };
+    }
+  },
+};
+
+const strandedWall: NurikabeTechnique = {
+  id: "nurikabe.stranded-wall",
+  name: "つながれない黒マス",
+  kind: "rule",
+  lookFor: "白マスに囲まれて、ほかの黒マスへ道がつながらないマスを探してみましょう。",
+  description: "黒マスはすべてつながります。黒マスにしても、白マスに阻まれてほかの黒マスへつながれないマスは、白マスです。",
+  difficulty: 5,
+  *find(problem, state) {
+    if (!state.cells.includes(BLACK)) return;
+    for (const group of cellGroups(problem.grid, (c) => state.cells[c] !== WHITE)) {
+      if (group.some((c) => state.cells[c] === BLACK)) continue;
+      const cells = group.filter((c) => state.cells[c] === UNKNOWN);
+      yield {
+        techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights(cells, "focus"), "枠で囲んだマスから、ほかの黒マスへの道を探してみましょう。"),
+        reasons: [],
+        changes: setAll(cells, WHITE),
+        guide: "? を黒マスにしたとき、白マスを通らずにほかの黒マスへつながれるか考えてみましょう",
+        message: "? は白マスに囲まれていて、黒マスにしてもほかの黒マスへつながれません",
+      };
+    }
+  },
+};
+
 export const nurikabeTechniques: NurikabeTechnique[] = [
   one,
   diagonalClues,
@@ -488,6 +598,9 @@ export const nurikabeTechniques: NurikabeTechnique[] = [
   wallExit,
   unreachable,
   roomToGrow,
+  strandedWall,
+  areaCount,
   onlyRoute,
+  areaDepth,
   poolBreaker,
 ];
