@@ -1100,11 +1100,21 @@ export class App {
     };
     const step = async () => {
       if (this.advancing !== session || this.session !== session) return;
+      const startedAt = performance.now();
       const hint = await this.searchHint(session);
       if (!hint || this.advancing !== session) return;
       const changes = hint.type === "deduction" ? hint.deduction.changes : hint.type === "hypothesis" ? hint.hypothesis.conclusion : null;
       if (!changes) {
-        finish(hint.type === "solved" ? "解き終わりました。" : hint.type === "contradiction" ? "盤面に矛盾があります。" : `${HYPOTHESIS_TIME_LIMIT_MS / 1000} 秒探しても、これ以上ヒントが見つかりません。`);
+        const timedOut = performance.now() - startedAt >= HYPOTHESIS_TIME_LIMIT_MS;
+        finish(
+          hint.type === "solved"
+            ? "解き終わりました。"
+            : hint.type === "contradiction"
+              ? "盤面に矛盾があります。"
+              : timedOut
+                ? `${HYPOTHESIS_TIME_LIMIT_MS / 1000} 秒探しても、これ以上ヒントが見つかりません。`
+                : "基本ルールや定石で進められず、どこを仮定しても矛盾にたどり着けません。",
+        );
         return;
       }
       this.withGesture(() => this.applyChanges(changes));
