@@ -231,8 +231,8 @@ const islandExit: NurikabeTechnique = {
         reasons: labeled("A", cellHighlights(region.cells, "reason")),
         changes: setAll(region.exits, WHITE),
         guide: orphan
-            ? "A の白マスがどこかのシマにつながるには、どちらへ広がればよいか考えてみましょう"
-            : `A のシマはあと ${size! - region.cells.length} マス必要です。A が広がれる方向を数えてみましょう`,
+            ? "A の白マスがどこかのシマにつながるには、? のほかに広がれる先があるか考えてみましょう"
+            : `A のシマはあと ${size! - region.cells.length} マス必要です。A が ? のほかに広がれる先があるか考えてみましょう`,
         message:
           orphan
             ? "A の白マスは数字のあるシマにつながる必要があり、行き先は ? しかありません"
@@ -259,7 +259,7 @@ const wallExit: NurikabeTechnique = {
         pointers: pointTo(this.lookFor, cellHighlights(region.cells, "focus"), "枠で囲んだ黒マスのかたまりが、ほかの黒マスへつながる道を探してみましょう。"),
         reasons: labeled("A", cellHighlights(region.cells, "reason")),
         changes: setAll(region.exits, BLACK),
-        guide: "A の黒マスのかたまりが、ほかの黒マスとつながるための出口を数えてみましょう",
+        guide: "A の黒マスのかたまりが、ほかの黒マスとつながるための出口が ? のほかにあるか考えてみましょう",
         message: "A の黒マスのかたまりがほかの黒マスとつながるには、? を通るしかありません",
       };
     }
@@ -272,7 +272,7 @@ const unreachable: NurikabeTechnique = {
   kind: "rule",
   lookFor: "どの数字からも遠く離れたマスを探してみましょう。",
   description:
-    "どの数字のシマからも、大きさの範囲内でたどり着けないマスは白マスになれません。黒マスです。" +
+    "どの数字のシマからも、大きさの範囲内でたどり着けないマスは白マスになれないので、黒マスです。" +
     "ほかの数字のシマに接するマスは、通ると 2 つのシマがつながってしまうので、道の途中には使えません。",
   difficulty: 5,
   *find(problem, state) {

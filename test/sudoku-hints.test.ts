@@ -29,6 +29,6 @@ describe("sudoku hints", () => {
     const { problem, state } = technique.example!();
     const [deduction] = technique.find(problem, state);
     expect(deduction.changes[0].value).toBe(1);
-    expect(deduction.pointers![0].message).toMatch(/^4 と 5 に注目.*ここで決まるのは 4 と 5 ではなく、別の数字です/);
+    expect(deduction.pointers![0].message).toMatch(/^4 と 5 に注目.*この手で決まるのは 4 と 5 ではなく、別の数字です/);
   });
 });

@@ -57,7 +57,7 @@ const zero: SlitherTechnique = {
         reasons: labeled("A", [cellHighlight(c)]),
         changes: setAll(unknown, CROSS),
         guide: "A の 0 のまわりの辺 ? に線を引けるか考えてみましょう",
-        message: "A の 0 のまわりには線を引けません",
+        message: "A の 0 のまわりの辺 ? には線を引けません",
       };
     }
   },
@@ -183,7 +183,7 @@ const extend: SlitherTechnique = {
         pointers: pointTo(this.lookFor, [vertexHighlight(v)], "枠で囲んだ線の端から、進める方向を探してみましょう。"),
         reasons: [...labeled("A", [vertexHighlight(v)]), ...edgeHighlights(edges.filter((e) => state.edges[e] !== UNKNOWN), "reason")],
         changes: setAll(edgesWith(state, edges, UNKNOWN), LINE),
-        guide: "線の端 A から進める方向を数えてみましょう",
+        guide: "線の端 A から進める方向を数えて、? に線を延ばせるか考えてみましょう",
         message: "線の端 A から進める方向は ? の 1 つしかありません",
       };
     }
@@ -267,7 +267,7 @@ const adjacentThrees: SlitherTechnique = {
           reasons: labeled("A", [cellHighlight(a), cellHighlight(b)]),
           changes: [...setAll(lines, LINE), ...setAll(crosses, CROSS)],
           guide: "A の 2 つの 3 に線を引く方法を並べて、どの引き方でも同じになる辺 ? を探してみましょう",
-          message: "A のように 3 が隣り合っていると、間の辺と外側の平行な辺は線、間の辺をまっすぐ延ばした辺は × になります",
+          message: "A のように 3 が隣り合っていると、? のうち、間の辺と外側の平行な辺は線、間の辺をまっすぐ延ばした辺は × になります",
         };
       }
     }
@@ -323,7 +323,7 @@ const diagonalThrees: SlitherTechnique = {
           reasons: [...labeled("A", [cellHighlight(a)]), ...labeled("B", [cellHighlight(b)])],
           changes: [...setAll(lines, LINE), ...setAll(crosses, CROSS)],
           guide: "A と B の 3 に線を引く方法を並べて、外側の角の辺 ? がどうなるか比べてみましょう",
-          message: "A と B のように 3 がナナメに隣り合っていると、外側の角の 2 辺は線、その角から外へ出る辺は × になります",
+          message: "A と B のように 3 がナナメに隣り合っていると、? のうち、外側の角の 2 辺は線、その角から外へ出る辺は × になります",
         };
       }
     }
@@ -535,7 +535,7 @@ const twoCorners: SlitherTechnique = {
               ...labeled("C", [vertexHighlight(corners[j].vertex)]),
             ],
             changes,
-            guide: "A の 2 の角 B での線の通り方から、反対側の角 C で 2 の辺がどうなるか考えてみましょう",
+            guide: "A の 2 の角 B での線の通り方から、反対側の角 C で 2 の辺がどうなるかを確かめ、そこから C を通る線 ? を考えてみましょう",
             message:
               relation === "diff"
                 ? "A の 2 の角 B の線の通り方から、反対側の角 C では 2 の辺のうち 1 本だけが線になります。そこから C を通る線 ? がわかります"
@@ -553,7 +553,7 @@ const zeroThree = shapeTechnique({
   lookFor: "0 と 3 が縦か横に隣り合っているところを探してみましょう。",
   description:
     "0 と 3 が隣り合っていると、3 の残りの 3 辺が線になります。" +
-    "0 と 3 の境目をまっすぐ延ばした 2 辺も線になり、3 の向こう側の 2 つの角からは外へ線が出ません。",
+    "0 と 3 の境目をまっすぐ延ばした 2 辺も線になり、3 の 0 から遠い側の 2 つの角からは外へ線が出ません。",
   source: NIKOLI_SLITHER,
   difficulty: 2,
   clues: ["03"],
@@ -578,7 +578,7 @@ const edgeOneOne = shapeTechnique({
   lookFor: "盤面の辺に沿って 1 が 2 つ並んでいるところを探してみましょう。",
   description:
     "盤面の辺に沿って 1 が 2 つ並んでいると、2 つの 1 の間の辺は × になります。" +
-    "間の辺を線にすると、外周の点で曲がるときにどちらかの 1 が 2 本目の線を使ってしまうためです。",
+    "間の辺を線にすると、その線は外周の点で左右どちらかに曲がるしかなく、曲がった先の 1 に 2 本目の線が引かれてしまうためです。",
   difficulty: 4,
   clues: ["11"],
   border: ["top"],

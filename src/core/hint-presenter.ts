@@ -40,7 +40,7 @@ export function hintLevels(hint: Hint): number {
 }
 
 function contradictionFoundIn(steps: number, cases: number): string {
-  if (cases > 0) return `${steps > 0 ? `${steps} 手ほど進めて、` : ""}${cases} 通りの場合を順に確かめると矛盾が見つかるはずです。`;
+  if (cases > 0) return `${steps > 0 ? `${steps} 手ほど進めて、` : ""}${cases === 1 ? "残る 1 通りの置き方を確かめる" : `${cases} 通りの場合を順に確かめる`}と矛盾が見つかるはずです。`;
   return steps > 0 ? `${steps} 手ほど進めると矛盾が見つかるはずです。` : "すぐに矛盾が見つかるはずです。";
 }
 
@@ -67,6 +67,16 @@ const CONTRADICTION_LABEL = "!";
 function labelFirstError(highlights: Highlight[]): Highlight[] {
   const first = highlights.findIndex((h) => h.role === "error");
   return highlights.map((h, i) => (i === first ? { ...h, label: CONTRADICTION_LABEL } : h));
+}
+
+/**
+ * Frames the places the text does not name without their labels, as when going through the ways
+ * one by one names only what each way decides.
+ */
+function unlabelUnnamed(highlights: Highlight[], paragraphs: string[]): Highlight[] {
+  const text = paragraphs.join("");
+  const named = (label: string) => new RegExp(`(?<![A-Za-z])${label.replace(/[?!]/, "\\$&")}(?![A-Za-z])`).test(text);
+  return highlights.map((h) => (h.label && !named(h.label) ? { ...h, label: undefined } : h));
 }
 
 function labelAll(highlights: Highlight[], label: string): Highlight[] {
@@ -185,18 +195,21 @@ export function presentHint(
         const shownCase = shown > 0 ? cases[shown - 1] : undefined;
         const board = cloneState(state);
         if (shownCase) for (const ch of shownCase.changes) board[ch.layer][ch.index] = ch.value;
-        return {
-          title: "置き方を確かめる",
-          paragraphs: shownCase
+        const paragraphs = shownCase
             ? [`置き方 ${shown}${shownCase.highlights.length > 0 ? `（盤面の ${CONTRADICTION_LABEL}）` : ""}: ${shownCase.message}。`]
             : [
                 cases.every((c) => c.highlights.length > 0)
-                  ? `ルールに反する置き方 ${cases.length} 通りを、順に盤面に置いてみましょう。`
+                  ? cases.length === 1
+                    ? "ルールに反する置き方を、盤面に置いてみましょう。"
+                    : `ルールに反する置き方 ${cases.length} 通りを、順に盤面に置いてみましょう。`
                   : cases.length === 1
                     ? "置き方を盤面で確かめてみましょう。"
                     : `${cases.length} 通りの置き方を順に見てみましょう。`,
-              ],
-          highlights: [...deduction.reasons, ...targets, ...(shownCase ? labelFirstError(shownCase.highlights) : [])],
+              ];
+        return {
+          title: "置き方を確かめる",
+          paragraphs,
+          highlights: unlabelUnnamed([...deduction.reasons, ...targets, ...(shownCase ? labelFirstError(shownCase.highlights) : [])], paragraphs),
           hypotheticalState: board,
           techniqueIds: [technique.id],
           steps: { current: shown, total: cases.length },

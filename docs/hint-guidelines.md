@@ -143,6 +143,10 @@ The reason a hint gives must be true as stated, not just lead to the right concl
 
 ## Checking
 
-- Turn each reported problem into a test on the board it was found on.
+- `test/hint-texts.test.ts` follows the hints to the end on the samples and on boards from reports (`reportedBoards` in `test/hint-views.ts`), and checks every level and step.
+  It checks that the labels drawn and named match, and that the wording passes the checks that can be told from the text (`wordingProblems`).
+  It also checks that the `guide` and `message` of every technique example name exactly the labels drawn, `?` included.
+  The `?` must be named because a step of an assumption shows the message without the sentence that tells what `?` becomes.
+- Add the boards of reports to `reportedBoards`, and turn each reported problem into a test on the board it was found on.
 - After changing messages, read the hints of every technique on the samples and on boards from reports.
   Check them against this document.

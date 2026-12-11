@@ -56,7 +56,7 @@ const zero: HeyawakeTechnique = {
         pointers: pointTo(this.lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋を見てみましょう。"),
         reasons: labeled("A", cellHighlights(room.cells, "reason")),
         changes: setAll(unknown, WHITE),
-        guide: "A の部屋に黒マスを置けるか考えてみましょう",
+        guide: "A の部屋の ? に黒マスを置けるか考えてみましょう",
         message: "A は 0 の部屋なので、部屋の中の ? には黒マスが入りません",
       };
     }
@@ -106,7 +106,7 @@ const roomFull: HeyawakeTechnique = {
         pointers: pointTo(this.lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋の黒マスを数えてみましょう。"),
         reasons: labeled("A", cellHighlights(room.cells, "reason")),
         changes: setAll(unknown, WHITE),
-        guide: `A の部屋の黒マスを数えて、${room.clue} と比べてみましょう`,
+        guide: `A の部屋の黒マスを数えて ${room.clue} と比べ、残りの ? に黒マスを置けるか考えてみましょう`,
         message: `A の部屋にはすでに黒マスが ${room.clue} 個あるので、残りの ? には黒マスが入りません`,
       };
     }
@@ -316,7 +316,7 @@ const dividedRoom: HeyawakeTechnique = {
   lookFor: "白マスで区切られて、黒マスを置ける場所が細切れになった部屋を探してみましょう。",
   description:
     "部屋の中に白マスが入って、黒マスを置ける場所がいくつかに区切られることがあります。区切られたそれぞれの場所に黒マスを隣り合わせずに置ける数には限りがあります。" +
-    "その合計が部屋に足りない黒マスの数とちょうど同じなら、どの場所にも置けるだけ黒マスが入ります。" +
+    "その合計が部屋に足りない黒マスの数とちょうど同じなら、区切られたどの場所にも、置ける最大の数だけ黒マスが入ります。" +
     "例えば 3 マス並んだ場所には 2 個入るので、両端が黒マスになります。" +
     "1×2n の部屋の n は、端の 1 マスが白マスに決まると、残りが両端から 1 マスおきに黒マスになります。",
   example: () => heyawakeExample(["bbbbbb", "aaaaaa", "bbbbbb"], { a: 3 }, ["top", "bottom", "left", "right"], ["", "..o"]),
@@ -341,8 +341,8 @@ const dividedRoom: HeyawakeTechnique = {
         pointers: pointTo(this.lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋で、黒マスを置ける場所がどう区切られているか見てみましょう。"),
         reasons: [...labeled("A", cellHighlights(room.cells, "reason")), ...labeled("B", cellHighlights(open, "reason"))],
         changes: [...setAll(blacks, BLACK), ...setAll(whites, WHITE)],
-        guide: `A の部屋に足りない黒マスは ${need} 個です。黒マスを置ける B に、隣り合わせずに最大でいくつ置けるか数えてみましょう`,
-        message: `A の部屋に足りない黒マスは ${need} 個です。${capacity}。ちょうど足りる数なので、どの場所にも置けるだけ黒マスが入ります`,
+        guide: `A の部屋に足りない黒マスは ${need} 個です。黒マスを置ける B に、隣り合わせずに最大でいくつ置けるか数えて、そこから ? がどうなるか考えてみましょう`,
+        message: `A の部屋に足りない黒マスは ${need} 個です。${capacity}。ちょうど足りる数なので、区切られたどの場所にも置ける最大の数だけ黒マスが入り、そこから ? が決まります`,
       };
     }
   },
@@ -550,8 +550,8 @@ const oneTheorem: HeyawakeTechnique = {
           ...labeled("C", cellHighlights(outside, "reason")),
         ],
         changes: [...setAll(allowed.length === 1 ? allowed : [], BLACK), ...setAll(unknown.filter((c) => !allowed.includes(c)), WHITE)],
-        guide: `${room1}B 以外に黒マスを置いたとき、部屋の白マスが C の白マスとつながって何部屋にまたがるか数えてみましょう`,
-        message: `${room1}B 以外に黒マスを置くと、部屋の白マスが C の白マスとつながって 3 つの部屋にまたがってしまうので、黒マスは B に入ります`,
+        guide: `${room1}B 以外に黒マスを置いたとき、部屋の白マスが C の白マスとつながって何部屋にまたがるか数えて、そこから ? がどうなるか考えてみましょう`,
+        message: `${room1}B 以外に黒マスを置くと、部屋の白マスが C の白マスとつながって 3 つの部屋にまたがってしまうので、黒マスは B に入り、部屋のほかのマス ? には入りません`,
       };
     }
   },
@@ -596,8 +596,8 @@ const roomPlacement: HeyawakeTechnique = {
             guide: "A の部屋に黒マスを隣り合わせずに置く方法を挙げて、? がどうなるか比べてみましょう",
             message:
               ways.length === 1
-                ? "A の部屋に黒マスを隣り合わせずに置く方法は 1 通りしかありません"
-                : `A の部屋に黒マスを隣り合わせずに置く方法は ${ways.length} 通りあり、どの置き方でも ? は同じになります`,
+                ? "A の部屋に黒マスを隣り合わせずに置く方法は 1 通りしかなく、? はその置き方のとおりになります"
+                : `A の部屋に黒マスを隣り合わせずに置く方法は ${ways.length} 通りあり、${ways.length === 2 ? "どちら" : "どの"}の置き方でも ? は同じになります`,
           };
           continue;
         }
@@ -638,7 +638,7 @@ const roomPlacement: HeyawakeTechnique = {
         message:
           valid.length === 1
             ? `A の部屋に黒マスを隣り合わせずに置く方法は ${ways.length} 通りですが、${cases.length} 通りはルールに反するので、残るのは 1 通りだけです`
-            : `A の部屋に黒マスを隣り合わせずに置く方法は ${ways.length} 通りですが、${cases.length} 通りはルールに反します。残る ${valid.length} 通りの置き方では、どれでも ? は同じになります`,
+            : `A の部屋に黒マスを隣り合わせずに置く方法は ${ways.length} 通りですが、${cases.length} 通りはルールに反します。残る ${valid.length} 通りの置き方では、${valid.length === 2 ? "どちら" : "どれ"}でも ? は同じになります`,
       };
     }
   },
@@ -678,7 +678,7 @@ const eitherWay: HeyawakeTechnique = {
   lookFor: "黒マスの置き方が 2、3 通りに限られる部屋を探して、部屋のまわりのマスがどの置き方でも同じになるところを見てみましょう。",
   description:
     "部屋の黒マスの置き方が少ないときは、置き方ごとに部屋のまわりのマスがどうなるか比べます。" +
-    "ある置き方では黒マスの隣なので白マス、別の置き方では黒マスにすると白マスが分断されるので白マス、というように、どの置き方でも同じになるマスは決まります。" +
+    "ある置き方では黒マスの隣なので白マス、別の置き方では黒マスにすると白マスが分断されるので白マス、というように、どの置き方でも同じになるマスは、そのとおりに決まります。" +
     "2×n の部屋の n で、長い辺の外側の端以外のマスが白マスになる「腹の白」や、盤面の端に立てた部屋の両脇が白マスになる「足下の白」もこの考え方です。",
   example: () => heyawakeExample(["bbbbbb", "baaaab", "baaaab", "bbbbbb"], { a: 4 }, ["top", "bottom", "left", "right"]),
   source: WIKI_HEYAWAKE,
@@ -699,12 +699,20 @@ const eitherWay: HeyawakeTechnique = {
       const targets = [...whites, ...blacks];
       const cases = valid.map((w, i) => {
         const f = forced[i];
-        const reasons = [
+        const whiteReason = [
           whites.some((c) => f.beside.has(c)) ? "黒マスの隣になる" : null,
           whites.some((c) => f.cutting.has(c)) ? "黒マスにすると白マスが分断される" : null,
-          blacks.length > 0 ? "白マスにすると 3 つの部屋にまたがる" : null,
-        ].filter((r) => r !== null);
-        return { changes: setAll(w, BLACK), message: `この置き方では、? は${reasons.join("か、")}ので決まります`, highlights: [] };
+        ]
+          .filter((r) => r !== null)
+          .join("か、");
+        const blackReason = "白マスにすると 3 つの部屋にまたがる";
+        const message =
+          blacks.length === 0
+            ? `この置き方では、? は${whiteReason}ので白マスになります`
+            : whites.length === 0
+              ? `この置き方では、? は${blackReason}ので黒マスになります`
+              : `この置き方では、? のうち、${whiteReason}マスは白マス、${blackReason}マスは黒マスになります`;
+        return { changes: setAll(w, BLACK), message, highlights: [] };
       });
       yield {
         techniqueId: this.id,
@@ -713,7 +721,7 @@ const eitherWay: HeyawakeTechnique = {
         cases,
         changes: [...setAll(blacks, BLACK), ...setAll(whites, WHITE)],
         guide: `A の部屋に黒マスを置く方法は ${valid.length} 通りです。それぞれの置き方で ? がどうなるか比べてみましょう`,
-        message: `A の部屋に黒マスを置く方法は ${valid.length} 通りですが、どの置き方でも ? は${targets.length === whites.length ? "白マス" : targets.length === blacks.length ? "黒マス" : "同じ"}になります`,
+        message: `A の部屋に黒マスを置く方法は ${valid.length} 通りありますが、${valid.length === 2 ? "どちら" : "どの"}の置き方でも ? は${targets.length === whites.length ? "白マス" : targets.length === blacks.length ? "黒マス" : "同じ"}になります`,
       };
     }
   },
@@ -943,8 +951,8 @@ function whyPairs(pairs: NamedPair[]): string[] {
 /** Sentences telling that the pairs make a wall with black cells. */
 function wallOfNamedPairs(pairs: NamedPair[]): string[] {
   if (pairs.length === 0) return [];
-  if (pairs.length === 1) return [`${pairs[0].letter} は、どちらが黒マスでも黒マスと斜めにつながるので、壁の一部になります`];
-  return [`${letters(pairs)} は、どれもどちらが黒マスでも黒マスやほかの組と斜めにつながるので、つながって壁になります`];
+  if (pairs.length === 1) return [`${pairs[0].letter} は、組のどちらが黒マスになっても黒マスと斜めにつながるので、壁の一部になります`];
+  return [`${letters(pairs)} は、組のどちらが黒マスになっても黒マスやほかの組と斜めにつながるので、つながって壁になります`];
 }
 
 function pairHighlights(pairs: NamedPair[], role: Highlight["role"]): Highlight[] {
@@ -1287,8 +1295,8 @@ const corner22: HeyawakeTechnique = {
           pointers: pointTo(this.lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋の形と、盤面の隅との位置を見てみましょう。"),
           reasons: labeled("A", cellHighlights(room.cells, "reason")),
           changes,
-          guide: "A の部屋で、隅のマスを白マスにすると、白マスがつながったままでいられるか考えてみましょう",
-          message: "A は盤面の隅にある 2×2 の部屋の 2 です。隅のマスとその対角以外に黒マスを置くと、隅のマスが黒マスに囲まれて閉じ込められてしまいます",
+          guide: "A の部屋に黒マスを対角に置く 2 通りのうち、隅のマスが白マスのまま閉じ込められてしまうのはどちらかを確かめて、そこから ? がどうなるか考えてみましょう",
+          message: "A は盤面の隅にある 2×2 の部屋の 2 です。部屋の ? のうち、隅のマスとその対角以外に黒マスを置くと、隅のマスが黒マスに囲まれて閉じ込められてしまいます",
         };
         break;
       }
@@ -1314,7 +1322,7 @@ const edge23: HeyawakeTechnique = {
   lookFor: "長い辺が盤面の外周に接している、3 が書かれた 2×3 の部屋を探してみましょう。",
   description:
     "長い辺が盤面の外周に接している 2×3 の部屋の 3 は、外周側の中央と内側の両端が黒マスになります。" +
-    "逆の互い違いに置くと、外周側の中央の白マスが黒マスと外周に囲まれて閉じ込められてしまうためです。",
+    "互い違いのもう一方の置き方では、外周側の中央が白マスになり、黒マスと外周に囲まれて閉じ込められてしまうためです。",
   example: () => heyawakeExample(["bbbbb", "baaab", "baaab"], { a: 3 }, ["top", "left", "right"]),
   source: WIKI_HEYAWAKE,
   difficulty: 3,
@@ -1337,8 +1345,8 @@ const edge23: HeyawakeTechnique = {
           pointers: pointTo(this.lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋の形と、外周との位置を見てみましょう。"),
           reasons: labeled("A", cellHighlights(room.cells, "reason")),
           changes,
-          guide: "A の部屋に 3 つの黒マスを置く 2 通りの互い違いのうち、外周側の白マスが閉じ込められないのはどちらか考えてみましょう",
-          message: "A は長い辺が外周に接する 2×3 の部屋の 3 です。逆の互い違いに黒マスを置くと、外周側の中央の白マスが閉じ込められてしまいます",
+          guide: "A の部屋に 3 つの黒マスを互い違いに置く方法は 2 通りです。外周側の白マスが閉じ込められないのはどちらかを確かめて、そこから ? がどうなるか考えてみましょう",
+          message: "A は長い辺が外周に接する 2×3 の部屋の 3 です。部屋の ? に黒マスを互い違いに置く 2 通りのうち、外周側の中央を白マスにする置き方では、その白マスが黒マスと外周に囲まれて閉じ込められてしまいます",
         };
         break;
       }
@@ -1374,8 +1382,8 @@ const steppingStones: HeyawakeTechnique = {
         pointers: pointTo(this.lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋のマスの数と、数字を比べてみましょう。"),
         reasons: labeled("A", cellHighlights(room.cells, "reason")),
         changes,
-        guide: `A の ${room.cells.length} マスに、黒マスを隣り合わせずに ${room.clue} 個置く方法を考えてみましょう`,
-        message: `A は ${room.cells.length} マスが 1 列に並んだ部屋の ${room.clue} で、黒マスを隣り合わせずに置くには、両端から 1 マスおきにするしかありません`,
+        guide: `A の ${room.cells.length} マスに、黒マスを隣り合わせずに ${room.clue} 個置く方法を確かめて、そこから ? がどうなるか考えてみましょう`,
+        message: `A は ${room.cells.length} マスが 1 列に並んだ部屋の ${room.clue} で、黒マスを隣り合わせずに置くには、? のうち両端から 1 マスおきにするしかありません`,
       };
     }
   },
@@ -1411,8 +1419,8 @@ const whiteCross: HeyawakeTechnique = {
         pointers: pointTo(this.lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋の形と、盤面の隅との位置を見てみましょう。"),
         reasons: labeled("A", cellHighlights(room.cells, "reason")),
         changes,
-        guide: "A の部屋に黒マスを 4 つ置く方法のうち、隅のあたりの白マスが閉じ込められないものを考えてみましょう",
-        message: "A は盤面の隅にある 3×3 の部屋の 4 です。四隅以外に黒マスを置くと、隅のあたりの白マスが閉じ込められてしまいます",
+        guide: "A の部屋に黒マスを 4 つ置く方法のうち、隅のあたりの白マスが閉じ込められないものを確かめて、そこから ? がどうなるか考えてみましょう",
+        message: "A は盤面の隅にある 3×3 の部屋の 4 です。部屋の ? のうち、四隅以外に黒マスを置くと、隅のあたりの白マスが閉じ込められてしまいます",
       };
     }
   },

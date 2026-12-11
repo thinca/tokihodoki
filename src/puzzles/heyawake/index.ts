@@ -66,10 +66,10 @@ function findContradiction(problem: HeyawakeProblem, state: BoardState): Contrad
     return {
       message:
         cases.length === 0
-          ? "この部屋には、黒マスを隣り合わせずに置く場所がありません。"
+          ? "枠で囲んだ部屋には、黒マスを隣り合わせずに置く場所がありません。"
           : cases.length === 1
-            ? "この部屋に黒マスを隣り合わせずに置く方法は 1 通りだけですが、その置き方はルールに反します。"
-            : `この部屋に黒マスを隣り合わせずに置く方法は ${cases.length} 通りですが、どれもルールに反します。`,
+            ? "枠で囲んだ部屋に黒マスを隣り合わせずに置く方法は 1 通りだけですが、その置き方はルールに反します。"
+            : `枠で囲んだ部屋に黒マスを隣り合わせずに置く方法は ${cases.length} 通りありますが、${cases.length === 2 ? "どちら" : "どれ"}もルールに反します。`,
       highlights: cellHighlights(room.cells, "error"),
       cases,
     };

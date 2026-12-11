@@ -16,16 +16,6 @@ describe.each(puzzles)("$name", (def) => {
     }
   });
 
-  it.each(withExamples.map((t) => [t.name, t] as const))("%s names its labels on the board", (_, technique) => {
-    const { problem, state } = technique.example!();
-    for (const deduction of technique.find(problem, state)) {
-      for (const label of new Set(deduction.reasons.flatMap((h) => (h.label ? [h.label] : [])))) {
-        expect(deduction.guide).toContain(label);
-        expect(deduction.message).toContain(label);
-      }
-    }
-  });
-
   it("has an example for every pattern", () => {
     expect(def.techniques.filter((t) => t.kind === "pattern" && !t.example).map((t) => t.id)).toEqual([]);
   });

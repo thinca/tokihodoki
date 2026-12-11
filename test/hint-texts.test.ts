@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import { FEW_WAYS } from "../src/puzzles/common.ts";
+import { puzzles } from "../src/puzzles/registry.ts";
+import { boards, hintViews, labelsIn, plainText, wordingProblems } from "./hint-views.ts";
+
+describe.each(boards())("hints on $name", (board) => {
+  const views = [...hintViews(board)];
+
+  it("name every label they draw, and draw every label they name", () => {
+    const problems = views.flatMap(({ hint, level, step, view }) => {
+      const named = new Set([view.title, ...view.paragraphs].flatMap((t) => [...labelsIn(t)]));
+      const drawn = new Set(view.highlights.flatMap((h) => (h.label ? [h.label] : [])));
+      const at = `hint ${hint}, level ${level}${step !== undefined ? `, step ${step}` : ""}`;
+      return [...[...drawn].filter((l) => !named.has(l)).map((l) => `${at}: ${l} is drawn but not named`), ...[...named].filter((l) => !drawn.has(l)).map((l) => `${at}: ${l} is named but not drawn`)];
+    });
+    expect(problems).toEqual([]);
+  });
+
+  it("word counts and places as docs/hint-guidelines.md asks", () => {
+    const problems = views.flatMap(({ view }) => [view.title, ...view.paragraphs].flatMap((t) => wordingProblems(plainText(board.def, t), FEW_WAYS)));
+    expect([...new Set(problems)]).toEqual([]);
+  });
+});
+
+describe.each(puzzles)("$name techniques", (def) => {
+  const withExamples = def.techniques.filter((t) => t.example);
+
+  it.each(withExamples.map((t) => [t.name, t] as const))("%s names exactly what it draws", (_, technique) => {
+    const { problem, state } = technique.example!();
+    for (const deduction of technique.find(problem, state)) {
+      const drawn = new Set([...deduction.reasons.flatMap((h) => (h.label ? [h.label] : [])), "?"]);
+      expect(labelsIn(deduction.guide)).toEqual(drawn);
+      expect(labelsIn(deduction.message)).toEqual(drawn);
+    }
+  });
+
+  it("words its descriptions as docs/hint-guidelines.md asks", () => {
+    expect(def.techniques.flatMap((t) => [t.lookFor, t.description].flatMap((text) => wordingProblems(text, FEW_WAYS)))).toEqual([]);
+  });
+});

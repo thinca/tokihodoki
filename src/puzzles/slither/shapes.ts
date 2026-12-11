@@ -218,7 +218,7 @@ export function shapeTechnique(spec: ShapeSpec): Technique<SlitherProblem> {
               ),
               changes,
               guide: "A の数字に線を引く方法を並べて、どの引き方でも同じになるまわりの辺 ? を探してみましょう",
-              message: `A は定石「${spec.name}」の並びで、どの線の引き方でもまわりの辺 ? は同じになります`,
+              message: "A の並びでは、数字に線を引くどの方法でも、まわりの辺 ? は同じになります",
             };
           }
         }

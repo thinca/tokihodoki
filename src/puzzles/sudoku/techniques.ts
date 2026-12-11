@@ -26,7 +26,7 @@ const NIKOLI_SUDOKU: TechniqueSource = {
  */
 function digitPointers(digits: number[], decided: number, lookFor: string, cells: number[], lookAt: string): HintPointer[] {
   const named = digits.join(" と ");
-  const note = digits.includes(decided) ? "" : `ここで決まるのは ${named} ではなく、別の数字です。${named} の入る場所を絞り込むと、その手がかりになります。`;
+  const note = digits.includes(decided) ? "" : `この手で決まるのは ${named} ではなく、別の数字です。${named} の入る場所を絞り込むと、その手がかりになります。`;
   return [
     { message: `${named} に注目してみましょう。${lookFor}${note}`, highlights: [] },
     { message: lookAt, highlights: cellHighlights(cells, "focus") },
@@ -84,7 +84,7 @@ function hiddenSingle(id: string, name: string, kinds: HouseKind[], difficulty: 
               ...labeled("B", cellHighlights(blockers(problem, state, others, digit), "reason")),
             ],
             changes: [{ layer: "cells", index: places[0], value: digit }],
-            guide: `A の${houseLabel(house)}で、B の ${digit} と同じ列やブロックにあるマスを除いていくと、${digit} を置けるマスがどこに残るか考えてみましょう`,
+            guide: `A の${houseLabel(house)}で、B の ${digit} と同じ列やブロックにあるマスを除いていくと、${digit} を置けるマスが ? のほかに残るか考えてみましょう`,
             message: `A の${houseLabel(house)}のほかのマスは、B の ${digit} と同じ列かブロックにあるので、${digit} を置けるのは ? だけです`,
             pointers: digitPointers(
               [digit],

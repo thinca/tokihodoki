@@ -1,0 +1,85 @@
+import { decodeBoard } from "../src/core/board-code.ts";
+import { findHint, type Hint } from "../src/core/engine.ts";
+import { hintLevels, hintSteps, presentHint, type HintText, type HintView } from "../src/core/hint-presenter.ts";
+import { parsePzprUrl } from "../src/core/pzpr-url.ts";
+import type { BoardState, Problem, PuzzleDefinition } from "../src/core/types.ts";
+import { findPuzzleByPzprId } from "../src/puzzles/registry.ts";
+import { samples } from "../src/samples.ts";
+
+/** Boards from reports on hints, besides the samples. */
+export const reportedBoards: string[] = [];
+
+export interface Board {
+  name: string;
+  def: PuzzleDefinition<Problem>;
+  problem: Problem;
+  state: BoardState;
+}
+
+export function loadBoard(name: string, url: string): Board {
+  const [query, code] = url.split("#");
+  const parsed = parsePzprUrl(query)!;
+  const def = findPuzzleByPzprId(parsed.pid)!;
+  const problem = def.decode(parsed);
+  const state = code ? decodeBoard(def, problem, code)! : def.createState(problem);
+  return { name, def, problem, state };
+}
+
+export function boards(): Board[] {
+  return [...samples.map((s) => loadBoard(s.name, s.url)), ...reportedBoards.map((url) => loadBoard(url.slice(0, 40), url))];
+}
+
+export interface ShownView {
+  board: string;
+  hint: number;
+  level: number;
+  step?: number;
+  view: HintView;
+}
+
+/** Every level and step of every hint met while following the hints to the end. */
+export function* hintViews(board: Board, maxHints = 300): Generator<ShownView> {
+  const { def, problem } = board;
+  const state: BoardState = { cells: board.state.cells.slice(), edges: board.state.edges.slice(), notes: board.state.notes.slice() };
+  for (let i = 0; i < maxHints; i++) {
+    const hint: Hint = findHint(def, problem, state);
+    for (let level = 1; level <= hintLevels(hint); level++) {
+      const steps = hintSteps(hint, level);
+      for (let step = steps > 0 ? 0 : steps; step <= steps; step++) {
+        yield { board: board.name, hint: i, level, step: steps > 0 ? step : undefined, view: presentHint(def, problem, state, hint, level, steps > 0 ? step : undefined) };
+      }
+    }
+    const changes = hint.type === "deduction" ? hint.deduction.changes : hint.type === "hypothesis" ? hint.hypothesis.conclusion : null;
+    if (!changes) return;
+    for (const ch of changes) state[ch.layer][ch.index] = ch.value;
+  }
+}
+
+/** The text as the player reads it, with techniques by name. */
+export function plainText(def: PuzzleDefinition<Problem>, text: HintText): string {
+  if (typeof text === "string") return text;
+  return text.map((part) => (typeof part === "string" ? part : (def.techniques.find((t) => t.id === part.technique)?.name ?? "?"))).join("");
+}
+
+const LABEL = /(?<![A-Za-z0-9])[A-Z](?![A-Za-z]| 字)|\?|!|仮(?= )/g;
+
+/** Labels the text names, leaving out the names of techniques. */
+export function labelsIn(text: HintText): Set<string> {
+  const parts = typeof text === "string" ? [text] : text.filter((p): p is string => typeof p === "string");
+  return new Set(parts.flatMap((p) => p.match(LABEL) ?? []));
+}
+
+/** Wording against docs/hint-guidelines.md that can be told from the text alone. */
+export function wordingProblems(text: string, few: number): string[] {
+  const problems: string[] = [];
+  for (const sentence of text.split(/(?<=。)/)) {
+    if (/(?<![\d.])1 (通り|つ|か所)[^。]*(どれも|どの|順に|それぞれ)/.test(sentence)) problems.push(`one, told as many: ${sentence}`);
+    if (/(?<![\d.])2 通り[^。]*(どれも|どの)/.test(sentence)) problems.push(`two, told as many: ${sentence}`);
+    for (const m of sentence.matchAll(/(\d+) (通り|か所)[^。]*(少ない|限られ|しかない|しかありません)/g)) {
+      if (Number(m[1]) > few) problems.push(`not few: ${sentence}`);
+    }
+    if (/ここ(?!に注目)|この(部屋|マス|辺|線|数字|シマ|列|ブロック)/.test(sentence)) problems.push(`refers by "this": ${sentence}`);
+    if (/ので決まります/.test(sentence)) problems.push(`decided to nothing: ${sentence}`);
+  }
+  return problems;
+}
