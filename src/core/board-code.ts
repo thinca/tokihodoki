@@ -1,4 +1,4 @@
-import type { BoardState, Layer, Problem, PuzzleDefinition } from "./types.ts";
+import type { BoardState, Change, Layer, Problem, PuzzleDefinition } from "./types.ts";
 
 /**
  * Encodes the player's board into a short text for the fragment of a URL.
@@ -188,20 +188,55 @@ export function readBoard<P extends Problem>(r: Reader, def: PuzzleDefinition<P>
   return state;
 }
 
-export function encodeBoard<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState): string {
+/** Layers a last move may change, as the hint the board is shared for depends on it. */
+const MOVE_LAYERS: Layer[] = ["cells", "edges"];
+
+/** The elements a move may change, in one order for both sides. */
+function movable<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState): { layer: Layer; index: number }[] {
+  return MOVE_LAYERS.flatMap((layer) => editableIndices(def, problem, state, layer).map((index) => ({ layer, index })));
+}
+
+/**
+ * Written after the board, so that a board without a last move reads the same as one written
+ * before last moves were: the number of elements comes last and is 0.
+ */
+function writeLastMove<P extends Problem>(w: Writer, def: PuzzleDefinition<P>, problem: P, state: BoardState, lastMove: readonly Change[]): void {
+  const elements = movable(def, problem, state);
+  const positions = [...new Set(lastMove.map((ch) => elements.findIndex((e) => e.layer === ch.layer && e.index === ch.index)))].filter((p) => p >= 0).sort((a, b) => a - b);
+  w.putUint(positions.length);
+  if (positions.length > 0) w.put(rankOf(positions, elements.length), binomial(elements.length, positions.length));
+}
+
+function readLastMove<P extends Problem>(r: Reader, def: PuzzleDefinition<P>, problem: P, state: BoardState): Change[] {
+  const elements = movable(def, problem, state);
+  const k = r.takeUint();
+  if (k === 0) return [];
+  if (k > elements.length) throw new Error("Bad move");
+  return positionsOf(r.take(binomial(elements.length, k)), k, elements.length).map((p) => ({ ...elements[p], value: state[elements[p].layer][elements[p].index] }));
+}
+
+/** `lastMove` is kept so that hints on the shared board are those its player was shown. */
+export function encodeBoard<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, lastMove: readonly Change[] = []): string {
   const w = new Writer();
   writeBoard(w, def, problem, state);
+  writeLastMove(w, def, problem, state, lastMove);
   return w.toText(BOARD);
 }
 
-/** The board written by `encodeBoard`, or null if the text is not one for this problem. */
-export function decodeBoard<P extends Problem>(def: PuzzleDefinition<P>, problem: P, text: string): BoardState | null {
+/** The board written by `encodeBoard` with its last move, or null if the text is not one for this problem. */
+export function decodeSharedBoard<P extends Problem>(def: PuzzleDefinition<P>, problem: P, text: string): { state: BoardState; lastMove: Change[] } | null {
   const r = Reader.of(text, BOARD);
   if (!r) return null;
   try {
     const state = readBoard(r, def, problem);
-    return r.done ? state : null;
+    const lastMove = readLastMove(r, def, problem, state);
+    return r.done ? { state, lastMove } : null;
   } catch {
     return null;
   }
+}
+
+/** The board written by `encodeBoard`, or null if the text is not one for this problem. */
+export function decodeBoard<P extends Problem>(def: PuzzleDefinition<P>, problem: P, text: string): BoardState | null {
+  return decodeSharedBoard(def, problem, text)?.state ?? null;
 }

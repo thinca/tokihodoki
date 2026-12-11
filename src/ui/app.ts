@@ -1,4 +1,4 @@
-import { decodeBoard, encodeBoard } from "../core/board-code.ts";
+import { decodeSharedBoard, encodeBoard } from "../core/board-code.ts";
 import { findMistakes, highlightsOfChanges, type Hint, type SolveResult } from "../core/engine.ts";
 import { hintLevels, hintSteps, presentHint, type HintText, type HintView } from "../core/hint-presenter.ts";
 import { PlayHistory, type Move, type PlayRecord, type SavedProgress } from "../core/play-history.ts";
@@ -112,6 +112,12 @@ function puzzleSources(): HTMLElement[] {
 function describeTechnique(def: PuzzleDefinition<Problem>, technique: Technique<Problem>, withExample: boolean): HTMLElement[] {
   const example = withExample ? renderExample(def, technique) : null;
   return [el("p", {}, technique.description), ...(example ? [example] : []), ...sourceOf(technique)];
+}
+
+/** The changes of the last move recorded, which hints look around, as when it was just made. */
+function lastMoveOf(history: PlayHistory): Change[] {
+  const last = history.record.moves.findLast((m) => m.kind === "changes");
+  return last?.kind === "changes" ? last.changes.filter((ch) => ch.layer !== "notes" && history.state[ch.layer][ch.index] === ch.value) : [];
 }
 
 function sourceOf(technique: Technique<Problem>): HTMLElement[] {
@@ -498,7 +504,8 @@ export class App {
     }
     const svg = new SvgBuilder(problem.grid.cols, problem.grid.rows);
     const { board: shared, record } = this.sharedData(def, problem, text);
-    const history = (shared && this.acceptShared(url, def, problem, shared, "共有された盤面")) || this.restoreProgress(url, def, problem) || new PlayHistory(def.createState(problem));
+    const sharedHistory = shared && this.acceptShared(url, def, problem, shared.state, "共有された盤面");
+    const history = sharedHistory || this.restoreProgress(url, def, problem) || new PlayHistory(def.createState(problem));
     const solved = def.check(problem, history.state).solved;
     const timer = new PlayTimer(this.restoreTime(url));
     history.clock = () => timer.elapsedMs(performance.now());
@@ -506,7 +513,7 @@ export class App {
     this.saveTime();
     this.stopAdvancing();
     this.cancelHintSearch();
-    this.session = { def, problem, url, history, cursor: null, svg, solved, lastMove: [], timer };
+    this.session = { def, problem, url, history, cursor: null, svg, solved, lastMove: sharedHistory ? shared.lastMove : lastMoveOf(history), timer };
     markOpened(url.query);
     this.updateTimer();
     this.hint = null;
@@ -533,11 +540,11 @@ export class App {
     def: PuzzleDefinition<Problem>,
     problem: Problem,
     text: string,
-  ): { board?: BoardState | null; record?: { record: PlayRecord; precision: TimePrecision; code: string } | null } {
+  ): { board?: { state: BoardState; lastMove: Change[] } | null; record?: { record: PlayRecord; precision: TimePrecision; code: string } | null } {
     const hashIndex = text.indexOf("#");
     const code = hashIndex >= 0 ? text.slice(hashIndex + 1) : "";
     if (!code) return {};
-    const board = decodeBoard(def, problem, code);
+    const board = decodeSharedBoard(def, problem, code);
     if (board) return { board };
     const record = decodeRecord(def, problem, code);
     if (record) return { record: { ...record, code } };
@@ -700,7 +707,7 @@ export class App {
     const session = this.session;
     if (!session) return;
     this.hint = null;
-    await this.copyLink(this.shareLink(encodeBoard(session.def, session.problem, session.history.state)), "今の盤面を開く URL をコピーしました。");
+    await this.copyLink(this.shareLink(encodeBoard(session.def, session.problem, session.history.state, session.lastMove)), "今の盤面を開く URL をコピーしました。");
   }
 
   private progressKey(url: PzprUrl): string {

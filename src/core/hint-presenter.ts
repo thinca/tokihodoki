@@ -176,7 +176,7 @@ export function presentHint(
         const last = level === pointers.length;
         return {
           title: pointer.title ?? (pointer.highlights.length > 0 ? "ここに注目" : "探してみましょう"),
-          paragraphs: [pointer.message, ...(last && hint.followsLastMove ? ["直前の手によって、ここが進められるようになりました。"] : [])],
+          paragraphs: [pointer.message, ...(last && hint.followsLastMove ? ["直前の手によって、枠で囲んだところが進められるようになりました。"] : [])],
           highlights: pointer.highlights,
           techniqueIds: [],
         };

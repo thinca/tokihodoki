@@ -1,8 +1,8 @@
-import { decodeBoard } from "../src/core/board-code.ts";
+import { decodeSharedBoard } from "../src/core/board-code.ts";
 import { findHint, type Hint } from "../src/core/engine.ts";
 import { hintLevels, hintSteps, presentHint, type HintText, type HintView } from "../src/core/hint-presenter.ts";
 import { parsePzprUrl } from "../src/core/pzpr-url.ts";
-import type { BoardState, Problem, PuzzleDefinition } from "../src/core/types.ts";
+import type { BoardState, Change, Problem, PuzzleDefinition } from "../src/core/types.ts";
 import { findPuzzleByPzprId } from "../src/puzzles/registry.ts";
 import { samples } from "../src/samples.ts";
 
@@ -14,6 +14,7 @@ export interface Board {
   def: PuzzleDefinition<Problem>;
   problem: Problem;
   state: BoardState;
+  lastMove: Change[];
 }
 
 export function loadBoard(name: string, url: string): Board {
@@ -21,8 +22,8 @@ export function loadBoard(name: string, url: string): Board {
   const parsed = parsePzprUrl(query)!;
   const def = findPuzzleByPzprId(parsed.pid)!;
   const problem = def.decode(parsed);
-  const state = code ? decodeBoard(def, problem, code)! : def.createState(problem);
-  return { name, def, problem, state };
+  const shared = code ? decodeSharedBoard(def, problem, code)! : { state: def.createState(problem), lastMove: [] };
+  return { name, def, problem, ...shared };
 }
 
 export function boards(): Board[] {
@@ -41,8 +42,9 @@ export interface ShownView {
 export function* hintViews(board: Board, maxHints = 300): Generator<ShownView> {
   const { def, problem } = board;
   const state: BoardState = { cells: board.state.cells.slice(), edges: board.state.edges.slice(), notes: board.state.notes.slice() };
+  let lastMove = board.lastMove;
   for (let i = 0; i < maxHints; i++) {
-    const hint: Hint = findHint(def, problem, state);
+    const hint: Hint = findHint(def, problem, state, { lastMove });
     for (let level = 1; level <= hintLevels(hint); level++) {
       const steps = hintSteps(hint, level);
       for (let step = steps > 0 ? 0 : steps; step <= steps; step++) {
@@ -52,6 +54,7 @@ export function* hintViews(board: Board, maxHints = 300): Generator<ShownView> {
     const changes = hint.type === "deduction" ? hint.deduction.changes : hint.type === "hypothesis" ? hint.hypothesis.conclusion : null;
     if (!changes) return;
     for (const ch of changes) state[ch.layer][ch.index] = ch.value;
+    lastMove = changes;
   }
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeBoard, encodeBoard } from "../src/core/board-code.ts";
+import { decodeBoard, decodeSharedBoard, encodeBoard } from "../src/core/board-code.ts";
 import { parsePzprUrl } from "../src/core/pzpr-url.ts";
 import { cloneState, statesEqual, type Layer } from "../src/core/types.ts";
 import { findPuzzleByPzprId } from "../src/puzzles/registry.ts";
@@ -30,6 +30,18 @@ describe.each(samples)("$name", ({ url }) => {
     const text = encodeBoard(def, problem, state);
     expect(text).toMatch(/^[A-Za-z0-9_-]+$/);
     expect(statesEqual(decodeBoard(def, problem, text)!, state)).toBe(true);
+  });
+
+  it("restores the last move, writing nothing for none", () => {
+    const state = cloneState(initial);
+    const layer: Layer = parsed.pid === "slither" ? "edges" : "cells";
+    const editable = state[layer].flatMap((_, i) => (def.isEditable(problem, layer, i) ? [i] : []));
+    const moved = [editable[0], editable[editable.length - 1]];
+    for (const i of moved) state[layer][i] = 1;
+    const lastMove = moved.map((index) => ({ layer, index, value: 1 }));
+    expect(decodeSharedBoard(def, problem, encodeBoard(def, problem, state, lastMove))!.lastMove).toEqual(lastMove);
+    expect(encodeBoard(def, problem, state, [])).toBe(encodeBoard(def, problem, state));
+    expect(decodeSharedBoard(def, problem, encodeBoard(def, problem, state))!.lastMove).toEqual([]);
   });
 
   it("rejects text that is not a board", () => {
