@@ -1,5 +1,5 @@
 import { Grid } from "../../core/grid.ts";
-import type { BoardState, HintPointer, Technique, TechniqueSource } from "../../core/types.ts";
+import type { BoardState, Highlight, HintPointer, Technique, TechniqueSource } from "../../core/types.ts";
 import { cellHighlights, labeled, pointTo } from "../common.ts";
 import { EMPTY, candidates, createSudokuProblem, houseKindLabel, houseLabel, type HouseKind, type SudokuProblem } from "./model.ts";
 
@@ -12,6 +12,37 @@ function blockers(problem: SudokuProblem, state: BoardState, cells: number[], di
     for (const p of problem.peers[cell]) if (state.cells[p] === digit) result.add(p);
   }
   return [...result];
+}
+
+/**
+ * Bands from each placed digit along the row or column that rules it out of the cells, to the
+ * farthest of them; a digit ruling cells out through its box only is framed already.
+ */
+function sweeps(problem: SudokuProblem, state: BoardState, cells: number[], digit: number): Highlight[] {
+  const { grid } = problem;
+  const far = new Map<string, { from: number; to: number; distance: number }>();
+  for (const cell of cells) {
+    const at = grid.cellPosition(cell);
+    for (const p of problem.peers[cell]) {
+      if (state.cells[p] !== digit) continue;
+      const from = grid.cellPosition(p);
+      const line = from.r === at.r ? "r" : from.c === at.c ? "c" : null;
+      if (!line) continue;
+      const distance = Math.abs(from.r - at.r) + Math.abs(from.c - at.c);
+      const key = `${p}${line}`;
+      if ((far.get(key)?.distance ?? -1) < distance) far.set(key, { from: p, to: cell, distance });
+    }
+  }
+  return [...far.values()].map(({ from, to }) => ({ kind: "cell", index: from, to, role: "sweep" }));
+}
+
+/** Bands along the row and the column of the cell, whose digits it cannot take. */
+function crossSweeps({ grid }: SudokuProblem, cell: number): Highlight[] {
+  const { r, c } = grid.cellPosition(cell);
+  return [
+    { kind: "cell", index: grid.cell(r, 0), to: grid.cell(r, grid.cols - 1), role: "sweep" },
+    { kind: "cell", index: grid.cell(0, c), to: grid.cell(grid.rows - 1, c), role: "sweep" },
+  ];
 }
 
 const NIKOLI_SUDOKU: TechniqueSource = {
@@ -82,6 +113,7 @@ function hiddenSingle(id: string, name: string, kinds: HouseKind[], difficulty: 
             reasons: [
               ...labeled("A", cellHighlights(house.cells, "reason")),
               ...labeled("B", cellHighlights(blockers(problem, state, others, digit), "reason")),
+              ...sweeps(problem, state, others, digit),
             ],
             changes: [{ layer: "cells", index: places[0], value: digit }],
             guide: `A の${houseLabel(house)}で、B の ${digit} と同じ列やブロックにあるマスを除いていくと、${digit} を置けるマスが ? のほかに残るか考えてみましょう`,
@@ -136,7 +168,7 @@ const nakedSingle: SudokuTechnique = {
       if (state.cells[cell] !== EMPTY || cands.length !== 1) continue;
       yield {
         techniqueId: this.id,
-        reasons: labeled("A", cellHighlights(oneOfEachDigit(problem, state, cell), "reason")),
+        reasons: [...labeled("A", cellHighlights(oneOfEachDigit(problem, state, cell), "reason")), ...crossSweeps(problem, cell)],
         changes: [{ layer: "cells", index: cell, value: cands[0] }],
         guide: "? と同じタテ列・ヨコ列・ブロックにある A の数字を除いていくと、? に入れられる数字がいくつ残るか考えてみましょう",
         message: `? のタテ列・ヨコ列・ブロックには A の数字があり、${cands[0]} 以外の数字がすべてそろっています`,

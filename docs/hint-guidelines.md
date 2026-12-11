@@ -137,6 +137,8 @@ The reason a hint gives must be true as stated, not just lead to the right concl
 - Mark the board with frames and labels, not colors.
   The board already uses colors for its own states (shaded, decided, trial).
   A hint must not change colors elsewhere while it highlights.
+- A light band along a row or column may lead the eye from a reason to what it rules out, where the rule is "the same in a line", as in sudoku.
+  Keep it lighter than the frames, so that it does not read as a place to look at.
 - Show what a hint decides lightly before it is applied, keeping the board's own colors.
 - Scroll an enlarged board to the places a hint points at.
 - Keep the board's size and the position of controls fixed while hints open, advance and close.

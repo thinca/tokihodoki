@@ -9,7 +9,8 @@ import type { SvgBuilder } from "./svg.ts";
 export function drawHighlights(svg: SvgBuilder, grid: Grid, highlights: Highlight[]): void {
   const errors = highlights.filter((h) => h.role === "error");
   const focus = highlights.filter((h) => h.role === "focus");
-  const marks = highlights.filter((h) => h.role !== "error" && h.role !== "focus" && h.role !== "derived");
+  const marks = highlights.filter((h) => h.role !== "error" && h.role !== "focus" && h.role !== "derived" && h.role !== "sweep");
+  drawSweeps(svg, grid, highlights.filter((h) => h.role === "sweep"));
   drawErrors(svg, grid, errors);
   if (focus.length > 0) drawFocusFrame(svg, grid, focus);
   const labels: [Highlight, string][] = [];
@@ -43,6 +44,17 @@ export function drawHighlights(svg: SvgBuilder, grid: Grid, highlights: Highligh
       placed.push(free);
       svg.circle(free[0], free[1], 0.2, { class: "hl-label" });
       svg.text(free[0], free[1], label, { class: "hl-label-text" });
+    }
+  });
+}
+
+/** Bands through the centers of the cells, lighter than the frames, as they only lead the eye. */
+function drawSweeps(svg: SvgBuilder, grid: Grid, highlights: Highlight[]): void {
+  svg.group("highlight-sweeps", () => {
+    for (const h of highlights) {
+      const from = grid.cellPosition(h.index);
+      const to = grid.cellPosition(h.to ?? h.index);
+      svg.line(from.c + 0.5, from.r + 0.5, to.c + 0.5, to.r + 0.5, { class: "hl-sweep" });
     }
   });
 }

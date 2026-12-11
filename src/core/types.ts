@@ -35,6 +35,8 @@ export type HighlightRole =
   | "assume"
   /** Elements decided while following an assumption. */
   | "derived"
+  /** Cells in a straight line along which a reason rules something out, from `index` to `to`. */
+  | "sweep"
   | "error";
 
 export interface Highlight {
@@ -43,6 +45,8 @@ export interface Highlight {
   role: HighlightRole;
   /** Short text drawn next to the element, so that the hint text can name it. */
   label?: string;
+  /** For a sweep, the cell in the same row or column it runs to. */
+  to?: number;
 }
 
 export interface Problem {

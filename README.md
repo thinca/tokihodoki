@@ -42,6 +42,7 @@ A hint for an assumption has three levels: the area, with why it is worth assumi
 Candidates for assumptions are tried in the order a player would consider them (`assumptionCandidates`, e.g. rooms with few placements or line ends with few ways to go on first), and the first one reaching a contradiction within a few steps is taken; otherwise the one reaching it soonest.
 
 Hints mark the board with frames and labels rather than colors, which the board already uses for its own states (shaded, decided or trial values).
+In sudoku, light bands along the rows and columns that rule a digit out lead the eye from the digit to the cells it rules out (`"sweep"` highlights).
 The text refers to places by their labels: `?` for what the deduction decides, letters for the reasons the message names (`labeled` in `src/puzzles/common.ts`), `仮` for an assumption and `!` for a contradiction.
 
 When several places can be advanced with the easiest applicable technique, the one that follows the player's last move is chosen, as players look around where they have just played.
