@@ -103,7 +103,9 @@ Collect them in this order.
    Keep the page each one comes from for `source`.
 3. Find what is still missing on real puzzles made by people, as generated ones are solved in monotonous ways.
    - Take puzzles from パズルスクエアJP (puzz.link links), across difficulties.
-   - Run `node scripts/grade-puzzles.ts <url...>` to see which techniques each needs and how many assumptions.
+   - Run `node scripts/grade-puzzles.ts <url...>` to see which techniques each needs and how many assumptions, or `@<file>` for a file listing them, which then tells per puzzle type how many the techniques solve alone, with assumptions, or not at all.
+     Keep such lists out of the repository, as the puzzles are others' works; `.tmp/` is ignored by git.
+     Run it again after adding techniques to see what they changed.
    - Look at the boards where the hints fall back on assumptions or stop (ヒントで進める in debug mode shows them), and find the reasoning a player would use there.
    - Then look for its name and source.
 4. Classify each as a basic rule or a pattern, give patterns an example, and check the texts against [Writing hints](docs/hint-guidelines.md).

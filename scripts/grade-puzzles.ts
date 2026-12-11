@@ -2,12 +2,17 @@
  * Grades puzzles by the path the hints lead the player along: which techniques are needed, and
  * how many assumptions, of what length, are needed where no technique applies.
  *
- *   node scripts/grade-puzzles.ts [url...]    (defaults to the samples)
+ *   node scripts/grade-puzzles.ts [url... | @file...]    (defaults to the samples)
+ *
+ * A file lists puzzles one per line, the first word that is a puzzle URL being taken and the rest
+ * of the line kept as its name; lines without one are skipped. Puzzles collected from sites, such
+ * as パズルスクエアJP, are made by others, so such lists are kept out of the repository.
  */
 import { findHypothesis, hasOtherSolution, propagate } from "../src/core/engine.ts";
 import { parsePzprUrl } from "../src/core/pzpr-url.ts";
 import { cloneState, type Problem, type PuzzleDefinition } from "../src/core/types.ts";
 import { findPuzzleByPzprId } from "../src/puzzles/registry.ts";
+import { readFileSync } from "node:fs";
 import { samples } from "../src/samples.ts";
 
 export interface Grade {
@@ -89,13 +94,41 @@ export function describeGrade<P extends Problem>(def: PuzzleDefinition<P>, g: Gr
   return `max difficulty ${g.maxDifficulty}, hypotheses [${g.hypotheses.join(", ")}]\n  ${used.join("\n  ")}`;
 }
 
+/** The puzzles named on the command line, reading the lists of files given as "@file". */
+function targetsOf(args: string[]): { name: string; url: string }[] {
+  return args.flatMap((arg) => {
+    if (!arg.startsWith("@")) return [{ name: arg, url: arg }];
+    return readFileSync(arg.slice(1), "utf8")
+      .split("\n")
+      .flatMap((line) => {
+        const words = line.split(/\s+/);
+        const url = words.find((w) => parsePzprUrl(w));
+        return url ? [{ name: words.filter((w) => w !== url).join(" ") || url, url }] : [];
+      });
+  });
+}
+
 if (import.meta.main) {
-  const targets = process.argv.length > 2 ? process.argv.slice(2).map((url) => ({ name: url, url })) : samples;
+  const targets = process.argv.length > 2 ? targetsOf(process.argv.slice(2)) : samples;
+  const tally = new Map<string, { plain: number; assumed: number; unsolved: number }>();
   for (const { name, url } of targets) {
     const parsed = parsePzprUrl(url)!;
-    const def = findPuzzleByPzprId(parsed.pid)!;
+    const def = findPuzzleByPzprId(parsed.pid);
+    if (!def) {
+      console.log(`${name}: not supported`);
+      continue;
+    }
     const problem = def.decode(parsed);
     const sym = symmetric(problem);
-    console.log(`${name}${sym === null ? "" : sym ? " [symmetric]" : " [asymmetric]"}: ${describeGrade(def, grade(def, problem))}`);
+    const g = grade(def, problem);
+    console.log(`${name}${sym === null ? "" : sym ? " [symmetric]" : " [asymmetric]"}: ${describeGrade(def, g)}`);
+    const counts = tally.get(def.name) ?? { plain: 0, assumed: 0, unsolved: 0 };
+    if (!g.solved) counts.unsolved++;
+    else if (g.hypotheses.length > 0) counts.assumed++;
+    else counts.plain++;
+    tally.set(def.name, counts);
+  }
+  for (const [puzzle, { plain, assumed, unsolved }] of tally) {
+    console.log(`${puzzle}: ${plain} by techniques alone, ${assumed} with assumptions, ${unsolved} not solved`);
   }
 }
