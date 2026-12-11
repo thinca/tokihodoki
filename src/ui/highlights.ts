@@ -22,6 +22,7 @@ export function drawHighlights(svg: SvgBuilder, grid: Grid, highlights: Highligh
     }
     // Lines and points that are reasons are already visible on the board; unless the text names
     // them, marking them only adds clutter.
+    const labeledEdges = labelOnce(grid, marks);
     for (const h of marks) {
       if (h.kind === "cell" || (h.role === "reason" && !h.label)) continue;
       if (h.kind === "edge") {
@@ -32,7 +33,7 @@ export function drawHighlights(svg: SvgBuilder, grid: Grid, highlights: Highligh
         const { r, c } = grid.vertexPosition(h.index);
         svg.circle(c, r, 0.14, { class: "hl-mark-vertex" });
       }
-      if (h.label) labels.push([h, h.label]);
+      if (h.label && (h.kind !== "edge" || labeledEdges.has(h))) labels.push([h, h.label]);
     }
   });
   svg.group("highlight-labels", () => {
@@ -57,6 +58,32 @@ function drawSweeps(svg: SvgBuilder, grid: Grid, highlights: Highlight[]): void 
       svg.line(from.c + 0.5, from.r + 0.5, to.c + 0.5, to.r + 0.5, { class: "hl-sweep" });
     }
   });
+}
+
+/**
+ * Of the edges sharing a role and a label, the first of each run joined end to end: one label
+ * names them all, where one on each, as around a whole rectangle, would cover the board.
+ */
+function labelOnce(grid: Grid, highlights: Highlight[]): Set<Highlight> {
+  const edges = highlights.filter((h) => h.kind === "edge" && h.label);
+  const first = new Set<Highlight>();
+  const seen = new Set<Highlight>();
+  for (const start of edges) {
+    if (seen.has(start)) continue;
+    first.add(start);
+    const stack = [start];
+    seen.add(start);
+    while (stack.length > 0) {
+      const at = stack.pop()!;
+      for (const other of edges) {
+        if (seen.has(other) || other.role !== at.role || other.label !== at.label) continue;
+        if (!grid.edgeVertices[other.index].some((v) => grid.edgeVertices[at.index].includes(v))) continue;
+        seen.add(other);
+        stack.push(other);
+      }
+    }
+  }
+  return first;
 }
 
 function drawErrors(svg: SvgBuilder, grid: Grid, highlights: Highlight[]): void {
