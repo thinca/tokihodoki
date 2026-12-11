@@ -1,5 +1,5 @@
 import { Grid } from "../../core/grid.ts";
-import type { Change, Highlight, Side, Technique, TechniqueExample, TechniqueSource } from "../../core/types.ts";
+import type { BoardState, Change, Highlight, Side, Technique, TechniqueExample, TechniqueSource } from "../../core/types.ts";
 import { cellHighlights, labeled, pointTo } from "../common.ts";
 import {
   BLACK,
@@ -13,6 +13,7 @@ import {
   requiredSize,
   type NurikabeProblem,
   type Region,
+  type Regions,
 } from "./model.ts";
 
 type NurikabeTechnique = Technique<NurikabeProblem>;
@@ -399,4 +400,94 @@ const onlyRoute: NurikabeTechnique = {
   },
 };
 
-export const nurikabeTechniques: NurikabeTechnique[] = [one, diagonalClues, skippedClues, separate, islandComplete, lastCell, pool, islandExit, wallExit, unreachable, onlyRoute];
+/** Cells the island `id` can still take, within its growth and without joining another numbered island. */
+function room(problem: NurikabeProblem, state: BoardState, whites: Regions, id: number): number[] {
+  const budget = growth(problem, whites.list[id])!;
+  return [...islandDistances(problem, state, whites, id, true, budget)].filter(([, d]) => d > 0 && d <= budget).map(([cell]) => cell);
+}
+
+function blackened(state: BoardState, cell: number): BoardState {
+  const cells = state.cells.slice();
+  cells[cell] = BLACK;
+  return { ...state, cells };
+}
+
+const roomToGrow: NurikabeTechnique = {
+  id: "nurikabe.room-to-grow",
+  name: "シマの広がる余地",
+  kind: "rule",
+  lookFor: "まだ大きさが足りないのに、まわりの空きが少ないシマを探してみましょう。",
+  description:
+    "シマは数字の大きさまで広がらなければなりません。" +
+    "あるマスを黒マスにすると、シマが広がれるマスの数が足りなくなるなら、そのマスは白マスです。" +
+    "広がれるマスを数えるときは、ほかの数字のシマに接するマスは除きます。",
+  difficulty: 5,
+  *find(problem, state) {
+    const whites = findRegions(problem, state, WHITE);
+    for (let id = 0; id < whites.list.length; id++) {
+      const region = whites.list[id];
+      const budget = growth(problem, region);
+      if (budget === null || budget === Infinity || budget <= 0) continue;
+      for (const cell of room(problem, state, whites, id)) {
+        if (state.cells[cell] !== UNKNOWN) continue;
+        const blocked = blackened(state, cell);
+        const left = room(problem, blocked, findRegions(problem, blocked, WHITE), id);
+        if (left.length === 0 || left.length >= budget) continue;
+        yield {
+          techniqueId: this.id,
+          pointers: pointTo(this.lookFor, cellHighlights(region.cells, "focus"), "枠で囲んだシマが、あと何マス広がれるか数えてみましょう。"),
+          reasons: [...labeled("A", cellHighlights(region.cells, "reason")), ...labeled("B", cellHighlights(left, "reason"))],
+          changes: setAll([cell], WHITE),
+          guide: `A のシマはあと ${budget} マス必要です。? を黒マスにしたとき、A が広がれる B のマスで足りるか数えてみましょう`,
+          message: `A のシマはあと ${budget} マス必要ですが、? を黒マスにすると、広がれるのは B の ${left.length} マスだけになってしまいます`,
+        };
+      }
+    }
+  },
+};
+
+const poolBreaker: NurikabeTechnique = {
+  id: "nurikabe.pool-breaker",
+  name: "2×2 を崩す白への道",
+  kind: "rule",
+  lookFor: "黒マスが 2×2 のかたまりになりそうなところで、白マスになれるマスへシマが届く道が限られているところを探してみましょう。",
+  description:
+    "2×2 のマスには、どこかに白マスが入らなければなりません。その白マスはどこかのシマの一部になります。" +
+    "あるマスを黒マスにすると、2×2 のどのマスにもシマが届かなくなるなら、そのマスは白マスです。",
+  difficulty: 6,
+  *find(problem, state) {
+    const blocks = [...blocks2x2(problem)].filter((block) => !block.some((c) => state.cells[c] === WHITE));
+    if (blocks.length === 0) return;
+    for (let cell = 0; cell < problem.grid.cellCount; cell++) {
+      if (state.cells[cell] !== UNKNOWN) continue;
+      const blocked = blackened(state, cell);
+      const reachable = reachableCells(problem, blocked, findRegions(problem, blocked, WHITE));
+      const pool = blocks.find((block) => block.every((c) => blocked.cells[c] === BLACK || !reachable[c]) && block.some((c) => state.cells[c] === UNKNOWN && c !== cell));
+      if (!pool) continue;
+      yield {
+        techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights(pool, "focus"), "枠で囲んだ 2×2 のマスに、シマが届く道を探してみましょう。"),
+        reasons: labeled("A", cellHighlights(pool, "reason")),
+        changes: setAll([cell], WHITE),
+        guide: "A の 2×2 のどこかに白マスが入ります。? を黒マスにしたとき、A のマスにシマが届くか考えてみましょう",
+        message: "? を黒マスにすると、A の 2×2 のどのマスにもシマが届かなくなり、黒マスの 2×2 のかたまりができてしまいます",
+      };
+    }
+  },
+};
+
+export const nurikabeTechniques: NurikabeTechnique[] = [
+  one,
+  diagonalClues,
+  skippedClues,
+  separate,
+  islandComplete,
+  lastCell,
+  pool,
+  islandExit,
+  wallExit,
+  unreachable,
+  roomToGrow,
+  onlyRoute,
+  poolBreaker,
+];
