@@ -586,6 +586,107 @@ const strandedWall: NurikabeTechnique = {
   },
 };
 
+/** More shapes than a player would go through one by one. */
+const MAX_SHAPES = 4;
+
+/**
+ * The ways the island `id` can grow to its size: cells joined to it, taking along any white cell
+ * they touch, and keeping off other numbered islands. Null when there are more than `limit`.
+ */
+function islandShapes(problem: NurikabeProblem, state: BoardState, whites: Regions, id: number, limit: number): number[][] | null {
+  const { grid } = problem;
+  const region = whites.list[id];
+  const size = requiredSize(problem, region)!;
+  const touchesOther = (cell: number) =>
+    grid.cellNeighbors[cell].some((n) => whites.of[n] >= 0 && whites.of[n] !== id && whites.list[whites.of[n]].clues.length > 0);
+  const shapes = new Map<string, number[]>();
+  const seen = new Set<string>();
+  const grow = (cells: Set<number>): boolean => {
+    const key = [...cells].sort((x, y) => x - y).join(",");
+    if (seen.has(key)) return true;
+    seen.add(key);
+    if (cells.size === size) {
+      shapes.set(key, [...cells]);
+      return shapes.size <= limit;
+    }
+    for (const cell of cells) {
+      for (const n of grid.cellNeighbors[cell]) {
+        if (cells.has(n) || state.cells[n] !== UNKNOWN || touchesOther(n)) continue;
+        const next = new Set(cells).add(n);
+        for (const m of grid.cellNeighbors[n]) {
+          const stray = whites.of[m];
+          if (stray >= 0 && stray !== id) for (const c of whites.list[stray].cells) next.add(c);
+        }
+        if (next.size > size) continue;
+        if (!grow(next)) return false;
+      }
+    }
+    return true;
+  };
+  return grow(new Set(region.cells)) ? [...shapes.values()] : null;
+}
+
+/** The black 2x2 the cells around a shape would make, as they all turn black. */
+function poolAround(problem: NurikabeProblem, state: BoardState, around: Set<number>): number[] | undefined {
+  return [...blocks2x2(problem)].find((block) => block.every((c) => state.cells[c] === BLACK || around.has(c)));
+}
+
+const islandShapesTechnique: NurikabeTechnique = {
+  id: "nurikabe.island-shapes",
+  name: "シマの形を比べる",
+  kind: "rule",
+  lookFor: "広がり方の少ないシマを探して、広がる形を比べてみましょう。",
+  description:
+    "シマが数字の大きさまで広がる形を挙げて比べます。完成したシマのまわりは黒マスになるので、" +
+    "まわりに黒マスの 2×2 のかたまりができてしまう形は使えません。" +
+    "残る形のどれでもシマに入るマスは白マス、どれでもシマのまわりになるマスは黒マスです。",
+  difficulty: 7,
+  *find(problem, state) {
+    const { grid } = problem;
+    const whites = findRegions(problem, state, WHITE);
+    for (let id = 0; id < whites.list.length; id++) {
+      const region = whites.list[id];
+      const size = requiredSize(problem, region);
+      if (size === null || region.cells.length >= size) continue;
+      const shapes = islandShapes(problem, state, whites, id, MAX_SHAPES);
+      if (!shapes || shapes.length < 2) continue;
+      const ways = shapes.map((cells) => {
+        const inside = new Set(cells);
+        const around = new Set(cells.flatMap((c) => grid.cellNeighbors[c]).filter((n) => !inside.has(n) && state.cells[n] === UNKNOWN));
+        return { cells, around, pool: poolAround(problem, state, around) };
+      });
+      const kept = ways.filter((w) => !w.pool);
+      if (kept.length === 0) continue;
+      const unknown = (c: number) => state.cells[c] === UNKNOWN;
+      const whiteCells = kept[0].cells.filter((c) => unknown(c) && kept.every((w) => w.cells.includes(c)));
+      const blackCells = [...kept[0].around].filter((c) => kept.every((w) => w.around.has(c)));
+      if (whiteCells.length + blackCells.length === 0) continue;
+      const shapeChanges = (w: (typeof ways)[number]) => [...setAll(w.cells.filter(unknown), WHITE), ...setAll(w.around, BLACK)];
+      const need = size - region.cells.length;
+      const rejected = ways.length - kept.length;
+      const which = (n: number) => (n === 2 ? "どちら" : "どれ");
+      yield {
+        techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights(region.cells, "focus"), "枠で囲んだシマが、あと何マスどう広がれるか見てみましょう。"),
+        reasons: labeled("A", cellHighlights(region.cells, "reason")),
+        cases: ways.map((w) =>
+          w.pool
+            ? { changes: shapeChanges(w), message: "シマのまわりに黒マスの 2×2 のかたまりができてしまいます", highlights: cellHighlights(w.pool, "error") }
+            : { changes: shapeChanges(w), message: "この形でも ? は同じになります", highlights: [] },
+        ),
+        changes: [...setAll(whiteCells, WHITE), ...setAll(blackCells, BLACK)],
+        guide: `A のシマがあと ${need} マス広がる形を挙げて、? がどうなるか比べてみましょう`,
+        message:
+          rejected === 0
+            ? `A のシマがあと ${need} マス広がる形は ${ways.length} 通りあり、${ways.length === 2 ? "どちらの" : "どの"}形でも ? は同じになります`
+            : kept.length === 1
+              ? `A のシマがあと ${need} マス広がる形は ${ways.length} 通りですが、${rejected} 通りはまわりに黒マスの 2×2 ができてしまうので、残るのは 1 通りだけです。その形から ? が決まります`
+              : `A のシマがあと ${need} マス広がる形は ${ways.length} 通りですが、${rejected} 通りはまわりに黒マスの 2×2 ができてしまいます。残る ${kept.length} 通りでは、${which(kept.length)}でも ? は同じになります`,
+      };
+    }
+  },
+};
+
 export const nurikabeTechniques: NurikabeTechnique[] = [
   one,
   diagonalClues,
@@ -603,4 +704,5 @@ export const nurikabeTechniques: NurikabeTechnique[] = [
   onlyRoute,
   areaDepth,
   poolBreaker,
+  islandShapesTechnique,
 ];

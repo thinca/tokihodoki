@@ -79,6 +79,7 @@ export function wordingProblems(text: string, few: number): string[] {
     for (const m of sentence.matchAll(/(\d+) (通り|か所)[^。]*(少ない|限られ|しかない|しかありません)/g)) {
       if (Number(m[1]) > few) problems.push(`not few: ${sentence}`);
     }
+    if (/どれの/.test(sentence)) problems.push(`"どれの" for "どの": ${sentence}`);
     if (/ここ(?!に注目)|この(部屋|マス|辺|線|数字|シマ|列|ブロック)/.test(sentence)) problems.push(`refers by "this": ${sentence}`);
     if (/ので決まります/.test(sentence)) problems.push(`decided to nothing: ${sentence}`);
   }
