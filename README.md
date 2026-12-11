@@ -88,3 +88,21 @@ scripts/
 3. Register the definition in `src/puzzles/registry.ts` and add samples to `src/samples.ts`.
 
 `test/solve.test.ts` checks that every sample can be completed only by following hints.
+
+### Collecting techniques
+
+Hints are only as good as the techniques behind them: where none applies, a hint falls back on an assumption, which is harder to learn from.
+Collect them in this order.
+
+1. Cover the rules. For each rule, write the basic rules (基本ルール) that apply it to one place. Without them, even easy boards need assumptions.
+2. Take the patterns (定石) from published explanations:
+   - first Nikoli's (the rules pages and the explanations of how to solve), whose names are used;
+   - then ペンシルパズル Wiki;
+   - then other guides, such as books and the solution methods of English Wikipedia.
+   Keep the page each one comes from for `source`.
+3. Find what is still missing on real puzzles made by people, as generated ones are solved in monotonous ways.
+   - Take puzzles from パズルスクエアJP (puzz.link links), across difficulties.
+   - Run `node scripts/grade-puzzles.ts <url...>` to see which techniques each needs and how many assumptions.
+   - Look at the boards where the hints fall back on assumptions or stop (ヒントで進める in debug mode shows them), and find the reasoning a player would use there.
+   - Then look for its name and source.
+4. Classify each as a basic rule or a pattern, give patterns an example, and check the texts against [Writing hints](docs/hint-guidelines.md).
