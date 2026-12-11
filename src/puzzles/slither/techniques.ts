@@ -623,6 +623,105 @@ const cornerOneZero = shapeTechnique({
   border: ["top", "left"],
 });
 
+const RELATION_WORDS: Record<CornerRelation, string> = { same: "線が 0 本か 2 本", diff: "線が 1 本だけ" };
+
+/**
+ * Corners pass on whether an odd number of lines goes through them: a corner of a cell and the
+ * corner of the cell diagonal to it at the same point share it, as a point takes 0 or 2 lines,
+ * and the opposite corners of a 2 share it while those of a 1 or 3 have it the other way round.
+ */
+function cornerChains(grid: SlitherProblem["grid"], clues: number[], from: { cell: number; corner: number }, relation: CornerRelation) {
+  const opposite = [3, 2, 1, 0];
+  const key = (cell: number, corner: number) => cell * 4 + corner;
+  const flip = (r: CornerRelation): CornerRelation => (r === "same" ? "diff" : "same");
+  const found = new Map<number, { relation: CornerRelation; previous: number | null }>([[key(from.cell, from.corner), { relation, previous: null }]]);
+  const queue = [key(from.cell, from.corner)];
+  for (let head = 0; head < queue.length; head++) {
+    const at = queue[head];
+    const cell = Math.floor(at / 4);
+    const corner = at % 4;
+    const { relation: here } = found.get(at)!;
+    const next: [number, CornerRelation][] = [];
+    const clue = clues[cell];
+    if (clue >= 1 && clue <= 3) next.push([key(cell, opposite[corner]), clue === 2 ? here : flip(here)]);
+    const vertex = cornersOf(grid, cell)[corner].vertex;
+    const diagonal = grid.vertexCells[vertex].find((d) => d !== cell && !grid.cellNeighbors[cell].includes(d));
+    if (diagonal !== undefined) next.push([key(diagonal, opposite[corner]), here]);
+    for (const [k, r] of next) {
+      if (found.has(k)) continue;
+      found.set(k, { relation: r, previous: at });
+      queue.push(k);
+    }
+  }
+  return { found, key };
+}
+
+const diagonalCorners: SlitherTechnique = {
+  id: "slither.diagonal-corners",
+  name: "ナナメに伝わる角",
+  kind: "pattern",
+  lookFor: "ナナメに並んだ数字の端の角で、線の通り方がわかっているところを探してみましょう。",
+  description:
+    "マスの角を通る線が 1 本だけか、0 本か 2 本かは、ナナメに並んだ数字を伝わっていきます。" +
+    "1 つの点には線が 0 本か 2 本しか来ないので、ある角とナナメ隣のマスの同じ点の角は、どちらも 1 本だけか、どちらも 0 本か 2 本です。" +
+    "2 のマスの向かい合う角は同じになり、1 と 3 のマスでは逆になります。" +
+    "例えば 1 の外側の角が 0 本なら、ナナメ隣の 3 の外側の角は 2 本、つまり両方とも線です。" +
+    "3 と 3 の間に 2 がナナメに並ぶ形や、ナナメに隣り合う 1 と 3、1 と 1 などがこの考え方で解けます。",
+  source: { title: "HandWiki「Slitherlink」Diagonals of 3s and 2s", url: "https://handwiki.org/wiki/Slitherlink" },
+  example: () =>
+    slitherExample(["1.", ".3"], ["bottom", "right"], (grid, state) => {
+      const [top, , left] = grid.cellEdges[0];
+      state.edges[top] = CROSS;
+      state.edges[left] = CROSS;
+    }),
+  difficulty: 6,
+  *find({ grid, clues }, state) {
+    for (let cell = 0; cell < grid.cellCount; cell++) {
+      if (clues[cell] < 1 || clues[cell] > 3) continue;
+      const corners = cornersOf(grid, cell);
+      for (let corner = 0; corner < 4; corner++) {
+        const known = cornerRelation(grid, state, corners[corner]);
+        if (!known) continue;
+        const { found } = cornerChains(grid, clues, { cell, corner }, known.relation);
+        for (const [at, { relation }] of found) {
+          const target = Math.floor(at / 4);
+          const targetCorner = cornersOf(grid, target)[at % 4];
+          const chain: number[] = [];
+          for (let k: number | null = at; k !== null; k = found.get(k)!.previous) if (chain.at(-1) !== Math.floor(k / 4)) chain.push(Math.floor(k / 4));
+          const cells = chain.reverse().filter((c) => clues[c] >= 1);
+          if (cells.length < 2) continue;
+          const clue = clues[target];
+          const changes = cornerConsequences(grid, state, targetCorner, relation);
+          if (relation === "same" && (clue === 1 || clue === 3)) {
+            for (const e of edgesWith(state, targetCorner.edges, UNKNOWN)) if (!changes.some((c) => c.index === e)) changes.push(...setAll([e], clue === 1 ? CROSS : LINE));
+          }
+          if (changes.length === 0) continue;
+          yield {
+            techniqueId: this.id,
+            pointers: pointTo(this.lookFor, cells.map((c) => cellHighlight(c, "focus")), "枠で囲んだナナメに並んだ数字の、端の角を見てみましょう。"),
+            reasons: [
+              ...labeled("A", cells.map((c) => cellHighlight(c))),
+              ...labeled("B", [vertexHighlight(corners[corner].vertex)]),
+              ...edgeHighlights(known.reasons, "reason"),
+              ...labeled("C", [vertexHighlight(targetCorner.vertex)]),
+            ],
+            changes,
+            guide: "角 B を通る線が 1 本だけか、0 本か 2 本かを、A の数字にナナメに伝えていき、角 C のまわりの ? がどうなるか考えてみましょう",
+            message:
+              `角 B ではマスの辺に${RELATION_WORDS[known.relation]}通ります。` +
+              `A の数字にナナメに伝えていくと、角 C ではマスの辺に${RELATION_WORDS[relation]}通ることになります。` +
+              (relation === "same" && clue === 3
+                ? "3 のマスの角は 0 本にはできないので、? には 2 本とも線が通ります"
+                : relation === "same" && clue === 1
+                  ? "1 のマスの角は 2 本にはできないので、? にはどちらも線を引けません"
+                  : "そこから ? がわかります"),
+          };
+        }
+      }
+    }
+  },
+};
+
 /**
  * The shortest way from a cell to another across decided edges, with whether it crosses an odd
  * number of lines, so that the two lie on different sides of the loop. `outside` stands for the
@@ -719,6 +818,7 @@ export const slitherTechniques: SlitherTechnique[] = [
   twoCorners,
   adjacentThrees,
   diagonalThrees,
+  diagonalCorners,
   avoidSmallLoop,
   insideOutside,
 ];
