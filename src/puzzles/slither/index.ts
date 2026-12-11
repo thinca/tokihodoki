@@ -1,6 +1,6 @@
 import { Grid } from "../../core/grid.ts";
 import { decode4Cell } from "../../core/pzpr-url.ts";
-import type { AssumptionCandidate, BoardState, Change, CheckResult, Highlight, Contradiction, InputAction, InputHandler, PuzzleDefinition } from "../../core/types.ts";
+import type { AssumptionCandidate, BoardState, Change, CheckResult, Highlight, Contradiction, PuzzleDefinition } from "../../core/types.ts";
 import {
   CROSS,
   LINE,
@@ -13,7 +13,7 @@ import {
   vertexHighlight,
   type SlitherProblem,
 } from "./model.ts";
-import { FEW_WAYS, answerClass, nextMarkValue, labeled, sortByKey } from "../common.ts";
+import { FEW_WAYS, answerClass, createEdgeInput, labeled, sortByKey } from "../common.ts";
 import { slitherTechniques } from "./techniques.ts";
 import { solveSlither } from "./solver.ts";
 
@@ -145,52 +145,6 @@ function describeAssumption(problem: SlitherProblem, state: BoardState, assumpti
   return assumptionInfo(problem, state, new LineComponents(problem.grid, state), assumption.index).reason;
 }
 
-function createInput(): InputHandler<SlitherProblem> {
-  let drag: { vertex: number; mode: "line" | "erase" | null; action: InputAction; moved: boolean; startEdge: number } | null = null;
-
-  return {
-    modes: { primary: "線", secondary: "×" },
-    pointerDown(ctx, pointer) {
-      const { grid } = ctx.problem;
-      drag = {
-        vertex: grid.nearestVertex(pointer.x, pointer.y).vertex,
-        mode: null,
-        action: pointer.action,
-        moved: false,
-        startEdge: grid.nearestEdge(pointer.x, pointer.y).edge,
-      };
-    },
-    pointerMove(ctx, pointer) {
-      if (!drag) return;
-      const { grid } = ctx.problem;
-      if (drag.action === "secondary" || drag.action === "cycleBack") {
-        const { edge, distance } = grid.nearestEdge(pointer.x, pointer.y);
-        if (edge < 0 || distance > 0.3 || edge === drag.startEdge) return;
-        drag.moved = true;
-        drag.mode ??= ctx.state.edges[edge] === CROSS ? "erase" : "line";
-        ctx.apply([{ layer: "edges", index: edge, value: drag.mode === "erase" ? UNKNOWN : CROSS }]);
-        drag.startEdge = edge;
-        return;
-      }
-      const { vertex, distance } = grid.nearestVertex(pointer.x, pointer.y);
-      if (vertex < 0 || vertex === drag.vertex || distance > 0.35) return;
-      const edge = grid.vertexEdges[vertex].find((e) => grid.edgeVertices[e].includes(drag!.vertex));
-      drag.vertex = vertex;
-      if (edge === undefined) return;
-      drag.moved = true;
-      drag.mode ??= ctx.state.edges[edge] === LINE ? "erase" : "line";
-      ctx.apply([{ layer: "edges", index: edge, value: drag.mode === "erase" ? UNKNOWN : LINE }]);
-    },
-    pointerUp(ctx) {
-      if (drag && !drag.moved && drag.startEdge >= 0) {
-        const current = ctx.state.edges[drag.startEdge];
-        ctx.apply([{ layer: "edges", index: drag.startEdge, value: nextMarkValue(drag.action, current, LINE, CROSS) }]);
-      }
-      drag = null;
-    },
-  };
-}
-
 export const slither: PuzzleDefinition<SlitherProblem> = {
   id: "slither",
   name: "スリザーリンク",
@@ -265,5 +219,5 @@ export const slither: PuzzleDefinition<SlitherProblem> = {
       }
     });
   },
-  input: createInput(),
+  input: createEdgeInput<SlitherProblem>({ primary: "線", secondary: "×" }),
 };

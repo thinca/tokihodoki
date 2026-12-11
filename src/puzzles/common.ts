@@ -34,6 +34,59 @@ export function labeled(label: string, highlights: Highlight[]): Highlight[] {
   return highlights.map((h) => ({ ...h, label }));
 }
 
+const EDGE_LINE = 1;
+const EDGE_CROSS = 2;
+
+/**
+ * Input for puzzles drawing lines along the edges of cells (1) or marking them as having none (2):
+ * dragging from point to point draws lines, a secondary drag marks, and tapping an edge toggles it.
+ */
+export function createEdgeInput<P extends Problem>(modes: { primary: string; secondary: string }): InputHandler<P> {
+  let drag: { vertex: number; mode: "line" | "erase" | null; action: InputAction; moved: boolean; startEdge: number } | null = null;
+
+  return {
+    modes,
+    pointerDown(ctx, pointer) {
+      const { grid } = ctx.problem;
+      drag = {
+        vertex: grid.nearestVertex(pointer.x, pointer.y).vertex,
+        mode: null,
+        action: pointer.action,
+        moved: false,
+        startEdge: grid.nearestEdge(pointer.x, pointer.y).edge,
+      };
+    },
+    pointerMove(ctx, pointer) {
+      if (!drag) return;
+      const { grid } = ctx.problem;
+      if (drag.action === "secondary" || drag.action === "cycleBack") {
+        const { edge, distance } = grid.nearestEdge(pointer.x, pointer.y);
+        if (edge < 0 || distance > 0.3 || edge === drag.startEdge) return;
+        drag.moved = true;
+        drag.mode ??= ctx.state.edges[edge] === EDGE_CROSS ? "erase" : "line";
+        ctx.apply([{ layer: "edges", index: edge, value: drag.mode === "erase" ? 0 : EDGE_CROSS }]);
+        drag.startEdge = edge;
+        return;
+      }
+      const { vertex, distance } = grid.nearestVertex(pointer.x, pointer.y);
+      if (vertex < 0 || vertex === drag.vertex || distance > 0.35) return;
+      const edge = grid.vertexEdges[vertex].find((e) => grid.edgeVertices[e].includes(drag!.vertex));
+      drag.vertex = vertex;
+      if (edge === undefined) return;
+      drag.moved = true;
+      drag.mode ??= ctx.state.edges[edge] === EDGE_LINE ? "erase" : "line";
+      ctx.apply([{ layer: "edges", index: edge, value: drag.mode === "erase" ? 0 : EDGE_LINE }]);
+    },
+    pointerUp(ctx) {
+      if (drag && !drag.moved && drag.startEdge >= 0) {
+        const current = ctx.state.edges[drag.startEdge];
+        ctx.apply([{ layer: "edges", index: drag.startEdge, value: nextMarkValue(drag.action, current, EDGE_LINE, EDGE_CROSS) }]);
+      }
+      drag = null;
+    },
+  };
+}
+
 /** The value an action turns `current` into, for elements taking one of two marks (0 means none). */
 export function nextMarkValue(action: InputAction, current: number, primaryValue: number, secondaryValue: number): number {
   switch (action) {
