@@ -215,22 +215,41 @@ function readLastMove<P extends Problem>(r: Reader, def: PuzzleDefinition<P>, pr
   return positionsOf(r.take(binomial(elements.length, k)), k, elements.length).map((p) => ({ ...elements[p], value: state[elements[p].layer][elements[p].index] }));
 }
 
-/** `lastMove` is kept so that hints on the shared board are those its player was shown. */
-export function encodeBoard<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, lastMove: readonly Change[] = []): string {
+/** A hint shown on a shared board: its level, and the step of the level shown, if it has steps. */
+export interface SharedHint {
+  level: number;
+  step?: number;
+}
+
+/**
+ * `lastMove` is kept so that hints on the shared board are those its player was shown, and `hint`
+ * opens the hint at the level its player was at. Both come after the board, written as 0 when
+ * there is none, so that the text stays as it was without them.
+ */
+export function encodeBoard<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, lastMove: readonly Change[] = [], hint?: SharedHint): string {
   const w = new Writer();
   writeBoard(w, def, problem, state);
   writeLastMove(w, def, problem, state, lastMove);
+  w.putUint(hint?.level ?? 0);
+  if (hint) w.putUint(hint.step === undefined ? 0 : hint.step + 1);
   return w.toText(BOARD);
 }
 
 /** The board written by `encodeBoard` with its last move, or null if the text is not one for this problem. */
-export function decodeSharedBoard<P extends Problem>(def: PuzzleDefinition<P>, problem: P, text: string): { state: BoardState; lastMove: Change[] } | null {
+export function decodeSharedBoard<P extends Problem>(
+  def: PuzzleDefinition<P>,
+  problem: P,
+  text: string,
+): { state: BoardState; lastMove: Change[]; hint?: SharedHint } | null {
   const r = Reader.of(text, BOARD);
   if (!r) return null;
   try {
     const state = readBoard(r, def, problem);
     const lastMove = readLastMove(r, def, problem, state);
-    return r.done ? { state, lastMove } : null;
+    const level = r.takeUint();
+    const step = level > 0 ? r.takeUint() : 0;
+    const hint = level > 0 ? { level, ...(step > 0 ? { step: step - 1 } : {}) } : undefined;
+    return r.done ? { state, lastMove, ...(hint ? { hint } : {}) } : null;
   } catch {
     return null;
   }

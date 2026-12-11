@@ -1,4 +1,4 @@
-import { decodeSharedBoard, encodeBoard } from "../core/board-code.ts";
+import { decodeSharedBoard, encodeBoard, type SharedHint } from "../core/board-code.ts";
 import { findMistakes, highlightsOfChanges, type Hint, type SolveResult } from "../core/engine.ts";
 import { hintLevels, hintSteps, presentHint, type HintText, type HintView } from "../core/hint-presenter.ts";
 import { PlayHistory, type Move, type PlayRecord, type SavedProgress } from "../core/play-history.ts";
@@ -529,6 +529,7 @@ export class App {
     this.replaying = null;
     this.setupBoard(svg);
     this.renderPanel();
+    if (sharedHistory && shared.hint) this.openSharedHint(this.session, shared.hint);
     if (record) this.startReplay(record.record, record.precision, record.code, replayed?.step);
     else if (replayed?.own && history.record.moves.length > 0) this.startReplay(history.record, "millisecond", null, replayed.step);
     else this.render();
@@ -540,7 +541,7 @@ export class App {
     def: PuzzleDefinition<Problem>,
     problem: Problem,
     text: string,
-  ): { board?: { state: BoardState; lastMove: Change[] } | null; record?: { record: PlayRecord; precision: TimePrecision; code: string } | null } {
+  ): { board?: { state: BoardState; lastMove: Change[]; hint?: SharedHint } | null; record?: { record: PlayRecord; precision: TimePrecision; code: string } | null } {
     const hashIndex = text.indexOf("#");
     const code = hashIndex >= 0 ? text.slice(hashIndex + 1) : "";
     if (!code) return {};
@@ -568,6 +569,33 @@ export class App {
       prompt(`${done.replace("コピーしました。", "")}です。コピーしてください。`, link);
     }
     this.render();
+  }
+
+  /** Opens the hint shared with the board at the level and step it was shown at. */
+  private openSharedHint(session: Session, shared: SharedHint): void {
+    void this.searchHint(session).then((hint) => {
+      if (!hint || this.session !== session) return;
+      const level = Math.min(shared.level, hintLevels(hint));
+      const steps = hintSteps(hint, level);
+      this.hint = { hint, level, step: steps > 0 ? Math.min(shared.step ?? steps, steps) : undefined };
+      this.recordHint(this.hint);
+      this.render();
+    });
+  }
+
+  /** Tells on the button that the link was copied, as the hint panel takes the place of notices. */
+  private async shareHint(button: HTMLButtonElement): Promise<void> {
+    const session = this.session;
+    const hint = this.hint;
+    if (!session || !hint) return;
+    const link = this.shareLink(encodeBoard(session.def, session.problem, session.history.state, session.lastMove, { level: hint.level, step: hint.step }));
+    try {
+      await navigator.clipboard.writeText(link);
+      button.textContent = "コピー済み";
+      window.setTimeout(() => (button.textContent = "共有"), 2000);
+    } catch {
+      prompt("盤面とこのヒントを開く URL です。コピーしてください。", link);
+    }
   }
 
   private shareLink(code: string): string {
@@ -1805,7 +1833,9 @@ export class App {
       this.notice = null;
       this.render();
     });
-    return el("div", { class: "hint-controls" }, el("div", { class: "hint-level" }, level), el("div", { class: "hint-actions" }, ...(back ? [back] : []), close));
+    const share = el("button", { type: "button", class: "hint-share", title: "盤面とこのヒントを開く URL をコピーします" }, "共有") as HTMLButtonElement;
+    share.addEventListener("click", () => void this.shareHint(share));
+    return el("div", { class: "hint-controls" }, el("div", { class: "hint-level" }, level), el("div", { class: "hint-actions" }, ...(back ? [share, back] : []), close));
   }
 
   private applyHint(changes: Change[]): void {

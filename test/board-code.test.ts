@@ -44,6 +44,14 @@ describe.each(samples)("$name", ({ url }) => {
     expect(decodeSharedBoard(def, problem, encodeBoard(def, problem, state))!.lastMove).toEqual([]);
   });
 
+  it("restores the hint level and step shared with the board", () => {
+    const state = cloneState(initial);
+    for (const hint of [{ level: 3 }, { level: 4, step: 0 }, { level: 2, step: 5 }]) {
+      expect(decodeSharedBoard(def, problem, encodeBoard(def, problem, state, [], hint))!.hint).toEqual(hint);
+    }
+    expect(decodeSharedBoard(def, problem, encodeBoard(def, problem, state))!.hint).toBeUndefined();
+  });
+
   it("rejects text that is not a board", () => {
     expect(decodeBoard(def, problem, "x")).toBeNull();
     expect(decodeBoard(def, problem, "1!")).toBeNull();
