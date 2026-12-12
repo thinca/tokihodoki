@@ -1,5 +1,5 @@
 import init, { initSync } from "../native/tokihodoki_engine.js";
-import type { AssumptionCandidate, BoardState, Change, Deduction, Layer, Problem } from "./types.ts";
+import type { AssumptionCandidate, BoardState, Change, Deduction, Layer, Problem, Technique } from "./types.ts";
 import type { Assessment, NativeSearch } from "./engine.ts";
 
 /**
@@ -83,6 +83,30 @@ export function nativeSearch<P extends Problem>(engineOf: (problem: P) => Native
     nestedStep(problem, state) {
       const found = engineOf(problem).nestedStep(...boardOf(state));
       return found ? assessment(found, LAYERS[found.conclusion.layer], found.conclusion.index, false) : null;
+    },
+  };
+}
+
+/**
+ * A technique whose deductions the compiled engine finds, telling them with `explain` from the
+ * numbers it gives along (`facts`, laid out as each finder there documents).
+ */
+export function compiledTechnique<P extends Problem>(
+  engineOf: (problem: P) => NativePuzzle,
+  ids: () => string[],
+  technique: Omit<Technique<P>, "find">,
+  explain: (problem: P, raw: RawDeduction, lookFor: string) => Omit<Deduction, "techniqueId" | "changes">,
+): Technique<P> {
+  // Looked up when first used, as the techniques are defined before the engine has loaded.
+  let index = -1;
+  return {
+    ...technique,
+    *find(problem, state) {
+      if (index < 0) index = ids().indexOf(technique.id);
+      if (index < 0) throw new Error(`The compiled engine has no technique ${technique.id}.`);
+      for (const raw of nativeFind(engineOf(problem), index, state)) {
+        yield { techniqueId: technique.id, changes: raw.changes, ...explain(problem, raw, technique.lookFor) };
+      }
     },
   };
 }

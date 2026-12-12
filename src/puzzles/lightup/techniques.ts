@@ -1,8 +1,9 @@
 import { Grid } from "../../core/grid.ts";
-import { nativeFind, type RawDeduction } from "../../core/native.ts";
+import { compiledTechnique, type RawDeduction } from "../../core/native.ts";
+import { LightUpEngine } from "../../native/tokihodoki_engine.js";
 import type { BoardState, Change, Deduction, Side, Technique, TechniqueExample } from "../../core/types.ts";
 import { cellHighlights, labeled, pointTo } from "../common.ts";
-import { LIGHT, NONE, UNKNOWN, createLightUpProblem, engineOf, techniqueIndex, type LightUpProblem } from "./model.ts";
+import { LIGHT, NONE, UNKNOWN, createLightUpProblem, engineOf, type LightUpProblem } from "./model.ts";
 
 type LightUpTechnique = Technique<LightUpProblem>;
 
@@ -19,22 +20,12 @@ function setAll(cells: Iterable<number>, value: number): Change[] {
   return [...cells].map((index) => ({ layer: "cells", index, value }));
 }
 
-/**
- * A technique whose deductions the compiled engine finds (wasm/src/lightup.rs), telling them with
- * `explain` from the numbers it gives along (`facts`, laid out as each finder there documents).
- */
+/** A technique whose deductions wasm/src/lightup.rs finds. */
 function compiled(
   technique: Omit<LightUpTechnique, "find">,
   explain: (problem: LightUpProblem, raw: RawDeduction, lookFor: string) => Omit<Deduction, "techniqueId" | "changes">,
 ): LightUpTechnique {
-  return {
-    ...technique,
-    *find(problem, state) {
-      for (const raw of nativeFind(engineOf(problem), techniqueIndex(technique.id), state)) {
-        yield { techniqueId: technique.id, changes: raw.changes, ...explain(problem, raw, technique.lookFor) };
-      }
-    },
-  };
+  return compiledTechnique(engineOf, () => LightUpEngine.techniqueIds(), technique, explain);
 }
 
 const zero = compiled(

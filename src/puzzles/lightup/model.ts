@@ -61,8 +61,3 @@ export function engineOf(problem: LightUpProblem): LightUpEngine {
   }
   return engine;
 }
-
-/** The index the compiled engine takes the technique by. */
-export function techniqueIndex(id: string): number {
-  return LightUpEngine.techniqueIds().indexOf(id);
-}

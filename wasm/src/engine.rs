@@ -5,6 +5,7 @@
 use serde::Serialize;
 
 pub const CELLS: u8 = 0;
+pub const EDGES: u8 = 1;
 
 /// The board, as `BoardState` without notes.
 #[derive(Clone)]
@@ -32,6 +33,29 @@ pub struct Change {
 
 pub fn cell(index: usize, value: u8) -> Change {
     Change { layer: CELLS, index: index as u32, value }
+}
+
+pub fn edge(index: usize, value: u8) -> Change {
+    Change { layer: EDGES, index: index as u32, value }
+}
+
+/// Sorts items by keys as `sortByKey`: element by element, a missing one counting as 0, keeping
+/// the order of equal ones; a difference that is not a number, as of two infinities, counts as
+/// equal, as JavaScript's sort takes it.
+pub fn sort_by_key<T>(mut items: Vec<(T, Vec<f64>)>) -> Vec<T> {
+    items.sort_by(|a, b| {
+        for i in 0..a.1.len().max(b.1.len()) {
+            let d = a.1.get(i).copied().unwrap_or(0.0) - b.1.get(i).copied().unwrap_or(0.0);
+            if d < 0.0 {
+                return std::cmp::Ordering::Less;
+            }
+            if d > 0.0 {
+                return std::cmp::Ordering::Greater;
+            }
+        }
+        std::cmp::Ordering::Equal
+    });
+    items.into_iter().map(|(t, _)| t).collect()
 }
 
 /// A deduction as a technique finds it: what it decides, the elements it follows from (as for

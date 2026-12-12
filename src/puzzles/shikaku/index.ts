@@ -1,20 +1,18 @@
 import { Grid } from "../../core/grid.ts";
 import { decodeNumber16 } from "../../core/pzpr-url.ts";
-import type { AssumptionCandidate, BoardState, Change, CheckResult, Contradiction, Highlight, PuzzleDefinition } from "../../core/types.ts";
-import { FEW_WAYS, answerClass, cellHighlights, createEdgeInput, drawGridLines, labeled, sortByKey } from "../common.ts";
-import { BORDER, OPEN, UNKNOWN, allRects, clueCells, coverers, isInner, rectsOf, regions, type ShikakuProblem } from "./model.ts";
+import { boardOf, nativeSearch } from "../../core/native.ts";
+import type { BoardState, Change, CheckResult, Contradiction, Highlight, PuzzleDefinition } from "../../core/types.ts";
+import { FEW_WAYS, answerClass, cellHighlights, createEdgeInput, drawGridLines, labeled } from "../common.ts";
+import { BORDER, OPEN, UNKNOWN, engineOf, isInner, regions, type ShikakuProblem } from "./model.ts";
 import { solveShikaku } from "./solver.ts";
 import { shikakuTechniques } from "./techniques.ts";
 
 function findContradiction(problem: ShikakuProblem, state: BoardState): Contradiction | null {
-  const rects = new Map(clueCells(problem).map((k) => [k, rectsOf(problem, state, k)]));
-  for (const [k, list] of rects) {
-    if (list.length === 0) return { message: "数字を含む長方形を作れません。", highlights: cellHighlights([k], "error") };
-  }
-  const owners = coverers(problem, rects);
-  const orphan = owners.findIndex((o) => o.length === 0);
-  if (orphan >= 0) return { message: "どの数字の長方形にも入れないマスがあります。", highlights: cellHighlights([orphan], "error") };
-  return null;
+  const [rule, cell] = engineOf(problem).brokenBy(...boardOf(state));
+  if (rule === undefined) return null;
+  return rule === 0
+    ? { message: "数字を含む長方形を作れません。", highlights: cellHighlights([cell], "error") }
+    : { message: "どの数字の長方形にも入れないマスがあります。", highlights: cellHighlights([cell], "error") };
 }
 
 /** Regions the borders make, each needing to be a rectangle of its single clue's size. */
@@ -42,41 +40,17 @@ function check(problem: ShikakuProblem, state: BoardState): CheckResult {
   return { solved: errors.length === 0, errors };
 }
 
-interface AssumptionInfo {
-  key: number[];
-  reason: { message: string; highlights: Highlight[] } | null;
-}
-
-/** How promising an edge is to assume: between cells of a clue with few rectangles first. */
-function assumptionInfo(problem: ShikakuProblem, rects: Map<number, ReturnType<typeof rectsOf>>, owners: number[][], edge: number): AssumptionInfo {
-  const near = [...new Set(problem.grid.edgeCells[edge].flatMap((c) => owners[c]))]
-    .map((k) => ({ k, ways: rects.get(k)!.length }))
-    .sort((a, b) => a.ways - b.ways)[0];
-  if (!near) return { key: [Infinity], reason: null };
-  const size = problem.clues[near.k];
+/** Why the edge is worth assuming, from the reason the compiled engine ordered the candidates by. */
+function describeAssumption(problem: ShikakuProblem, state: BoardState, assumption: Change): { message: string; highlights: Highlight[] } | null {
+  const [found, clue, ways] = engineOf(problem).candidateInfo(...boardOf(state), assumption.index);
+  if (!found || ways > FEW_WAYS) return null;
   return {
-    key: [near.ways],
-    reason:
-      near.ways <= FEW_WAYS
-        ? {
-            message: `仮 は A の ${size} の長方形が届く辺で、A の長方形の作り方は ${near.ways} 通りしかありません。作り方の少ない数字のまわりは、仮定を試しやすい場所です。`,
-            highlights: labeled("A", cellHighlights([near.k], "reason")),
-          }
-        : null,
+    message: `仮 は A の ${problem.clues[clue]} の長方形が届く辺で、A の長方形の作り方は ${ways} 通りしかありません。作り方の少ない数字のまわりは、仮定を試しやすい場所です。`,
+    highlights: labeled("A", cellHighlights([clue], "reason")),
   };
 }
 
-function assumptionCandidates(problem: ShikakuProblem, state: BoardState): AssumptionCandidate[] {
-  const rects = allRects(problem, state);
-  const owners = coverers(problem, rects);
-  const edges = Array.from({ length: problem.grid.edgeCount }, (_, e) => e).filter((e) => isInner(problem.grid, e) && state.edges[e] === UNKNOWN);
-  return sortByKey(edges, (e) => assumptionInfo(problem, rects, owners, e).key).map((edge) => ({ layer: "edges", index: edge, values: [BORDER, OPEN] }));
-}
-
-function describeAssumption(problem: ShikakuProblem, state: BoardState, assumption: Change) {
-  const rects = allRects(problem, state);
-  return assumptionInfo(problem, rects, coverers(problem, rects), assumption.index).reason;
-}
+const search = nativeSearch<ShikakuProblem>(engineOf, () => [BORDER, OPEN]);
 
 export const shikaku: PuzzleDefinition<ShikakuProblem> = {
   id: "shikaku",
@@ -111,8 +85,9 @@ export const shikaku: PuzzleDefinition<ShikakuProblem> = {
   isKeyChange: (change) => change.layer === "edges" && change.value === BORDER,
   findContradiction,
   check,
-  assumptionCandidates,
+  assumptionCandidates: search.candidates,
   describeAssumption,
+  native: search,
   solveAnswer: solveShikaku,
   completeSolution(problem, state) {
     return { cells: state.cells.slice(), edges: state.edges.map((v, e) => (v === UNKNOWN && isInner(problem.grid, e) ? OPEN : v)), notes: state.notes.slice() };

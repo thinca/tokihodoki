@@ -23,44 +23,30 @@ pub const DARK: i32 = 3;
 
 impl LightUp {
     pub fn new(cols: usize, rows: usize, clues: Vec<i32>) -> LightUp {
-        let at = |r: usize, c: usize| r * cols + c;
-        let mut neighbors = Vec::new();
-        let mut sight = Vec::new();
-        for r in 0..rows {
-            for c in 0..cols {
-                let mut n = Vec::new();
-                if r > 0 {
-                    n.push(at(r - 1, c));
-                }
-                if r + 1 < rows {
-                    n.push(at(r + 1, c));
-                }
-                if c > 0 {
-                    n.push(at(r, c - 1));
-                }
-                if c + 1 < cols {
-                    n.push(at(r, c + 1));
-                }
-                neighbors.push(n);
+        let grid = crate::grid::Grid::new(cols, rows);
+        let sight = (0..grid.cell_count)
+            .map(|cell| {
                 let mut seen = Vec::new();
-                if clues[at(r, c)] == -1 {
-                    for (dr, dc) in [(-1i64, 0i64), (1, 0), (0, -1), (0, 1)] {
-                        let (mut y, mut x) = (r as i64 + dr, c as i64 + dc);
-                        while y >= 0 && y < rows as i64 && x >= 0 && x < cols as i64 {
-                            let other = at(y as usize, x as usize);
-                            if clues[other] != -1 {
-                                break;
-                            }
-                            seen.push(other);
-                            y += dr;
-                            x += dc;
+                if clues[cell] != -1 {
+                    return seen;
+                }
+                let (r, c) = grid.position(cell);
+                for (dr, dc) in [(-1i64, 0i64), (1, 0), (0, -1), (0, 1)] {
+                    let (mut y, mut x) = (r as i64 + dr, c as i64 + dc);
+                    while y >= 0 && y < rows as i64 && x >= 0 && x < cols as i64 {
+                        let other = y as usize * cols + x as usize;
+                        if clues[other] != -1 {
+                            break;
                         }
+                        seen.push(other);
+                        y += dr;
+                        x += dc;
                     }
                 }
-                sight.push(seen);
-            }
-        }
-        LightUp { clues, neighbors, sight }
+                seen
+            })
+            .collect();
+        LightUp { clues, neighbors: grid.cell_neighbors, sight }
     }
 
     fn count(&self) -> usize {
@@ -434,16 +420,7 @@ impl Puzzle for LightUp {
     }
 
     fn candidates(&self, s: &State) -> Vec<Candidate> {
-        let mut keyed: Vec<(usize, Vec<f64>)> = (0..self.count()).filter(|&c| self.open(&s.cells, c)).map(|c| (c, self.candidate_info(&s.cells, c).0)).collect();
-        keyed.sort_by(|a, b| {
-            for i in 0..a.1.len().max(b.1.len()) {
-                let d = a.1.get(i).copied().unwrap_or(0.0) - b.1.get(i).copied().unwrap_or(0.0);
-                if d != 0.0 {
-                    return d.partial_cmp(&0.0).unwrap();
-                }
-            }
-            std::cmp::Ordering::Equal
-        });
-        keyed.into_iter().map(|(c, _)| Candidate { layer: crate::engine::CELLS, index: c, values: vec![LIGHT, NONE] }).collect()
+        let keyed: Vec<(usize, Vec<f64>)> = (0..self.count()).filter(|&c| self.open(&s.cells, c)).map(|c| (c, self.candidate_info(&s.cells, c).0)).collect();
+        crate::engine::sort_by_key(keyed).into_iter().map(|c| Candidate { layer: crate::engine::CELLS, index: c, values: vec![LIGHT, NONE] }).collect()
     }
 }

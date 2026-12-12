@@ -1,5 +1,6 @@
 import type { Grid } from "../../core/grid.ts";
 import type { BoardState, Problem } from "../../core/types.ts";
+import { ShikakuEngine } from "../../native/tokihodoki_engine.js";
 
 export const UNKNOWN = 0;
 export const BORDER = 1;
@@ -76,47 +77,6 @@ export function rectsOf(problem: ShikakuProblem, state: BoardState, cell: number
   return rects;
 }
 
-/**
- * The rectangles of every clue, narrowed down until nothing changes: a cell every rectangle of a
- * clue covers is that clue's, so no other clue's rectangle may cover it; and a cell only one
- * clue's rectangles cover must be covered by the one of that clue.
- */
-export function allRects(problem: ShikakuProblem, state: BoardState): Map<number, Rect[]> {
-  const rects = new Map(clueCells(problem).map((k) => [k, rectsOf(problem, state, k)]));
-  for (let changed = true; changed; ) {
-    changed = false;
-    const sure = new Map<number, number>();
-    for (const [k, list] of rects) for (const x of common(list)) sure.set(x, k);
-    const owners = coverers(problem, rects);
-    for (const [k, list] of rects) {
-      const mine = owners.flatMap((o, x) => (o.length === 1 && o[0] === k ? [x] : []));
-      const kept = list.filter((rect) => rect.cells.every((x) => (sure.get(x) ?? k) === k) && mine.every((x) => rect.cells.includes(x)));
-      if (kept.length !== list.length) {
-        rects.set(k, kept);
-        changed = true;
-      }
-    }
-  }
-  return rects;
-}
-
-/** Cells every one of the rectangles covers. */
-export function common(rects: Rect[]): number[] {
-  if (rects.length === 0) return [];
-  return rects[0].cells.filter((x) => rects.every((r) => r.cells.includes(x)));
-}
-
-/** Per cell, the clues some rectangle of which covers it. */
-export function coverers(problem: ShikakuProblem, rects: Map<number, Rect[]>): number[][] {
-  const owners: number[][] = Array.from({ length: problem.grid.cellCount }, () => []);
-  for (const [k, list] of rects) {
-    const seen = new Set<number>();
-    for (const rect of list) for (const x of rect.cells) seen.add(x);
-    for (const x of seen) owners[x].push(k);
-  }
-  return owners;
-}
-
 /** Cells joined through edges without a border: the regions the borders drawn so far make. */
 export function regions(problem: ShikakuProblem, state: BoardState): number[][] {
   const { grid } = problem;
@@ -138,4 +98,16 @@ export function regions(problem: ShikakuProblem, state: BoardState): number[][] 
     result.push(cells);
   }
   return result;
+}
+
+const engines = new WeakMap<ShikakuProblem, ShikakuEngine>();
+
+/** The compiled engine for the problem, made once. */
+export function engineOf(problem: ShikakuProblem): ShikakuEngine {
+  let engine = engines.get(problem);
+  if (!engine) {
+    engine = new ShikakuEngine(problem.grid.cols, problem.grid.rows, Int32Array.from(problem.clues));
+    engines.set(problem, engine);
+  }
+  return engine;
 }

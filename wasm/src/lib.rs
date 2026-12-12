@@ -2,7 +2,9 @@
 //! `src/core/native.ts`. Each puzzle is a class taking its problem, whose methods take the board.
 
 mod engine;
+mod grid;
 mod lightup;
+mod shikaku;
 
 use engine::{Candidate, Puzzle, State};
 use wasm_bindgen::prelude::*;
@@ -83,3 +85,31 @@ impl LightUpEngine {
 }
 
 puzzle_engine!(LightUpEngine, lightup::TECHNIQUE_IDS);
+
+#[wasm_bindgen]
+pub struct ShikakuEngine(shikaku::Shikaku);
+
+#[wasm_bindgen]
+impl ShikakuEngine {
+    #[wasm_bindgen(constructor)]
+    pub fn new(cols: usize, rows: usize, clues: Vec<i32>) -> ShikakuEngine {
+        ShikakuEngine(shikaku::Shikaku::new(cols, rows, clues))
+    }
+
+    /// The rule the board breaks and the cell where, or nothing.
+    #[wasm_bindgen(js_name = brokenBy)]
+    pub fn broken_by(&self, cells: &[u8], edges: &[u8]) -> Vec<i32> {
+        match self.0.broken_by(&state(cells, edges)) {
+            Some((rule, at)) => vec![rule, at as i32],
+            None => vec![],
+        }
+    }
+
+    /// Why the edge is worth assuming: whether a clue reaches it, then the clue and its ways.
+    #[wasm_bindgen(js_name = candidateInfo)]
+    pub fn candidate_info(&self, cells: &[u8], edges: &[u8], edge: usize) -> Vec<i32> {
+        self.0.info_of(&state(cells, edges), edge)
+    }
+}
+
+puzzle_engine!(ShikakuEngine, shikaku::TECHNIQUE_IDS);
