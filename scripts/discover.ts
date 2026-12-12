@@ -3,7 +3,7 @@
  * the steps are made of: which kinds of rule instances they combine, and what knowledge of the
  * elements they rely on, to find out the techniques of a puzzle and what a player needs to note.
  *
- *   node scripts/discover.ts [--level=3] [--global-level=2] [--rederive=2] [--steps] url... | @file...
+ *   node scripts/discover.ts [--level=3] [--global-level=2] [--rederive=2] [--scope=12] [--global-scope=8] [--steps] [--forms] url... | @file...
  *
  * A file lists puzzles one per line, the first word that is a puzzle URL being taken.
  *
@@ -16,14 +16,17 @@ import { readFileSync } from "node:fs";
 import { Grid } from "../src/core/grid.ts";
 import { parsePzprUrl } from "../src/core/pzpr-url.ts";
 import { decodeHashi } from "../src/puzzles/hashi/model.ts";
-import { bit, fullMasks, maskName, popcount, rederivable, trace, type ConstraintModel, type Fact, type Step } from "./discovery/engine.ts";
+import { allowedByOne, bit, fullMasks, maskName, popcount, rederivable, trace, type ConstraintModel, type Fact, type Step } from "./discovery/engine.ts";
 import { hashiModel } from "./discovery/hashi.ts";
+import { heyawakeModel } from "./discovery/heyawake.ts";
+import { decodeHeyawake } from "../src/puzzles/heyawake/model.ts";
 
 function modelOf(url: string): ConstraintModel | null {
   const parsed = parsePzprUrl(url);
   if (!parsed) return null;
   const grid = new Grid(parsed.cols, parsed.rows);
   if (parsed.pid === "hashikake") return hashiModel(decodeHashi(grid, parsed.body));
+  if (parsed.pid === "heyawake") return heyawakeModel(decodeHeyawake(grid, parsed.body));
   return null;
 }
 
@@ -43,31 +46,11 @@ function targetsOf(args: string[]): { name: string; url: string }[] {
  * The values one rule instance alone allows the element, from what the board shows of the others:
  * by default only the decided elements, or else as a notation records them.
  */
-function seenAtOnce(model: ConstraintModel, masks: Uint8Array, element: number, recorded?: (mask: number) => number): number {
+function seenAtOnce(model: ConstraintModel, masks: Uint8Array, element: number, maxScope: number, recorded?: (mask: number) => number): number {
   const full = bit(model.values.length) - 1;
-  const shown = (e: number) => (recorded ? recorded(masks[e]) : popcount(masks[e]) === 1 ? masks[e] : full);
-  let allowed = recorded ? recorded(masks[element]) : full;
-  for (const constraint of model.constraints) {
-    if (!constraint.scope.includes(element)) continue;
-    const scope = constraint.scope;
-    const options = scope.map((e) => (e !== element ? shown(e) : full));
-    let support = 0;
-    const values = new Array<number>(scope.length);
-    const walk = (i: number) => {
-      if (i === scope.length) {
-        if (constraint.holds(values.map((v) => model.values[v]))) support |= bit(values[scope.indexOf(element)]);
-        return;
-      }
-      for (let v = 0; v < model.values.length; v++) {
-        if (!(options[i] & bit(v))) continue;
-        values[i] = v;
-        walk(i + 1);
-      }
-    };
-    walk(0);
-    allowed &= support;
-  }
-  return allowed;
+  const shown = Uint8Array.from(masks, (m) => (recorded ? recorded(m) : popcount(m) === 1 ? m : full));
+  if (!recorded) shown[element] = full;
+  return allowedByOne(model, shown, element, maxScope);
 }
 
 /** What a step needs to know of each element, as the mask of values it is known to be among. */
@@ -99,12 +82,16 @@ if (import.meta.main) {
   const option = (name: string) => args.find((a) => a.startsWith(`--${name}=`))?.split("=")[1];
   const maxLevel = Number(option("level") ?? 3);
   const maxGlobalLevel = Number(option("global-level") ?? 2);
+  const maxScope = Number(option("scope") ?? 12);
+  const maxGlobalScope = Number(option("global-scope") ?? 8);
   const showSteps = args.includes("--steps");
   const signatures = new Map<string, number>();
   const knowledgeKinds = new Map<string, number>();
   const hiddenOrigins = new Map<string, number>();
   const missing = new Map<string, number>();
   const missingAgain = new Map<string, number>();
+  const forms = new Map<string, number>();
+  const formExample = new Map<string, string>();
   const rederive = Number(option("rederive") ?? 2);
   let needed = 0;
   let solved = 0;
@@ -114,9 +101,13 @@ if (import.meta.main) {
     if (!model) continue;
     total++;
     const start = performance.now();
-    const result = trace(model, fullMasks(model), { maxLevel, maxGlobalLevel });
+    const result = trace(model, fullMasks(model), { maxLevel, maxGlobalLevel, maxScope, maxGlobalScope });
     if (result.solved) solved++;
     const left = [...result.masks].filter((m) => popcount(m) > 1).length;
+    const valueOf = (e: number) => model.values[Math.log2(result.masks[e])];
+    if (result.solved && (!model.constraints.every((c) => c.holds(c.scope.map(valueOf))) || model.globals.some((g) => g.broken(result.masks)))) {
+      console.log(`WRONG: the board solved breaks a rule, so the model is wrong  ${name}`);
+    }
     console.log(`${result.broken ? "BROKEN" : result.solved ? "solved" : `stuck (${left} left)`}  ${result.steps.length} steps  ${Math.round(performance.now() - start)} ms  ${name}`);
     const origin = new Map<string, string>();
     for (const step of result.steps) {
@@ -126,11 +117,11 @@ if (import.meta.main) {
         const parts: string[] = [];
         for (const [element, mask] of knowledge(model, step.needs[i])) {
           const before = step.before[element];
-          const how = popcount(before) === 1 ? "decided" : (seenAtOnce(model, step.before, element) & ~mask) === 0 ? "visible" : "hidden";
+          const how = popcount(before) === 1 ? "decided" : (seenAtOnce(model, step.before, element, maxScope) & ~mask) === 0 ? "visible" : "hidden";
           count(knowledgeKinds, `${maskName(model, mask)} ${how}`);
           needed++;
           for (const [notation, recorded] of Object.entries(model.notations ?? {})) {
-            if ((seenAtOnce(model, step.before, element, recorded) & ~mask) === 0) continue;
+            if ((seenAtOnce(model, step.before, element, maxScope, recorded) & ~mask) === 0) continue;
             count(missing, `${notation.padEnd(28)} ${maskName(model, mask)}`);
             if (rederive > 0) {
               const shown = step.before.map(recorded);
@@ -141,12 +132,20 @@ if (import.meta.main) {
           if (how === "hidden") count(hiddenOrigins, `${maskName(model, mask)} from ${[...new Set(from)].join(" & ")}`);
           parts.push(`${model.elementName(element)}∈${maskName(model, mask)}(${how}${how === "hidden" ? ` from ${from.join(" & ")}` : ""})`);
         }
+        const known = [...knowledge(model, step.needs[i])].map(([element, mask]) => `${maskName(model, mask)}${popcount(step.before[element]) === 1 ? "" : "*"}`).sort();
+        const form = `${step.constraints.map((c) => model.constraints[c].label).sort().join(" + ")}${step.globals ? " + connectivity" : ""} | knowing ${known.join(" ") || "nothing"} | rules out ${model.values[fact.value]}`;
+        count(forms, form);
+        if (!formExample.has(form)) formExample.set(form, `${name}: ${model.elementName(fact.element)} by ${step.constraints.map((c) => model.constraints[c].name).join(", ")}`);
         if (showSteps) {
           console.log(`    ${sig}: ${model.elementName(fact.element)}≠${model.values[fact.value]} by ${step.constraints.map((c) => model.constraints[c].name).join(", ")} needs ${parts.join(" ") || "nothing"}`);
         }
       });
       for (const fact of step.ruledOut) origin.set(`${fact.element}:${fact.value}`, sig);
     }
+  }
+  if (args.includes("--forms")) {
+    console.log("\nforms of steps (* marks knowledge of an undecided element):");
+    for (const [form, n] of [...forms].sort((a, b) => b[1] - a[1])) console.log(`  ${String(n).padStart(5)}  ${form}\n         e.g. ${formExample.get(form)}`);
   }
   console.log(`\n${solved} of ${total} solved\n\nsteps by kind:\n${table(signatures)}\n\nknowledge the steps need, by what is known and how:\n${table(knowledgeKinds)}\n\nhidden knowledge by the steps it comes from:\n${table(hiddenOrigins)}\n\nof ${needed} pieces of knowledge needed, those that each notation neither records nor shows through one rule instance:\n${table(missing)}\n\nof those, the ones steps up to level ${rederive} do not tell again from what the notation records:\n${table(missingAgain)}`);
 }

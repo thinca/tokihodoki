@@ -122,3 +122,15 @@ Collect them in this order.
    - Look at the boards where the hints fall back on assumptions or stop (ヒントで進める in debug mode shows them), and find the reasoning a player would use there.
    - Then look for its name and source.
 4. Classify each as a basic rule or a pattern, give patterns an example, and check the texts against [Writing hints](docs/hint-guidelines.md).
+
+### Finding techniques from the rules
+
+For a puzzle with few published explanations, `node scripts/discover.ts <url...> | @<file>` finds how it can be solved from its rules alone, to tell what its techniques are and what its players need to mark.
+State the puzzle for it in `scripts/discovery/<puzzle>.ts` as elements taking a few values, rules split into instances over a few elements (an island's number, two cells side by side), and rules over the whole board (connectivity); `scripts/discovery/engine.ts` tells how.
+It solves each puzzle in the smallest steps available: a step combines as few rule instances as it can, as a player takes the simplest reasoning first, and for each step it cuts down what it needs to know to a minimal set.
+
+- `steps by kind` tells which combinations of rule instances solving takes: those of one instance are the basic rules, and frequent combinations are candidates for patterns. `--forms` lists them by form, with an example of each.
+- `knowledge the steps need` tells what is known of the elements the steps rely on, while they are still undecided: knowledge that no single rule instance shows from the decided elements is what a player has to note down.
+- Each notation given with the model is a way the board could record what is known (as bridges drawn for "at least" and crosses for none); the count of what each neither records nor shows again within `--rederive` levels tells which marks the puzzle's input needs.
+
+Raise `--level`, `--global-level` and `--scope` for harder puzzles, at the cost of time; where it stops, the puzzle needs reasoning larger than that, or an assumption.

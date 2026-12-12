@@ -32,11 +32,12 @@ export function hashiModel(problem: HashiProblem): ConstraintModel {
       kind: "island",
       scope,
       name: `island ${at(island)}=${clue === -2 ? "?" : clue}`,
+      label: `island ${clue === -2 ? "?" : clue}/${scope.length}`,
       holds: clue === -2 ? (values) => values.some((v) => v > 0) : (values) => values.reduce((a, b) => a + b, 0) === clue,
     });
   });
   for (const [h, v] of crossings) {
-    constraints.push({ kind: "crossing", scope: [h, v], name: `crossing of ${linkName(h)} and ${linkName(v)}`, holds: ([a, b]) => a === 0 || b === 0 });
+    constraints.push({ kind: "crossing", scope: [h, v], name: `crossing of ${linkName(h)} and ${linkName(v)}`, label: "crossing", holds: ([a, b]) => a === 0 || b === 0 });
   }
   function linkName(link: number): string {
     return `${at(links[link].from)}-${at(links[link].to)}`;

@@ -22,8 +22,15 @@ export interface LocalConstraint {
   scope: number[];
   /** Whether values of the scope, in its order, satisfy it. */
   holds(values: number[]): boolean;
+  /**
+   * Whether values of some of the scope, -1 for the others, may still satisfy it, to cut the
+   * assignments tried short. Without it, the constraint is checked once all are assigned.
+   */
+  possible?(values: number[]): boolean;
   /** A short name to tell where it is, as "island (3,4)". */
   name: string;
+  /** What it is regardless of where, to group steps of the same form, as "island 3/2" for a 3 with two links. */
+  label: string;
 }
 
 export interface GlobalRule {
@@ -84,6 +91,8 @@ export interface TraceOptions {
   maxGlobalLevel?: number;
   /** The most undecided elements a step tries all assignments of, as a player cannot either. */
   maxScope?: number;
+  /** The same for steps with the global rules, which look at the whole board for each assignment. */
+  maxGlobalScope?: number;
 }
 
 const bit = (i: number) => 1 << i;
@@ -108,13 +117,16 @@ function scopeOf(model: ConstraintModel, constraints: number[]): number[] {
  */
 function supported(model: ConstraintModel, masks: Uint8Array, constraints: number[], scope: number[], globals: boolean): number[] | null {
   const position = new Map(scope.map((e, i) => [e, i]));
-  // Each constraint is checked once its last element is assigned.
+  // Each constraint is checked once its last element is assigned, and before as far as it can be.
   const due: number[][] = scope.map(() => []);
+  const early: number[][] = scope.map(() => []);
   for (const c of constraints) {
-    const last = Math.max(...model.constraints[c].scope.map((e) => position.get(e)!));
+    const at = model.constraints[c].scope.map((e) => position.get(e)!);
+    const last = Math.max(...at);
     due[last].push(c);
+    if (model.constraints[c].possible) for (const i of new Set(at)) if (i < last) early[i].push(c);
   }
-  const values = new Array<number>(scope.length).fill(0);
+  const values = new Array<number>(scope.length).fill(-1);
   const support = new Array<number>(scope.length).fill(0);
   const work = globals ? masks.slice() : masks;
   let any = false;
@@ -140,8 +152,17 @@ function supported(model: ConstraintModel, masks: Uint8Array, constraints: numbe
           break;
         }
       }
+      for (const c of early[i]) {
+        if (!ok) break;
+        const constraint = model.constraints[c];
+        ok = constraint.possible!(constraint.scope.map((e) => {
+          const v = values[position.get(e)!];
+          return v < 0 ? -1 : model.values[v];
+        }));
+      }
       if (ok) walk(i + 1);
     }
+    values[i] = -1;
   };
   walk(0);
   return any ? support : null;
@@ -159,22 +180,46 @@ function stillRuledOut(model: ConstraintModel, masks: Uint8Array, constraints: n
  * A minimal set of the facts known before that the step needs to rule out the value: each fact is
  * dropped in turn, giving the value back, when the value stays ruled out without it.
  */
-function neededFacts(model: ConstraintModel, masks: Uint8Array, constraints: number[], scope: number[], globals: boolean, target: Fact): Fact[] {
-  const full = bit(model.values.length) - 1;
-  const relevant = globals ? Array.from({ length: model.elementCount }, (_, e) => e) : scope;
-  const relaxed = masks.slice();
-  const needed: Fact[] = [];
-  for (const e of relevant) {
+function neededFacts(model: ConstraintModel, masks: Uint8Array, constraints: number[], scope: number[], globals: boolean, target: Fact, maxScope: number): Fact[] {
+  const inScope = new Set(scope);
+  const elements = globals ? [...scope, ...Array.from({ length: model.elementCount }, (_, e) => e).filter((e) => !inScope.has(e))] : scope;
+  const facts: Fact[] = [];
+  for (const e of elements) {
     for (let v = 0; v < model.values.length; v++) {
-      if (relaxed[e] & bit(v) || !(full & bit(v))) continue;
-      if (e === target.element && v === target.value) continue;
-      relaxed[e] |= bit(v);
-      if (stillRuledOut(model, relaxed, constraints, scope, globals, target)) continue;
-      relaxed[e] &= ~bit(v);
-      needed.push({ element: e, value: v });
+      if (masks[e] & bit(v) || (e === target.element && v === target.value)) continue;
+      facts.push({ element: e, value: v });
     }
   }
-  return needed;
+  const relaxed = masks.slice();
+  const kept = facts.map(() => true);
+  const open = () => scope.filter((e) => popcount(relaxed[e]) > 1).length;
+  // Whole runs of facts are given back at once, halving those that cannot be, as most facts of a
+  // step with the global rules lie far from it. A fact is kept when giving it back would leave
+  // more elements open than a step takes, as no player would reason over them all either.
+  const leaveOut = (from: number, to: number) => {
+    for (let i = from; i < to; i++) relaxed[facts[i].element] |= bit(facts[i].value);
+    if (open() > maxScope) {
+      for (let i = from; i < to; i++) relaxed[facts[i].element] &= ~bit(facts[i].value);
+      if (to - from > 1) {
+        const middle = (from + to) >> 1;
+        leaveOut(from, middle);
+        leaveOut(middle, to);
+      }
+      return;
+    }
+    if (stillRuledOut(model, relaxed, constraints, scope, globals, target)) {
+      kept.fill(false, from, to);
+      return;
+    }
+    for (let i = from; i < to; i++) relaxed[facts[i].element] &= ~bit(facts[i].value);
+    if (to - from > 1) {
+      const middle = (from + to) >> 1;
+      leaveOut(from, middle);
+      leaveOut(middle, to);
+    }
+  };
+  if (facts.length > 0) leaveOut(0, facts.length);
+  return facts.filter((_, i) => kept[i]);
 }
 
 /** The sets of `size` local constraints joined through shared elements, each sorted. */
@@ -213,7 +258,7 @@ function stepsAt(model: ConstraintModel, masks: Uint8Array, level: number, globa
     });
     if (ruledOut.length === 0) return null;
     for (const f of ruledOut) taken.add(`${f.element}:${f.value}`);
-    steps.push({ level, constraints, globals, ruledOut, needs: ruledOut.map((f) => neededFacts(model, masks, constraints, scope, globals, f)), before });
+    steps.push({ level, constraints, globals, ruledOut, needs: ruledOut.map((f) => neededFacts(model, masks, constraints, scope, globals, f, maxScope)), before });
     return null;
   };
   if (level === 0) {
@@ -234,7 +279,7 @@ function stepsAt(model: ConstraintModel, masks: Uint8Array, level: number, globa
 
 /** Solves the puzzle in the smallest steps available at each point, from `initial` masks. */
 export function trace(model: ConstraintModel, initial: Uint8Array, options: TraceOptions = {}): Trace {
-  const { maxLevel = 3, maxGlobalLevel = 2, maxScope = 12 } = options;
+  const { maxLevel = 3, maxGlobalLevel = 2, maxScope = 12, maxGlobalScope = 8 } = options;
   const of: number[][] = Array.from({ length: model.elementCount }, () => []);
   model.constraints.forEach((c, i) => c.scope.forEach((e) => of[e].push(i)));
   const setsBySize: number[][][] = [[]];
@@ -251,7 +296,7 @@ export function trace(model: ConstraintModel, initial: Uint8Array, options: Trac
   for (;;) {
     let progressed = false;
     for (const [level, globals] of ladder) {
-      const found = stepsAt(model, masks, level, globals, setsBySize[level] ?? [], maxScope);
+      const found = stepsAt(model, masks, level, globals, setsBySize[level] ?? [], globals ? maxGlobalScope : maxScope);
       if (found === "broken") return { steps, masks, solved: false, broken: true };
       if (found.length === 0) continue;
       for (const step of found) {
@@ -287,6 +332,22 @@ export function rederivable(model: ConstraintModel, masks: Uint8Array, element: 
       }
     }
   }
+  return allowed;
+}
+
+/**
+ * The values each local constraint over the element allows it, one at a time, from the masks:
+ * what a player sees at once. Constraints with more open elements than `maxScope` tell nothing.
+ */
+export function allowedByOne(model: ConstraintModel, masks: Uint8Array, element: number, maxScope: number): number {
+  let allowed = masks[element];
+  model.constraints.forEach((constraint, c) => {
+    if (!constraint.scope.includes(element)) return;
+    const scope = scopeOf(model, [c]);
+    if (scope.filter((e) => popcount(masks[e]) > 1).length > maxScope) return;
+    const support = supported(model, masks, [c], scope, false);
+    allowed &= support ? support[scope.indexOf(element)] : 0;
+  });
   return allowed;
 }
 
