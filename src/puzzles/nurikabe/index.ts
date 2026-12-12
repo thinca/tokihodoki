@@ -1,60 +1,26 @@
 import { Grid } from "../../core/grid.ts";
+import { nativeSearch } from "../../core/native.ts";
 import { decodeNumber16 } from "../../core/pzpr-url.ts";
-import type { AssumptionCandidate, BoardState, Change, CheckResult, Highlight, Contradiction, PuzzleDefinition } from "../../core/types.ts";
-import { FEW_WAYS, answerClass, cellHighlights, createCellToggleInput, drawGridLines, labeled, sortByKey } from "../common.ts";
-import {
-  BLACK,
-  UNKNOWN,
-  WHITE,
-  blocks2x2,
-  findRegions,
-  hasClue,
-  reachableCells,
-  requiredSize,
-  type NurikabeProblem,
-  type Regions,
-} from "./model.ts";
+import type { BoardState, Change, CheckResult, Highlight, Contradiction, PuzzleDefinition } from "../../core/types.ts";
+import { FEW_WAYS, answerClass, cellHighlights, createCellToggleInput, drawGridLines, labeled } from "../common.ts";
+import { BLACK, UNKNOWN, WHITE, blocks2x2, engineOf, findRegions, hasClue, requiredSize, type NurikabeProblem } from "./model.ts";
 import { nurikabeTechniques } from "./techniques.ts";
 import { solveNurikabe } from "./solver.ts";
 
+/** In the order the compiled engine numbers the rules it finds broken. */
+const CONTRADICTION_MESSAGES = [
+  "黒マスが 2×2 のかたまりになっています。",
+  "1 つのシマに数字が 2 つ以上あります。",
+  "シマが数字より大きくなっています。",
+  "数字のないシマが閉じ込められています。",
+  "シマが数字の大きさまで広がれません。",
+  "黒マスが分断されています。",
+  "この白マスにはどのシマも届きません。",
+];
+
 function findContradiction(problem: NurikabeProblem, state: BoardState): Contradiction | null {
-  for (const block of blocks2x2(problem)) {
-    if (block.every((c) => state.cells[c] === BLACK)) {
-      return { message: "黒マスが 2×2 のかたまりになっています。", highlights: cellHighlights(block, "error") };
-    }
-  }
-  const whites = findRegions(problem, state, WHITE);
-  for (const region of whites.list) {
-    if (region.clues.length > 1) {
-      return { message: "1 つのシマに数字が 2 つ以上あります。", highlights: cellHighlights(region.cells, "error") };
-    }
-    const size = requiredSize(problem, region);
-    if (size !== null && region.cells.length > size) {
-      return { message: "シマが数字より大きくなっています。", highlights: cellHighlights(region.cells, "error") };
-    }
-    if (region.exits.length === 0) {
-      if (region.clues.length === 0) {
-        return { message: "数字のないシマが閉じ込められています。", highlights: cellHighlights(region.cells, "error") };
-      }
-      if (size !== null && region.cells.length < size) {
-        return { message: "シマが数字の大きさまで広がれません。", highlights: cellHighlights(region.cells, "error") };
-      }
-    }
-  }
-  const blacks = findRegions(problem, state, BLACK);
-  if (blacks.list.length > 1) {
-    const isolated = blacks.list.find((r) => r.exits.length === 0);
-    if (isolated) {
-      return { message: "黒マスが分断されています。", highlights: cellHighlights(isolated.cells, "error") };
-    }
-  }
-  const reachable = reachableCells(problem, state, whites);
-  for (const region of whites.list) {
-    if (region.clues.length === 0 && !region.cells.some((c) => reachable[c])) {
-      return { message: "この白マスにはどのシマも届きません。", highlights: cellHighlights(region.cells, "error") };
-    }
-  }
-  return null;
+  const [rule, ...cells] = engineOf(problem).brokenBy(Uint8Array.from(state.cells));
+  return rule === undefined ? null : { message: CONTRADICTION_MESSAGES[rule], highlights: cellHighlights(cells, "error") };
 }
 
 function check(problem: NurikabeProblem, state: BoardState): CheckResult {
@@ -84,58 +50,35 @@ function check(problem: NurikabeProblem, state: BoardState): CheckResult {
   return { solved: errors.length === 0, errors };
 }
 
-interface AssumptionInfo {
-  /** Smaller comes first. */
-  key: number[];
-  reason: { message: string; highlights: Highlight[] } | null;
-}
-
-/** How promising a cell is to assume, as a player would see it: next to islands with few ways to grow first. */
-function assumptionInfo(problem: NurikabeProblem, state: BoardState, whites: Regions, cell: number): AssumptionInfo {
-  const { grid } = problem;
-  const adjacent = [...new Set(grid.cellNeighbors[cell].map((n) => whites.of[n]).filter((id) => id >= 0))].map((id) => whites.list[id]);
-  const growing = adjacent
-    .map((region) => ({ region, need: (requiredSize(problem, region) ?? 0) - region.cells.length }))
-    .filter(({ need }) => need > 0)
-    .sort((a, b) => a.region.exits.length - b.region.exits.length || a.need - b.need)[0];
-  const stray = adjacent.find((region) => region.clues.length === 0);
-  const blacks = grid.cellNeighbors[cell].filter((n) => state.cells[n] === BLACK).length;
-  const other = stray
-    ? {
-        message: "数字につながっていない白マス A に隣り合っています。A がどのシマとつながるかが決め手になる場所です。",
-        highlights: labeled("A", cellHighlights(stray.cells, "reason")),
-      }
-    : blacks > 0
-      ? { message: "黒マスのかたまりに接しています。黒マスのつながり方や 2×2 のかたまりに関わる場所です。", highlights: [] }
-      : null;
-  if (growing) {
-    const { region, need } = growing;
+/**
+ * Why the cell is worth assuming, from what the compiled engine ordered the candidates by: the
+ * island it may grow with (its need, exits and cells), the white cells without a number next to
+ * it, and how many black cells it touches.
+ */
+function describeAssumption(problem: NurikabeProblem, state: BoardState, assumption: Change): { message: string; highlights: Highlight[] } | null {
+  const info = [...engineOf(problem).candidateInfo(Uint8Array.from(state.cells), assumption.index)];
+  const [need, exits, count] = info;
+  const island = info.slice(3, 3 + count);
+  const strayCount = info[3 + count];
+  const stray = info.slice(4 + count, 4 + count + strayCount);
+  const blacks = info[4 + count + strayCount];
+  if (count > 0 && exits <= FEW_WAYS) {
     return {
-      key: [0, region.exits.length, need],
-      reason:
-        region.exits.length <= FEW_WAYS
-          ? {
-              message: `隣のシマ A はあと ${need} マス必要で、広がれる先は ${region.exits.length} か所しかありません。シマの広がり方が限られている場所は、仮定を試しやすい場所です。`,
-              highlights: labeled("A", cellHighlights(region.cells, "reason")),
-            }
-          : other,
+      message: `隣のシマ A はあと ${need} マス必要で、広がれる先は ${exits} か所しかありません。シマの広がり方が限られている場所は、仮定を試しやすい場所です。`,
+      highlights: labeled("A", cellHighlights(island, "reason")),
     };
   }
-  if (stray) return { key: [1, stray.exits.length], reason: other };
-  return { key: [2, -blacks], reason: other };
+  if (strayCount > 0) {
+    return {
+      message: "数字につながっていない白マス A に隣り合っています。A がどのシマとつながるかが決め手になる場所です。",
+      highlights: labeled("A", cellHighlights(stray, "reason")),
+    };
+  }
+  if (blacks > 0) return { message: "黒マスのかたまりに接しています。黒マスのつながり方や 2×2 のかたまりに関わる場所です。", highlights: [] };
+  return null;
 }
 
-function assumptionCandidates(problem: NurikabeProblem, state: BoardState): AssumptionCandidate[] {
-  const whites = findRegions(problem, state, WHITE);
-  return sortByKey(
-    Array.from({ length: problem.grid.cellCount }, (_, c) => c).filter((c) => state.cells[c] === UNKNOWN),
-    (c) => assumptionInfo(problem, state, whites, c).key,
-  ).map((cell) => ({ layer: "cells", index: cell, values: [BLACK, WHITE] }));
-}
-
-function describeAssumption(problem: NurikabeProblem, state: BoardState, assumption: Change) {
-  return assumptionInfo(problem, state, findRegions(problem, state, WHITE), assumption.index).reason;
-}
+const search = nativeSearch<NurikabeProblem>(engineOf, () => [BLACK, WHITE]);
 
 export const nurikabe: PuzzleDefinition<NurikabeProblem> = {
   id: "nurikabe",
@@ -170,8 +113,9 @@ export const nurikabe: PuzzleDefinition<NurikabeProblem> = {
   techniques: nurikabeTechniques,
   findContradiction,
   check,
-  assumptionCandidates,
+  assumptionCandidates: search.candidates,
   describeAssumption,
+  native: search,
   solveAnswer: solveNurikabe,
   completeSolution(_problem, state) {
     return { cells: state.cells.map((v) => (v === UNKNOWN ? WHITE : v)), edges: state.edges.slice(), notes: state.notes.slice() };

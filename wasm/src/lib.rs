@@ -4,6 +4,7 @@
 mod engine;
 mod grid;
 mod lightup;
+mod nurikabe;
 mod shikaku;
 
 use engine::{Candidate, Puzzle, State};
@@ -113,3 +114,31 @@ impl ShikakuEngine {
 }
 
 puzzle_engine!(ShikakuEngine, shikaku::TECHNIQUE_IDS);
+
+#[wasm_bindgen]
+pub struct NurikabeEngine(nurikabe::Nurikabe);
+
+#[wasm_bindgen]
+impl NurikabeEngine {
+    #[wasm_bindgen(constructor)]
+    pub fn new(cols: usize, rows: usize, clues: Vec<i32>) -> NurikabeEngine {
+        NurikabeEngine(nurikabe::Nurikabe::new(cols, rows, clues))
+    }
+
+    /// The rule the board breaks and the cells where, or nothing.
+    #[wasm_bindgen(js_name = brokenBy)]
+    pub fn broken_by(&self, cells: &[u8]) -> Vec<i32> {
+        match self.0.broken_by(cells) {
+            Some((rule, at)) => std::iter::once(rule).chain(at.into_iter().map(|c| c as i32)).collect(),
+            None => vec![],
+        }
+    }
+
+    /// Why the cell is worth assuming, laid out as `Nurikabe::candidate_info` tells.
+    #[wasm_bindgen(js_name = candidateInfo)]
+    pub fn candidate_info(&self, cells: &[u8], cell: usize) -> Vec<i32> {
+        self.0.info_of(cells, cell)
+    }
+}
+
+puzzle_engine!(NurikabeEngine, nurikabe::TECHNIQUE_IDS);
