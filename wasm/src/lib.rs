@@ -3,6 +3,7 @@
 
 mod engine;
 mod grid;
+mod heyawake;
 mod lightup;
 mod nurikabe;
 mod shikaku;
@@ -195,3 +196,30 @@ impl SlitherEngine {
 }
 
 puzzle_engine!(SlitherEngine, slither::TECHNIQUE_IDS);
+
+#[wasm_bindgen]
+pub struct HeyawakeEngine(heyawake::Heyawake);
+
+#[wasm_bindgen]
+impl HeyawakeEngine {
+    /// `rooms` gives the room of each cell, `clues` the clue of each room and `borders` the edges
+    /// on room borders.
+    #[wasm_bindgen(constructor)]
+    pub fn new(cols: usize, rows: usize, rooms: Vec<i32>, clues: Vec<i32>, borders: Vec<i32>) -> HeyawakeEngine {
+        HeyawakeEngine(heyawake::Heyawake::new(cols, rows, rooms, clues, borders))
+    }
+
+    /// The rule the board breaks, laid out as `Heyawake::broken_by` tells, or nothing.
+    #[wasm_bindgen(js_name = brokenBy)]
+    pub fn broken_by(&self, cells: &[u8]) -> JsValue {
+        to_js(&self.0.broken_by(cells))
+    }
+
+    /// Why the cell is worth assuming, laid out as `Heyawake::candidate_info` tells.
+    #[wasm_bindgen(js_name = candidateInfo)]
+    pub fn candidate_info(&self, cells: &[u8], cell: usize) -> Vec<i32> {
+        self.0.info_of(cells, cell)
+    }
+}
+
+puzzle_engine!(HeyawakeEngine, heyawake::TECHNIQUE_IDS);

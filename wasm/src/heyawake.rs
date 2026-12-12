@@ -1,0 +1,1667 @@
+//! Heyawake (へやわけ): the techniques of `src/puzzles/heyawake/techniques.ts`, the rules the board
+//! breaks and the candidates to assume. Cells, pairs and walls are found in the same order as there.
+
+use crate::engine::{cell, sort_by_key, Candidate, Puzzle, Raw, State, Technique, CELLS};
+use crate::grid::Grid;
+
+const UNKNOWN: u8 = 0;
+const BLACK: u8 = 1;
+const WHITE: u8 = 2;
+
+const MAX_PLACEMENTS: usize = 20000;
+/// Ways to place black cells in a room that a hint goes through one by one.
+const MAX_CHECKED_WAYS: usize = 3;
+/// Ways to place black cells in a room that a contradiction goes through one by one.
+const MAX_CHECKED_PLACEMENTS: usize = 3;
+/// Groups larger than this that are not a single line are not searched for their most black cells.
+const MAX_SEARCHED_GROUP: usize = 16;
+
+const AROUND: [(i64, i64); 8] = [(-1, -1), (-1, 0), (-1, 1), (0, 1), (1, 1), (1, 0), (1, -1), (0, -1)];
+
+struct Room {
+    cells: Vec<usize>,
+    /// -1: no clue, -2: "?", otherwise the number of shaded cells.
+    clue: i32,
+}
+
+/// A row or a column, with whether a room border lies after each of its cells.
+struct Line {
+    cells: Vec<usize>,
+    bordered: Vec<bool>,
+}
+
+pub struct Heyawake {
+    grid: Grid,
+    rooms: Vec<Room>,
+    room_of: Vec<usize>,
+    border: Vec<bool>,
+    lines: Vec<Line>,
+    line_of: [Vec<usize>; 2],
+    position_of: [Vec<usize>; 2],
+}
+
+type Pair = (usize, usize);
+
+/// A way to place black cells that breaks a rule beyond the room: 0 for white cells through three
+/// rooms, 1 for white cells cut apart, with where.
+struct Broken {
+    kind: i32,
+    cells: Vec<usize>,
+}
+
+/// What a way to place the black cells of a room decides outside it, in the order found.
+struct Forced {
+    beside: Vec<usize>,
+    cutting: Vec<usize>,
+    running: Vec<usize>,
+}
+
+struct Blackened {
+    cells: Vec<u8>,
+    blacks: Vec<usize>,
+    /// The black cell, the white cell it made, and the other cell of the pair made black.
+    causes: Vec<(usize, usize, usize)>,
+}
+
+fn ints(cells: &[usize]) -> Vec<i32> {
+    cells.iter().map(|&c| c as i32).collect()
+}
+
+fn raw(changes: Vec<(usize, u8)>, facts: Vec<Vec<i32>>) -> Raw {
+    Raw { changes: changes.into_iter().map(|(c, v)| cell(c, v)).collect(), reasons: vec![], facts }
+}
+
+fn set_all(cells: &[usize], value: u8) -> Vec<(usize, u8)> {
+    cells.iter().map(|&c| (c, value)).collect()
+}
+
+fn push_once(list: &mut Vec<usize>, value: usize) {
+    if !list.contains(&value) {
+        list.push(value);
+    }
+}
+
+fn binomial(n: usize, k: usize) -> f64 {
+    let mut result = 1.0;
+    for i in 1..=k {
+        result = (result * (n as f64 - k as f64 + i as f64)) / i as f64;
+    }
+    result
+}
+
+fn key(a: usize, b: usize) -> Pair {
+    (a.min(b), a.max(b))
+}
+
+struct UnionFind(Vec<usize>);
+
+impl UnionFind {
+    fn new(n: usize) -> UnionFind {
+        UnionFind((0..n).collect())
+    }
+
+    fn find(&self, mut x: usize) -> usize {
+        while self.0[x] != x {
+            x = self.0[x];
+        }
+        x
+    }
+
+    fn join(&mut self, x: usize, y: usize) {
+        let (a, b) = (self.find(x), self.find(y));
+        self.0[a] = b;
+    }
+}
+
+/// `pairWalls`: the walls of black cells and pairs.
+struct Walls<'a> {
+    h: &'a Heyawake,
+    s: &'a [u8],
+    pairs: &'a [Pair],
+    pairs_of: Vec<Vec<usize>>,
+    sets: UnionFind,
+}
+
+impl Walls<'_> {
+    /// The wall a cell around `cell` makes there, if any, as -1 for none.
+    fn at(&self, cell: usize, at: Option<usize>) -> i64 {
+        let n = self.h.grid.cell_count;
+        let Some(at) = at else { return self.sets.find(n + self.pairs.len()) as i64 };
+        if self.s[at] == BLACK {
+            return self.sets.find(at) as i64;
+        }
+        for &i in &self.pairs_of[at] {
+            let (a, b) = self.pairs[i];
+            if self.h.king_adjacent(cell, if a == at { b } else { a }) {
+                return self.sets.find(n + i) as i64;
+            }
+        }
+        -1
+    }
+}
+
+impl Heyawake {
+    /// `rooms` gives the room of each cell, numbered as the rooms are, and `borders` the edges on
+    /// room borders.
+    pub fn new(cols: usize, rows: usize, room_of: Vec<i32>, clues: Vec<i32>, borders: Vec<i32>) -> Heyawake {
+        let grid = Grid::new(cols, rows);
+        let mut rooms: Vec<Room> = clues.iter().map(|&clue| Room { cells: vec![], clue }).collect();
+        for (c, &r) in room_of.iter().enumerate() {
+            rooms[r as usize].cells.push(c);
+        }
+        let mut border = vec![false; grid.edge_count];
+        for &e in &borders {
+            border[e as usize] = true;
+        }
+        let n = grid.cell_count;
+        let mut lines = Vec::new();
+        let mut line_of = [vec![0; n], vec![0; n]];
+        let mut position_of = [vec![0; n], vec![0; n]];
+        let mut add = |axis: usize, cells: Vec<usize>, lines: &mut Vec<Line>| {
+            let mut bordered = vec![false; cells.len()];
+            for (i, &c) in cells.iter().enumerate() {
+                line_of[axis][c] = lines.len();
+                position_of[axis][c] = i;
+                if i + 1 < cells.len() && border[grid.edge_between(c, cells[i + 1]).unwrap()] {
+                    bordered[i] = true;
+                }
+            }
+            lines.push(Line { cells, bordered });
+        };
+        for r in 0..rows {
+            add(0, (0..cols).map(|c| r * cols + c).collect(), &mut lines);
+        }
+        for c in 0..cols {
+            add(1, (0..rows).map(|r| r * cols + c).collect(), &mut lines);
+        }
+        Heyawake { grid, rooms, room_of: room_of.into_iter().map(|r| r as usize).collect(), border, lines, line_of, position_of }
+    }
+
+    fn neighbors(&self, c: usize) -> &[usize] {
+        &self.grid.cell_neighbors[c]
+    }
+
+    fn at(&self, cell: usize, dr: i64, dc: i64) -> Option<usize> {
+        let (r, c) = self.grid.position(cell);
+        self.grid.cell_at(r as i64 + dr, c as i64 + dc)
+    }
+
+    fn on_border(&self, c: usize) -> bool {
+        let (r, col) = self.grid.position(c);
+        r == 0 || col == 0 || r + 1 == self.grid.rows || col + 1 == self.grid.cols
+    }
+
+    fn king_adjacent(&self, a: usize, b: usize) -> bool {
+        let (p, q) = (self.grid.position(a), self.grid.position(b));
+        a != b && p.0.abs_diff(q.0) <= 1 && p.1.abs_diff(q.1) <= 1
+    }
+
+    fn bordered(&self, a: usize, b: usize) -> bool {
+        self.border[self.grid.edge_between(a, b).unwrap()]
+    }
+
+    fn count_in(s: &[u8], cells: &[usize], value: u8) -> usize {
+        cells.iter().filter(|&&c| s[c] == value).count()
+    }
+
+    fn unknown_cells(s: &[u8], cells: &[usize]) -> Vec<usize> {
+        cells.iter().copied().filter(|&c| s[c] == UNKNOWN).collect()
+    }
+
+    /// Undecided cells of `cells` that no black cell touches.
+    fn open_cells(&self, s: &[u8], cells: &[usize]) -> Vec<usize> {
+        cells.iter().copied().filter(|&c| s[c] == UNKNOWN && self.neighbors(c).iter().all(|&n| s[n] != BLACK)).collect()
+    }
+
+    fn need(&self, s: &[u8], room: usize) -> i32 {
+        self.rooms[room].clue - Self::count_in(s, &self.rooms[room].cells, BLACK) as i32
+    }
+
+    /// `whiteRun`: the white cells straight through `cell`, taken as white, and the borders crossed.
+    fn white_run(&self, s: &[u8], cell: usize, horizontal: bool) -> (Vec<usize>, usize) {
+        let mut cells = vec![cell];
+        let mut borders = 0;
+        for dir in [-1i64, 1] {
+            let mut prev = cell;
+            for k in 1.. {
+                let next = if horizontal { self.at(cell, 0, dir * k) } else { self.at(cell, dir * k, 0) };
+                let Some(next) = next.filter(|&x| s[x] == WHITE) else { break };
+                if self.bordered(prev, next) {
+                    borders += 1;
+                }
+                cells.push(next);
+                prev = next;
+            }
+        }
+        (cells, borders)
+    }
+
+    /// `cuttingCells`, in the order found there.
+    fn cutting_cells(&self, s: &[u8]) -> Vec<usize> {
+        let n = self.grid.cell_count;
+        let total = s.iter().filter(|&&v| v == WHITE).count();
+        let Some(start) = s.iter().position(|&v| v == WHITE) else { return vec![] };
+        let mut order = vec![-1i64; n];
+        let mut low = vec![0i64; n];
+        let mut whites_below = vec![0usize; n];
+        let mut cuts: Vec<usize> = Vec::new();
+        let mut is_cut = vec![false; n];
+        let mut time = 0;
+        let mut stack: Vec<(usize, usize)> = vec![(start, 0)];
+        order[start] = time;
+        low[start] = time;
+        time += 1;
+        whites_below[start] = 1;
+        while let Some(&(c, next)) = stack.last() {
+            let neighbors = &self.grid.cell_neighbors[c];
+            if next < neighbors.len() {
+                let m = neighbors[next];
+                stack.last_mut().unwrap().1 += 1;
+                if s[m] == BLACK {
+                    continue;
+                }
+                if order[m] < 0 {
+                    order[m] = time;
+                    low[m] = time;
+                    time += 1;
+                    whites_below[m] = usize::from(s[m] == WHITE);
+                    stack.push((m, 0));
+                } else {
+                    low[c] = low[c].min(order[m]);
+                }
+                continue;
+            }
+            stack.pop();
+            let Some(&(parent, _)) = stack.last() else { continue };
+            low[parent] = low[parent].min(low[c]);
+            whites_below[parent] += whites_below[c];
+            if low[c] >= order[parent] && s[parent] == UNKNOWN && whites_below[c] > 0 && !is_cut[parent] {
+                is_cut[parent] = true;
+                cuts.push(parent);
+            }
+        }
+        if whites_below[start] == total { cuts } else { vec![] }
+    }
+
+    fn whites_connected(&self, s: &[u8]) -> bool {
+        let n = self.grid.cell_count;
+        let Some(start) = s.iter().position(|&v| v == WHITE) else { return true };
+        let whites = s.iter().filter(|&&v| v == WHITE).count();
+        let mut seen = vec![false; n];
+        seen[start] = true;
+        let mut stack = vec![start];
+        let mut reached = 0;
+        while let Some(c) = stack.pop() {
+            if s[c] == WHITE {
+                reached += 1;
+            }
+            for &m in self.neighbors(c) {
+                if seen[m] || s[m] == BLACK {
+                    continue;
+                }
+                seen[m] = true;
+                stack.push(m);
+            }
+        }
+        reached == whites
+    }
+
+    /// `whiteGroups`: white cells in groups joined through cells that are not black.
+    fn white_groups(&self, s: &[u8]) -> Vec<Vec<usize>> {
+        let n = self.grid.cell_count;
+        let mut seen = vec![false; n];
+        let mut groups = Vec::new();
+        for start in 0..n {
+            if seen[start] || s[start] != WHITE {
+                continue;
+            }
+            let mut group = Vec::new();
+            let mut stack = vec![start];
+            seen[start] = true;
+            while let Some(c) = stack.pop() {
+                if s[c] == WHITE {
+                    group.push(c);
+                }
+                for &m in self.neighbors(c) {
+                    if !seen[m] && s[m] != BLACK {
+                        seen[m] = true;
+                        stack.push(m);
+                    }
+                }
+            }
+            groups.push(group);
+        }
+        groups
+    }
+
+    /// `adjacentBlacks`.
+    fn adjacent_blacks(&self, s: &[u8]) -> Option<Pair> {
+        for c in 0..self.grid.cell_count {
+            if s[c] != BLACK {
+                continue;
+            }
+            if let Some(&n) = self.neighbors(c).iter().find(|&&x| x > c && s[x] == BLACK) {
+                return Some((c, n));
+            }
+        }
+        None
+    }
+
+    /// `longRun`.
+    fn long_run(&self, s: &[u8]) -> Option<Vec<usize>> {
+        for c in 0..self.grid.cell_count {
+            if s[c] != WHITE {
+                continue;
+            }
+            for horizontal in [true, false] {
+                let (cells, borders) = self.white_run(s, c, horizontal);
+                if borders >= 2 {
+                    return Some(cells);
+                }
+            }
+        }
+        None
+    }
+
+    fn with_placement(&self, s: &[u8], room: usize, blacks: &[usize]) -> Vec<u8> {
+        let mut placed = s.to_vec();
+        for &c in &self.rooms[room].cells {
+            if s[c] == UNKNOWN {
+                placed[c] = WHITE;
+            }
+        }
+        for &c in blacks {
+            placed[c] = BLACK;
+        }
+        placed
+    }
+
+    /// `threeRoomRun`.
+    fn three_room_run(&self, s: &[u8], room: usize, blacks: &[usize]) -> Option<Vec<usize>> {
+        let placed = self.with_placement(s, room, blacks);
+        for &c in &self.rooms[room].cells {
+            if s[c] != UNKNOWN || placed[c] != WHITE {
+                continue;
+            }
+            for horizontal in [true, false] {
+                let (cells, borders) = self.white_run(&placed, c, horizontal);
+                if borders >= 2 {
+                    return Some(cells);
+                }
+            }
+        }
+        None
+    }
+
+    /// `placementWays`.
+    fn placement_ways(&self, s: &[u8], room: usize, limit: usize) -> Option<Vec<Vec<usize>>> {
+        let cells = self.open_cells(s, &self.rooms[room].cells);
+        let need = self.need(s, room);
+        if need < 0 || binomial(cells.len(), need as usize) > MAX_PLACEMENTS as f64 {
+            return None;
+        }
+        let mut ways = Vec::new();
+        let mut chosen = Vec::new();
+        self.walk_ways(&cells, need as usize, limit, 0, &mut chosen, &mut ways);
+        (ways.len() <= limit).then_some(ways)
+    }
+
+    fn walk_ways(&self, cells: &[usize], need: usize, limit: usize, from: usize, chosen: &mut Vec<usize>, ways: &mut Vec<Vec<usize>>) {
+        if ways.len() > limit {
+            return;
+        }
+        if chosen.len() == need {
+            ways.push(chosen.clone());
+            return;
+        }
+        let last = cells.len() as i64 - (need - chosen.len()) as i64;
+        let mut i = from as i64;
+        while i <= last {
+            let c = cells[i as usize];
+            if !chosen.iter().any(|x| self.neighbors(c).contains(x)) {
+                chosen.push(c);
+                self.walk_ways(cells, need, limit, i as usize + 1, chosen, ways);
+                chosen.pop();
+            }
+            i += 1;
+        }
+    }
+
+    /// `brokenRule`.
+    fn broken_rule(&self, s: &[u8], room: usize, blacks: &[usize]) -> Option<Broken> {
+        if let Some(run) = self.three_room_run(s, room, blacks) {
+            return Some(Broken { kind: 0, cells: run });
+        }
+        let groups = self.white_groups(&self.with_placement(s, room, blacks));
+        if groups.len() > 1 {
+            let shut = groups.into_iter().reduce(|a, b| if a.len() <= b.len() { a } else { b }).unwrap();
+            return Some(Broken { kind: 1, cells: shut });
+        }
+        None
+    }
+
+    /// `failedPlacements`, the ways with the rule each breaks.
+    fn failed_placements(&self, s: &[u8], room: usize, limit: usize) -> Option<Vec<(Vec<usize>, Broken)>> {
+        if self.need(s, room) <= 0 {
+            return None;
+        }
+        let ways = self.placement_ways(s, room, limit)?;
+        let mut cases = Vec::new();
+        for blacks in ways {
+            let broken = self.broken_rule(s, room, &blacks)?;
+            cases.push((blacks, broken));
+        }
+        Some(cases)
+    }
+
+    /// The number of `placements`.
+    fn placement_count(&self, s: &[u8], room: usize) -> Option<usize> {
+        let cells = self.open_cells(s, &self.rooms[room].cells);
+        let need = self.need(s, room);
+        if need < 0 || need as usize > cells.len() || binomial(cells.len(), need as usize) > MAX_PLACEMENTS as f64 {
+            return None;
+        }
+        let mut chosen = Vec::new();
+        let mut count = 0;
+        self.walk_placements(s, room, &cells, need as usize, 0, &mut chosen, &mut count);
+        Some(count)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn walk_placements(&self, s: &[u8], room: usize, cells: &[usize], need: usize, from: usize, chosen: &mut Vec<usize>, count: &mut usize) {
+        if chosen.len() == need {
+            if self.three_room_run(s, room, chosen).is_none() && self.whites_connected(&self.with_placement(s, room, chosen)) {
+                *count += 1;
+            }
+            return;
+        }
+        let last = cells.len() as i64 - (need - chosen.len()) as i64;
+        let mut i = from as i64;
+        while i <= last {
+            let c = cells[i as usize];
+            if !chosen.iter().any(|x| self.neighbors(c).contains(x)) {
+                chosen.push(c);
+                self.walk_placements(s, room, cells, need, i as usize + 1, chosen, count);
+                chosen.pop();
+            }
+            i += 1;
+        }
+    }
+
+    /// `adjacentGroups`.
+    fn adjacent_groups(&self, cells: &[usize]) -> Vec<Vec<usize>> {
+        let mut seen = vec![false; self.grid.cell_count];
+        let mut groups = Vec::new();
+        for &start in cells {
+            if seen[start] {
+                continue;
+            }
+            let mut group = Vec::new();
+            let mut stack = vec![start];
+            seen[start] = true;
+            while let Some(c) = stack.pop() {
+                group.push(c);
+                for &n in self.neighbors(c) {
+                    if cells.contains(&n) && !seen[n] {
+                        seen[n] = true;
+                        stack.push(n);
+                    }
+                }
+            }
+            groups.push(group);
+        }
+        groups
+    }
+
+    /// `pathOrder`.
+    fn path_order(&self, group: &[usize]) -> Option<Vec<usize>> {
+        let links = |c: usize| -> Vec<usize> { self.neighbors(c).iter().copied().filter(|n| group.contains(n)).collect() };
+        if group.iter().any(|&c| links(c).len() > 2) {
+            return None;
+        }
+        let start = if group.len() == 1 { group[0] } else { *group.iter().find(|&&c| links(c).len() == 1)? };
+        let mut order = vec![start];
+        let mut prev = usize::MAX;
+        let mut cur = start;
+        while let Some(next) = links(cur).into_iter().find(|&n| n != prev) {
+            order.push(next);
+            prev = cur;
+            cur = next;
+        }
+        (order.len() == group.len()).then_some(order)
+    }
+
+    /// `fullestPlacement`: the most black cells, and the cells black and white in every way to place them.
+    fn fullest_placement(&self, group: &[usize]) -> Option<(usize, Vec<usize>, Vec<usize>)> {
+        if let Some(line) = self.path_order(group) {
+            let most = line.len().div_ceil(2);
+            if line.len() % 2 == 0 {
+                return Some((most, vec![], vec![]));
+            }
+            let pick = |parity: usize| -> Vec<usize> { line.iter().enumerate().filter(|(i, _)| i % 2 == parity).map(|(_, &c)| c).collect() };
+            return Some((most, pick(0), pick(1)));
+        }
+        if group.len() > MAX_SEARCHED_GROUP {
+            return None;
+        }
+        let mut most: i64 = -1;
+        let mut ways: Vec<Vec<usize>> = Vec::new();
+        let mut chosen = Vec::new();
+        self.walk_fullest(group, 0, &mut chosen, &mut most, &mut ways);
+        Some((
+            most as usize,
+            group.iter().copied().filter(|c| ways.iter().all(|w| w.contains(c))).collect(),
+            group.iter().copied().filter(|c| ways.iter().all(|w| !w.contains(c))).collect(),
+        ))
+    }
+
+    fn walk_fullest(&self, group: &[usize], from: usize, chosen: &mut Vec<usize>, most: &mut i64, ways: &mut Vec<Vec<usize>>) {
+        if ((chosen.len() + group.len() - from) as i64) < *most {
+            return;
+        }
+        if from == group.len() {
+            if chosen.len() as i64 > *most {
+                *most = chosen.len() as i64;
+                ways.clear();
+            }
+            ways.push(chosen.clone());
+            return;
+        }
+        let c = group[from];
+        if !chosen.iter().any(|x| self.neighbors(c).contains(x)) {
+            chosen.push(c);
+            self.walk_fullest(group, from + 1, chosen, most, ways);
+            chosen.pop();
+        }
+        self.walk_fullest(group, from + 1, chosen, most, ways);
+    }
+
+    /// `runPairs`.
+    fn run_pairs(&self, s: &[u8]) -> Vec<Pair> {
+        let white = |c: usize| s[c] == WHITE;
+        let mut pairs = Vec::new();
+        for a in 0..self.grid.cell_count {
+            if s[a] != UNKNOWN {
+                continue;
+            }
+            for axis in 0..2 {
+                let Line { cells, bordered } = &self.lines[self.line_of[axis][a]];
+                let i = self.position_of[axis][a];
+                let mut borders = 0;
+                let mut k = i;
+                while k > 0 && white(cells[k - 1]) {
+                    borders += usize::from(bordered[k - 1]);
+                    k -= 1;
+                }
+                let mut j = i;
+                while j + 1 < cells.len() && white(cells[j + 1]) {
+                    borders += usize::from(bordered[j]);
+                    j += 1;
+                }
+                if borders >= 2 || j + 1 >= cells.len() {
+                    continue;
+                }
+                let b = cells[j + 1];
+                if s[b] != UNKNOWN {
+                    continue;
+                }
+                borders += usize::from(bordered[j]);
+                j += 1;
+                while j + 1 < cells.len() && white(cells[j + 1]) {
+                    borders += usize::from(bordered[j]);
+                    j += 1;
+                }
+                if borders >= 2 {
+                    pairs.push((a, b));
+                }
+            }
+        }
+        pairs
+    }
+
+    /// `numberPairs`, with the room of each.
+    fn number_pairs(&self, s: &[u8]) -> Vec<(Pair, usize)> {
+        let mut pairs = Vec::new();
+        for room in 0..self.rooms.len() {
+            if self.need(s, room) != 1 {
+                continue;
+            }
+            let open = self.open_cells(s, &self.rooms[room].cells);
+            if open.len() == 2 {
+                pairs.push(((open[0], open[1]), room));
+            }
+        }
+        pairs
+    }
+
+    fn black_pairs(&self, s: &[u8]) -> Vec<Pair> {
+        let mut pairs = self.run_pairs(s);
+        pairs.extend(self.number_pairs(s).into_iter().map(|(p, _)| p));
+        pairs
+    }
+
+    fn may_wall(&self, s: &[u8], cell: usize) -> bool {
+        self.on_border(cell) || [(-1, -1), (-1, 1), (1, -1), (1, 1)].iter().any(|&(dr, dc)| self.at(cell, dr, dc).is_some_and(|d| s[d] == BLACK))
+    }
+
+    /// `eitherOfPair`: the index of each pair with the cells it whitens.
+    fn either_of_pair(&self, s: &[u8], pairs: &[Pair]) -> Vec<(usize, Vec<usize>)> {
+        let mut shut: Vec<Option<Vec<usize>>> = vec![None; self.grid.cell_count];
+        let mut shut_by = |a: usize| -> Vec<usize> {
+            if shut[a].is_none() {
+                let mut blackened = s.to_vec();
+                blackened[a] = BLACK;
+                let mut cells: Vec<usize> = self.neighbors(a).iter().copied().filter(|&n| s[n] == UNKNOWN).collect();
+                for c in self.cutting_cells(&blackened) {
+                    push_once(&mut cells, c);
+                }
+                shut[a] = Some(cells);
+            }
+            shut[a].clone().unwrap()
+        };
+        let mut found = Vec::new();
+        for (i, &(a, b)) in pairs.iter().enumerate() {
+            if !self.may_wall(s, a) || !self.may_wall(s, b) {
+                continue;
+            }
+            let by_b = shut_by(b);
+            let mut whites: Vec<usize> = shut_by(a).into_iter().filter(|&x| x != a && x != b && by_b.contains(&x)).collect();
+            if !whites.is_empty() {
+                whites.sort();
+                found.push((i, whites));
+            }
+        }
+        found
+    }
+
+    /// `whitesSplitWhicheverBlack`.
+    fn whites_split(&self, s: &[u8], pairs: &[Pair], near: Option<usize>, avoid: Option<&[usize]>) -> Option<Pair> {
+        let g = &self.grid;
+        let n = g.cell_count;
+        let distance = |c: usize| -> usize {
+            let (p, q) = (g.position(c), g.position(near.unwrap()));
+            p.0.abs_diff(q.0) + p.1.abs_diff(q.1) + if avoid.is_some_and(|a| a.contains(&c)) { n } else { 0 }
+        };
+        let closer = |a: usize, b: usize| near.is_some() && distance(a) < distance(b);
+        let mut pairs_of: Vec<Vec<usize>> = vec![vec![]; n];
+        let mut in_pair = vec![false; n];
+        let mut pair_cells: Vec<usize> = Vec::new();
+        for (i, &(a, b)) in pairs.iter().enumerate() {
+            for c in [a, b] {
+                in_pair[c] = true;
+                if pairs_of[c].is_empty() {
+                    pair_cells.push(c);
+                }
+                pairs_of[c].push(i);
+            }
+        }
+        let mut area = vec![usize::MAX; n];
+        let mut dead_end: Vec<bool> = Vec::new();
+        let mut stack = Vec::new();
+        for start in 0..n {
+            if area[start] != usize::MAX || s[start] == BLACK || in_pair[start] {
+                continue;
+            }
+            let id = dead_end.len();
+            let mut shared: Option<Vec<usize>> = None;
+            area[start] = id;
+            stack.push(start);
+            while let Some(c) = stack.pop() {
+                for &m in &g.cell_neighbors[c] {
+                    if s[m] == BLACK || area[m] != usize::MAX {
+                        continue;
+                    }
+                    if in_pair[m] {
+                        let of = &pairs_of[m];
+                        shared = Some(match shared {
+                            None => of.clone(),
+                            Some(list) => list.into_iter().filter(|i| of.contains(i)).collect(),
+                        });
+                        continue;
+                    }
+                    area[m] = id;
+                    stack.push(m);
+                }
+            }
+            dead_end.push(shared.is_some_and(|l| !l.is_empty()));
+        }
+        let d = dead_end.len();
+        let mut sets = UnionFind::new(d + n);
+        for &c in &pair_cells {
+            let of = &pairs_of[c];
+            for &m in &g.cell_neighbors[c] {
+                if s[m] == BLACK {
+                    continue;
+                }
+                if in_pair[m] {
+                    if !pairs_of[m].iter().any(|i| of.contains(i)) {
+                        sets.join(d + c, d + m);
+                    }
+                } else if !dead_end[area[m]] {
+                    sets.join(d + c, area[m]);
+                }
+            }
+        }
+        let mut sides: Vec<(usize, usize)> = Vec::new();
+        for c in 0..n {
+            if s[c] != WHITE || dead_end[area[c]] {
+                continue;
+            }
+            let root = sets.find(area[c]);
+            match sides.iter_mut().find(|(r, _)| *r == root) {
+                Some(side) => {
+                    if closer(c, side.1) {
+                        side.1 = c;
+                    }
+                }
+                None => sides.push((root, c)),
+            }
+            if near.is_none() && sides.len() > 1 {
+                break;
+            }
+        }
+        if sides.len() < 2 {
+            return None;
+        }
+        let mut cells: Vec<usize> = sides.into_iter().map(|(_, c)| c).collect();
+        cells.sort_by(|&a, &b| {
+            if closer(a, b) {
+                std::cmp::Ordering::Less
+            } else if closer(b, a) {
+                std::cmp::Ordering::Greater
+            } else {
+                a.cmp(&b)
+            }
+        });
+        Some((cells[0], cells[1]))
+    }
+
+    /// `neededPairs`.
+    fn needed_pairs(&self, s: &[u8], pairs: &[Pair]) -> Vec<Pair> {
+        let mut kept = vec![true; pairs.len()];
+        self.leave_out(s, pairs, &mut kept, 0, pairs.len());
+        pairs.iter().zip(&kept).filter(|(_, &k)| k).map(|(&p, _)| p).collect()
+    }
+
+    fn leave_out(&self, s: &[u8], pairs: &[Pair], kept: &mut [bool], from: usize, to: usize) {
+        let without: Vec<Pair> = pairs.iter().enumerate().filter(|&(i, _)| kept[i] && (i < from || i >= to)).map(|(_, &p)| p).collect();
+        if self.whites_split(s, &without, None, None).is_some() {
+            kept[from..to].fill(false);
+        } else if to - from > 1 {
+            let middle = (from + to) >> 1;
+            self.leave_out(s, pairs, kept, middle, to);
+            self.leave_out(s, pairs, kept, from, middle);
+        }
+    }
+
+    /// `alongWall`.
+    fn along_wall(&self, pairs: &[Pair], from: Option<usize>) -> Vec<Pair> {
+        let g = &self.grid;
+        let center = |(a, b): Pair| {
+            let (p, q) = (g.position(a), g.position(b));
+            ((p.0 + q.0) as f64 / 2.0, (p.1 + q.1) as f64 / 2.0)
+        };
+        let to_border = |(r, c): (f64, f64)| r.min(c).min((g.rows - 1) as f64 - r).min((g.cols - 1) as f64 - c);
+        let apart = |p: (f64, f64), q: (f64, f64)| (p.0 - q.0).abs().max((p.1 - q.1).abs());
+        let mut left = pairs.to_vec();
+        let mut ordered: Vec<Pair> = Vec::new();
+        while !left.is_empty() {
+            let distance = |pair: Pair| match ordered.last() {
+                Some(&last) => apart(center(pair), center(last)),
+                None => match from {
+                    None => to_border(center(pair)),
+                    Some(f) => {
+                        let (r, c) = g.position(f);
+                        apart(center(pair), (r as f64, c as f64))
+                    }
+                },
+            };
+            let mut best = 0;
+            for j in 1..left.len() {
+                if distance(left[j]) < distance(left[best]) {
+                    best = j;
+                }
+            }
+            ordered.push(left.remove(best));
+        }
+        ordered
+    }
+
+    /// `wallOfPairs`: the pairs along the wall and the two white cells split apart.
+    fn wall_of_pairs(&self, s: &[u8], from: Option<usize>, avoid: Option<&[usize]>) -> Option<(Vec<Pair>, Pair)> {
+        let pairs = self.black_pairs(s);
+        let split = self.whites_split(s, &pairs, from, avoid)?;
+        Some((self.along_wall(&self.needed_pairs(s, &pairs), from), split))
+    }
+
+    /// The pairs, each followed by whether both of its cells white would run through three rooms.
+    fn named_pairs(&self, s: &[u8], pairs: &[Pair]) -> Vec<i32> {
+        let runs: Vec<Pair> = self.run_pairs(s).into_iter().map(|(a, b)| key(a, b)).collect();
+        pairs.iter().flat_map(|&(a, b)| [a as i32, b as i32, i32::from(runs.contains(&key(a, b)))]).collect()
+    }
+
+    fn walls<'a>(&'a self, s: &'a [u8], pairs: &'a [Pair]) -> Walls<'a> {
+        let n = self.grid.cell_count;
+        let border = n + pairs.len();
+        let mut sets = UnionFind::new(border + 1);
+        let around = |c: usize| AROUND.iter().filter_map(move |&(dr, dc)| self.at(c, dr, dc));
+        let mut pairs_of: Vec<Vec<usize>> = vec![vec![]; n];
+        for (i, &(a, b)) in pairs.iter().enumerate() {
+            pairs_of[a].push(i);
+            pairs_of[b].push(i);
+        }
+        for c in 0..n {
+            if s[c] != BLACK {
+                continue;
+            }
+            if self.on_border(c) {
+                sets.join(c, border);
+            }
+            for m in around(c) {
+                if s[m] == BLACK {
+                    sets.join(c, m);
+                }
+            }
+        }
+        for (i, &(a, b)) in pairs.iter().enumerate() {
+            if self.on_border(a) && self.on_border(b) {
+                sets.join(n + i, border);
+            }
+            for m in around(a) {
+                if !self.king_adjacent(b, m) {
+                    continue;
+                }
+                if s[m] == BLACK {
+                    sets.join(n + i, m);
+                }
+                for &j in &pairs_of[m] {
+                    let (x, y) = pairs[j];
+                    if j != i && [x, y].iter().all(|&q| self.king_adjacent(a, q) && self.king_adjacent(b, q)) {
+                        sets.join(n + i, n + j);
+                    }
+                }
+            }
+        }
+        Walls { h: self, s, pairs, pairs_of, sets }
+    }
+
+    /// `wallPieces`.
+    fn wall_pieces(&self, s: &[u8], partners: &[Vec<usize>], cell: usize) -> usize {
+        let mut pieces = 0;
+        let mut last = false;
+        for i in 0..=AROUND.len() {
+            let (dr, dc) = AROUND[i % AROUND.len()];
+            let wall = match self.at(cell, dr, dc) {
+                None => true,
+                Some(m) => s[m] == BLACK || !partners[m].is_empty(),
+            };
+            if wall && !last && i > 0 {
+                pieces += 1;
+            }
+            last = wall;
+        }
+        pieces
+    }
+
+    /// `closesWall`.
+    fn closes_wall(&self, walls: &Walls, blacks: &[usize]) -> bool {
+        let ring = |b: usize| -> Vec<i64> {
+            AROUND
+                .iter()
+                .map(|&(dr, dc)| {
+                    let m = self.at(b, dr, dc);
+                    match m {
+                        Some(m) if blacks.contains(&m) => -2 - m as i64,
+                        _ => walls.at(b, m),
+                    }
+                })
+                .collect()
+        };
+        let rings: Vec<Vec<i64>> = blacks.iter().map(|&b| ring(b)).collect();
+        for (bi, &b) in blacks.iter().enumerate() {
+            let mut parent: Vec<(i64, i64)> = Vec::new();
+            let find = |parent: &Vec<(i64, i64)>, mut x: i64| {
+                while let Some(&(_, p)) = parent.iter().find(|(k, _)| *k == x) {
+                    x = p;
+                }
+                x
+            };
+            for (oi, &other) in blacks.iter().enumerate() {
+                if oi == bi {
+                    continue;
+                }
+                let me = -2 - other as i64;
+                for &w in &rings[oi] {
+                    if w == -1 || w == -2 - b as i64 || find(&parent, w) == find(&parent, me) {
+                        continue;
+                    }
+                    let (from, to) = (find(&parent, w), find(&parent, me));
+                    parent.push((from, to));
+                }
+            }
+            let walls_around: Vec<i64> = rings[bi].iter().map(|&w| if w == -1 { -1 } else { find(&parent, w) }).collect();
+            let Some(start) = walls_around.iter().position(|&w| w == -1) else { continue };
+            let mut seen: Vec<i64> = Vec::new();
+            let mut piece: Vec<i64> = Vec::new();
+            for k in 1..=walls_around.len() {
+                let w = walls_around[(start + k) % walls_around.len()];
+                if w != -1 {
+                    piece.push(w);
+                    continue;
+                }
+                if piece.iter().any(|x| seen.contains(x)) {
+                    return true;
+                }
+                seen.append(&mut piece);
+            }
+        }
+        false
+    }
+
+    /// `blackenedWithPairs`.
+    fn blackened_with_pairs(&self, s: &[u8], cell: usize, partners: &[Vec<usize>]) -> Option<Blackened> {
+        let mut cells = s.to_vec();
+        cells[cell] = BLACK;
+        let mut blacks = vec![cell];
+        let mut causes = Vec::new();
+        let mut k = 0;
+        while k < blacks.len() {
+            let by = blacks[k];
+            for &n in self.neighbors(by) {
+                if cells[n] == BLACK {
+                    return None;
+                }
+                if cells[n] == WHITE {
+                    continue;
+                }
+                cells[n] = WHITE;
+                for &other in &partners[n] {
+                    if cells[other] == WHITE {
+                        return None;
+                    }
+                    if cells[other] == BLACK {
+                        continue;
+                    }
+                    cells[other] = BLACK;
+                    blacks.push(other);
+                    causes.push((by, n, other));
+                }
+            }
+            k += 1;
+        }
+        Some(Blackened { cells, blacks, causes })
+    }
+
+    /// `forcedOutside`.
+    fn forced_outside(&self, s: &[u8], room: usize, blacks: &[usize]) -> Forced {
+        let g = &self.grid;
+        let placed = self.with_placement(s, room, blacks);
+        let outside = |c: usize| self.room_of[c] != room && s[c] == UNKNOWN;
+        let mut beside = Vec::new();
+        for &b in blacks {
+            for &n in self.neighbors(b) {
+                if outside(n) {
+                    push_once(&mut beside, n);
+                }
+            }
+        }
+        let cutting: Vec<usize> = self.cutting_cells(&placed).into_iter().filter(|&c| outside(c) && !beside.contains(&c)).collect();
+        let mut in_lines = vec![false; g.cell_count];
+        let mut lines = Vec::new();
+        for &c in &self.rooms[room].cells {
+            let (r, col) = g.position(c);
+            for x in (0..g.cols).map(|k| r * g.cols + k).chain((0..g.rows).map(|k| k * g.cols + col)) {
+                if !in_lines[x] {
+                    in_lines[x] = true;
+                    lines.push(x);
+                }
+            }
+        }
+        let running = lines
+            .into_iter()
+            .filter(|&c| outside(c) && !beside.contains(&c) && !cutting.contains(&c) && [true, false].iter().any(|&h| self.white_run(&placed, c, h).1 >= 2))
+            .collect();
+        Forced { beside, cutting, running }
+    }
+
+    /// `roomRows`: the cells of a rectangular room as rows.
+    fn room_rows(&self, room: usize) -> Option<Vec<Vec<usize>>> {
+        let g = &self.grid;
+        let cells = &self.rooms[room].cells;
+        let positions: Vec<(usize, usize)> = cells.iter().map(|&c| g.position(c)).collect();
+        let top = positions.iter().map(|p| p.0).min()?;
+        let left = positions.iter().map(|p| p.1).min()?;
+        let height = positions.iter().map(|p| p.0).max()? - top + 1;
+        let width = positions.iter().map(|p| p.1).max()? - left + 1;
+        if height * width != cells.len() {
+            return None;
+        }
+        Some((0..height).map(|r| (0..width).map(|c| (top + r) * g.cols + left + c).collect()).collect())
+    }
+
+    /// `beyond`: the cell beyond `cell` seen from its neighbor `from`.
+    fn beyond(&self, cell: usize, from: usize) -> Option<usize> {
+        let (p, q) = (self.grid.position(cell), self.grid.position(from));
+        self.grid.cell_at(2 * p.0 as i64 - q.0 as i64, 2 * p.1 as i64 - q.1 as i64)
+    }
+
+    /// Why a cell is worth assuming: the key to sort by, and the numbers its reason is told with:
+    /// the decided cells around it, then its room, what the room needs and its placements, -1 when
+    /// not counted.
+    fn candidate_info(&self, s: &[u8], counts: &mut [Option<Option<usize>>], c: usize) -> (Vec<f64>, Vec<i32>) {
+        let room = self.room_of[c];
+        let need = self.need(s, room);
+        let decided = self.neighbors(c).iter().filter(|&&n| s[n] != UNKNOWN).count();
+        if self.rooms[room].clue > 0 && need > 0 {
+            let count = *counts[room].get_or_insert_with(|| self.placement_count(s, room));
+            let key = count.map_or(f64::INFINITY, |n| n as f64);
+            return (vec![0.0, key], vec![decided as i32, room as i32, need, count.map_or(-1, |n| n as i32)]);
+        }
+        (vec![1.0, -(decided as f64)], vec![decided as i32, -1, 0, -1])
+    }
+
+    pub fn info_of(&self, s: &[u8], c: usize) -> Vec<i32> {
+        self.candidate_info(s, &mut vec![None; self.rooms.len()], c).1
+    }
+
+    /// The rule the board breaks, as `findContradiction` finds it: the rule, then what its message
+    /// tells, laid out as `index.ts` reads it.
+    pub fn broken_by(&self, s: &[u8]) -> Option<Vec<Vec<i32>>> {
+        if let Some((a, b)) = self.adjacent_blacks(s) {
+            return Some(vec![vec![0, a as i32, b as i32]]);
+        }
+        for (i, room) in self.rooms.iter().enumerate() {
+            if room.clue < 0 {
+                continue;
+            }
+            let blacks = Self::count_in(s, &room.cells, BLACK) as i32;
+            let unknown = Self::count_in(s, &room.cells, UNKNOWN) as i32;
+            if blacks > room.clue {
+                return Some(vec![vec![1, i as i32]]);
+            }
+            if blacks + unknown < room.clue {
+                return Some(vec![vec![2, i as i32]]);
+            }
+        }
+        if let Some(run) = self.long_run(s) {
+            return Some(vec![vec![3], ints(&run)]);
+        }
+        if !self.whites_connected(s) {
+            let whites: Vec<usize> = (0..s.len()).filter(|&c| s[c] == WHITE).collect();
+            return Some(vec![vec![4], ints(&whites)]);
+        }
+        if let Some((pairs, (a, b))) = self.wall_of_pairs(s, None, None) {
+            return Some(vec![vec![5], self.named_pairs(s, &pairs), vec![a as i32, b as i32]]);
+        }
+        for (i, room) in self.rooms.iter().enumerate() {
+            if room.clue <= 0 || Self::count_in(s, &room.cells, UNKNOWN) == 0 {
+                continue;
+            }
+            let Some(cases) = self.failed_placements(s, i, MAX_CHECKED_PLACEMENTS) else { continue };
+            let mut facts = vec![vec![6, i as i32]];
+            for (blacks, broken) in cases {
+                facts.push(std::iter::once(broken.kind).chain(ints(&blacks)).collect());
+                facts.push(ints(&broken.cells));
+            }
+            return Some(facts);
+        }
+        None
+    }
+}
+
+/// facts: [[room]]
+fn zero(h: &Heyawake, s: &State) -> Vec<Raw> {
+    let s = &s.cells;
+    let mut found = Vec::new();
+    for (i, room) in h.rooms.iter().enumerate() {
+        if room.clue != 0 {
+            continue;
+        }
+        let unknown = Heyawake::unknown_cells(s, &room.cells);
+        if unknown.is_empty() {
+            continue;
+        }
+        found.push(raw(set_all(&unknown, WHITE), vec![vec![i as i32]]));
+    }
+    found
+}
+
+/// facts: [[black cell]]
+fn adjacent(h: &Heyawake, s: &State) -> Vec<Raw> {
+    let s = &s.cells;
+    let mut found = Vec::new();
+    for c in 0..h.grid.cell_count {
+        if s[c] != BLACK {
+            continue;
+        }
+        let unknown = Heyawake::unknown_cells(s, h.neighbors(c));
+        if unknown.is_empty() {
+            continue;
+        }
+        found.push(Raw {
+            changes: unknown.iter().map(|&n| cell(n, WHITE)).collect(),
+            reasons: vec![cell(c, 0)],
+            facts: vec![vec![c as i32]],
+        });
+    }
+    found
+}
+
+/// facts: [[room]]
+fn room_full(h: &Heyawake, s: &State) -> Vec<Raw> {
+    let s = &s.cells;
+    let mut found = Vec::new();
+    for (i, room) in h.rooms.iter().enumerate() {
+        if room.clue < 0 {
+            continue;
+        }
+        let unknown = Heyawake::unknown_cells(s, &room.cells);
+        if unknown.is_empty() || Heyawake::count_in(s, &room.cells, BLACK) as i32 != room.clue {
+            continue;
+        }
+        found.push(raw(set_all(&unknown, WHITE), vec![vec![i as i32]]));
+    }
+    found
+}
+
+/// facts: [[room, black cells in it]]
+fn room_needs_all(h: &Heyawake, s: &State) -> Vec<Raw> {
+    let s = &s.cells;
+    let mut found = Vec::new();
+    for (i, room) in h.rooms.iter().enumerate() {
+        if room.clue <= 0 {
+            continue;
+        }
+        let unknown = Heyawake::unknown_cells(s, &room.cells);
+        let blacks = Heyawake::count_in(s, &room.cells, BLACK);
+        if unknown.is_empty() || (blacks + unknown.len()) as i32 != room.clue {
+            continue;
+        }
+        found.push(raw(set_all(&unknown, BLACK), vec![vec![i as i32, blacks as i32]]));
+    }
+    found
+}
+
+/// `fixedPlacement`: changes making `blacks` black and `whites` white, unless a decided cell disagrees.
+fn fixed_placement(s: &[u8], blacks: &[usize], whites: &[usize]) -> Option<Vec<(usize, u8)>> {
+    let wanted: Vec<(usize, u8)> = blacks.iter().map(|&c| (c, BLACK)).chain(whites.iter().map(|&c| (c, WHITE))).collect();
+    if wanted.iter().any(|&(c, v)| s[c] != UNKNOWN && s[c] != v) {
+        return None;
+    }
+    Some(wanted.into_iter().filter(|&(c, _)| s[c] == UNKNOWN).collect())
+}
+
+fn transpose(rows: &[Vec<usize>]) -> Vec<Vec<usize>> {
+    (0..rows[0].len()).map(|c| rows.iter().map(|row| row[c]).collect()).collect()
+}
+
+/// facts: [[room]]
+fn stepping_stones(h: &Heyawake, s: &State) -> Vec<Raw> {
+    let s = &s.cells;
+    let mut found = Vec::new();
+    for (i, room) in h.rooms.iter().enumerate() {
+        if room.clue <= 0 || room.cells.len() as i32 != 2 * room.clue - 1 {
+            continue;
+        }
+        let Some(rows) = h.room_rows(i) else { continue };
+        if rows.len() != 1 && rows[0].len() != 1 {
+            continue;
+        }
+        let line: Vec<usize> = rows.concat();
+        let pick = |parity: usize| -> Vec<usize> { line.iter().enumerate().filter(|(k, _)| k % 2 == parity).map(|(_, &c)| c).collect() };
+        let Some(changes) = fixed_placement(s, &pick(0), &pick(1)) else { continue };
+        if changes.is_empty() {
+            continue;
+        }
+        found.push(raw(changes, vec![vec![i as i32]]));
+    }
+    found
+}
+
+/// facts: [[1 if horizontal], the white cells of the run]
+fn three_rooms(h: &Heyawake, s: &State) -> Vec<Raw> {
+    let s = &s.cells;
+    let mut found = Vec::new();
+    for c in 0..h.grid.cell_count {
+        if s[c] != UNKNOWN {
+            continue;
+        }
+        for horizontal in [true, false] {
+            let (cells, borders) = h.white_run(s, c, horizontal);
+            if borders < 2 {
+                continue;
+            }
+            let others: Vec<usize> = cells.into_iter().filter(|&x| x != c).collect();
+            found.push(raw(vec![(c, BLACK)], vec![vec![i32::from(horizontal)], ints(&others)]));
+            break;
+        }
+    }
+    found
+}
+
+/// facts: [[room, need], the cells left for black cells, the most each part takes]
+fn divided_room(h: &Heyawake, s: &State) -> Vec<Raw> {
+    let s = &s.cells;
+    let mut found = Vec::new();
+    'rooms: for (i, room) in h.rooms.iter().enumerate() {
+        if room.clue <= 0 {
+            continue;
+        }
+        let need = h.need(s, i);
+        if need <= 0 {
+            continue;
+        }
+        let open = h.open_cells(s, &room.cells);
+        let mut parts = Vec::new();
+        let mut most = 0;
+        for group in h.adjacent_groups(&open) {
+            let Some(fullest) = h.fullest_placement(&group) else { continue 'rooms };
+            most += fullest.0;
+            parts.push(fullest);
+        }
+        if most as i32 != need {
+            continue;
+        }
+        let blacks: Vec<usize> = parts.iter().flat_map(|p| p.1.iter().copied()).collect();
+        let whites: Vec<usize> = parts.iter().flat_map(|p| p.2.iter().copied()).collect();
+        if blacks.is_empty() && whites.is_empty() {
+            continue;
+        }
+        let mut changes = set_all(&blacks, BLACK);
+        changes.extend(set_all(&whites, WHITE));
+        let counts = parts.iter().map(|p| p.0 as i32).collect();
+        found.push(raw(changes, vec![vec![i as i32, need], ints(&open), counts]));
+    }
+    found
+}
+
+/// facts: [[room]]
+fn corner_2x2(h: &Heyawake, s: &State) -> Vec<Raw> {
+    let s = &s.cells;
+    let mut found = Vec::new();
+    for (i, room) in h.rooms.iter().enumerate() {
+        if room.clue != 2 || room.cells.len() != 4 {
+            continue;
+        }
+        let Some(rows) = h.room_rows(i) else { continue };
+        if rows.len() != 2 {
+            continue;
+        }
+        let (a, b, c, d) = (rows[0][0], rows[0][1], rows[1][0], rows[1][1]);
+        for (corner, opposite, others) in [(a, d, [b, c]), (d, a, [b, c]), (b, c, [a, d]), (c, b, [a, d])] {
+            if h.neighbors(corner).len() != 2 {
+                continue;
+            }
+            if let Some(changes) = fixed_placement(s, &[corner, opposite], &others).filter(|c| !c.is_empty()) {
+                found.push(raw(changes, vec![vec![i as i32]]));
+            }
+            break;
+        }
+    }
+    found
+}
+
+/// facts: [[room]]
+fn edge_2x3(h: &Heyawake, s: &State) -> Vec<Raw> {
+    let s = &s.cells;
+    let mut found = Vec::new();
+    for (i, room) in h.rooms.iter().enumerate() {
+        if room.clue != 3 || room.cells.len() != 6 {
+            continue;
+        }
+        let Some(rows) = h.room_rows(i) else { continue };
+        let rows = if rows.len() == 2 { rows } else { transpose(&rows) };
+        if rows[0].len() != 3 {
+            continue;
+        }
+        let (first, second) = (&rows[0], &rows[1]);
+        for (outer, inner) in [(first, second), (second, first)] {
+            if h.beyond(outer[0], inner[0]).is_some() {
+                continue;
+            }
+            if let Some(changes) = fixed_placement(s, &[outer[1], inner[0], inner[2]], &[outer[0], outer[2], inner[1]]).filter(|c| !c.is_empty()) {
+                found.push(raw(changes, vec![vec![i as i32]]));
+            }
+            break;
+        }
+    }
+    found
+}
+
+/// facts: [[room]]
+fn white_cross(h: &Heyawake, s: &State) -> Vec<Raw> {
+    let s = &s.cells;
+    let mut found = Vec::new();
+    for (i, room) in h.rooms.iter().enumerate() {
+        if room.clue != 4 || room.cells.len() != 9 {
+            continue;
+        }
+        let Some(rows) = h.room_rows(i) else { continue };
+        if rows.len() != 3 {
+            continue;
+        }
+        let corners = [rows[0][0], rows[0][2], rows[2][0], rows[2][2]];
+        if !corners.iter().any(|&c| h.neighbors(c).len() == 2) {
+            continue;
+        }
+        let others: Vec<usize> = room.cells.iter().copied().filter(|c| !corners.contains(c)).collect();
+        let Some(changes) = fixed_placement(s, &corners, &others) else { continue };
+        if changes.is_empty() {
+            continue;
+        }
+        found.push(raw(changes, vec![vec![i as i32]]));
+    }
+    found
+}
+
+/// facts: [[room]]
+fn beside_foot(h: &Heyawake, s: &State) -> Vec<Raw> {
+    let s = &s.cells;
+    let mut found = Vec::new();
+    for (i, room) in h.rooms.iter().enumerate() {
+        if room.clue < 2 || room.cells.len() as i32 != 2 * room.clue {
+            continue;
+        }
+        let Some(rows) = h.room_rows(i) else { continue };
+        let across = if rows[0].len() == 2 { rows } else { transpose(&rows) };
+        if across[0].len() != 2 {
+            continue;
+        }
+        let last = across.len() - 1;
+        for (end, next) in [(&across[0], &across[1]), (&across[last], &across[last - 1])] {
+            if h.beyond(end[0], next[0]).is_some() {
+                continue;
+            }
+            let beside: Vec<usize> = [h.beyond(end[0], end[1]), h.beyond(end[1], end[0])].into_iter().flatten().collect();
+            let Some(changes) = fixed_placement(s, &[], &beside) else { continue };
+            if changes.is_empty() {
+                continue;
+            }
+            found.push(raw(changes, vec![vec![i as i32]]));
+        }
+    }
+    found
+}
+
+/// facts: [[cell]]
+fn connectivity(h: &Heyawake, s: &State) -> Vec<Raw> {
+    let mut cuts = h.cutting_cells(&s.cells);
+    cuts.sort();
+    cuts.into_iter().map(|c| raw(vec![(c, WHITE)], vec![vec![c as i32]])).collect()
+}
+
+/// facts: [[room, black cells in it], the cells left for black cells, those a black cell may take,
+/// the white cells outside the room the runs go through]
+fn one_theorem(h: &Heyawake, s: &State) -> Vec<Raw> {
+    let s = &s.cells;
+    let mut found = Vec::new();
+    for (i, room) in h.rooms.iter().enumerate() {
+        let blacks = Heyawake::count_in(s, &room.cells, BLACK) as i32;
+        if room.clue - blacks != 1 {
+            continue;
+        }
+        let unknown = Heyawake::unknown_cells(s, &room.cells);
+        let candidates = h.open_cells(s, &room.cells);
+        if candidates.len() < 2 {
+            continue;
+        }
+        let runs: Vec<Option<Vec<usize>>> = candidates.iter().map(|&c| h.three_room_run(s, i, &[c])).collect();
+        let allowed: Vec<usize> = candidates.iter().zip(&runs).filter(|(_, r)| r.is_none()).map(|(&c, _)| c).collect();
+        if allowed.is_empty() || allowed.len() == candidates.len() {
+            continue;
+        }
+        let mut outside = Vec::new();
+        for run in runs.iter().flatten() {
+            for &c in run {
+                if !room.cells.contains(&c) {
+                    push_once(&mut outside, c);
+                }
+            }
+        }
+        let mut changes = if allowed.len() == 1 { set_all(&allowed, BLACK) } else { vec![] };
+        changes.extend(unknown.iter().filter(|c| !allowed.contains(c)).map(|&c| (c, WHITE)));
+        found.push(raw(changes, vec![vec![i as i32, blacks], ints(&candidates), ints(&allowed), ints(&outside)]));
+    }
+    found
+}
+
+/// facts, by the first number:
+/// - [0, room, ways], then each way: within the room alone, shown one by one;
+/// - [1, room, cell, value tried, black cells left]: a cell whose other value leaves no way;
+/// - [2, room, ways, ways left], then for each way breaking a rule beyond the room, [rule, ...its
+///   black cells] and the cells where (`Broken`).
+fn room_placement(h: &Heyawake, s: &State) -> Vec<Raw> {
+    let s = &s.cells;
+    let mut found = Vec::new();
+    for (i, room) in h.rooms.iter().enumerate() {
+        if room.clue <= 0 {
+            continue;
+        }
+        let unknown = Heyawake::unknown_cells(s, &room.cells);
+        if unknown.is_empty() {
+            continue;
+        }
+        let Some(ways) = h.placement_ways(s, i, MAX_PLACEMENTS) else { continue };
+        if ways.is_empty() {
+            continue;
+        }
+        let decided = |valid: &[&Vec<usize>]| -> (Vec<usize>, Vec<usize>) {
+            (
+                unknown.iter().copied().filter(|c| valid.iter().all(|w| w.contains(c))).collect(),
+                unknown.iter().copied().filter(|c| valid.iter().all(|w| !w.contains(c))).collect(),
+            )
+        };
+        // Within the room alone first. A few ways are shown one by one; with more, a cell is decided
+        // only where the other value leaves no way at all, which shows at once.
+        let all: Vec<&Vec<usize>> = ways.iter().collect();
+        let (blacks, whites) = decided(&all);
+        if !blacks.is_empty() || !whites.is_empty() {
+            if ways.len() <= MAX_CHECKED_WAYS {
+                let mut changes = set_all(&blacks, BLACK);
+                changes.extend(set_all(&whites, WHITE));
+                let mut facts = vec![vec![0, i as i32, ways.len() as i32]];
+                facts.extend(ways.iter().map(|w| ints(w)));
+                found.push(raw(changes, facts));
+                continue;
+            }
+            for (c, value) in blacks.iter().map(|&c| (c, WHITE)).chain(whites.iter().map(|&c| (c, BLACK))) {
+                if value == BLACK && h.neighbors(c).iter().any(|&n| s[n] == BLACK) {
+                    continue;
+                }
+                let mut tried = s.to_vec();
+                tried[c] = value;
+                if !h.placement_ways(&tried, i, 0).is_some_and(|w| w.is_empty()) {
+                    continue;
+                }
+                let need = h.need(&tried, i);
+                let opposite = if value == BLACK { WHITE } else { BLACK };
+                found.push(raw(vec![(c, opposite)], vec![vec![1, i as i32, c as i32, value as i32, need]]));
+            }
+            continue;
+        }
+        // Ruling out ways by rules beyond the room takes checking them one by one, so only a few.
+        if ways.len() > MAX_CHECKED_WAYS {
+            continue;
+        }
+        let broken: Vec<Option<Broken>> = ways.iter().map(|w| h.broken_rule(s, i, w)).collect();
+        let valid: Vec<&Vec<usize>> = ways.iter().zip(&broken).filter(|(_, b)| b.is_none()).map(|(w, _)| w).collect();
+        if valid.is_empty() {
+            continue;
+        }
+        let (blacks, whites) = decided(&valid);
+        if blacks.is_empty() && whites.is_empty() {
+            continue;
+        }
+        let mut changes = set_all(&blacks, BLACK);
+        changes.extend(set_all(&whites, WHITE));
+        let mut facts = vec![vec![2, i as i32, ways.len() as i32, valid.len() as i32]];
+        for (w, b) in ways.iter().zip(&broken) {
+            if let Some(b) = b {
+                facts.push(std::iter::once(b.kind).chain(ints(w)).collect());
+                facts.push(ints(&b.cells));
+            }
+        }
+        found.push(raw(changes, facts));
+    }
+    found
+}
+
+/// facts: [[room, ways, cells whitened, cells shaded]], then for each way: [whether a whitened
+/// cell is beside a black cell, whether one would cut the white cells apart, ...its black cells]
+fn either_way(h: &Heyawake, s: &State) -> Vec<Raw> {
+    let s = &s.cells;
+    let mut found = Vec::new();
+    for (i, room) in h.rooms.iter().enumerate() {
+        if room.clue <= 0 || h.need(s, i) <= 0 {
+            continue;
+        }
+        let Some(ways) = h.placement_ways(s, i, MAX_CHECKED_WAYS) else { continue };
+        let valid: Vec<&Vec<usize>> = ways.iter().filter(|w| h.broken_rule(s, i, w).is_none()).collect();
+        if valid.len() < 2 {
+            continue;
+        }
+        let forced: Vec<Forced> = valid.iter().map(|w| h.forced_outside(s, i, w)).collect();
+        let white_in = |f: &Forced, c: usize| f.beside.contains(&c) || f.cutting.contains(&c);
+        let mut candidates = Vec::new();
+        for f in &forced {
+            for &c in f.beside.iter().chain(&f.cutting).chain(&f.running) {
+                push_once(&mut candidates, c);
+            }
+        }
+        let whites: Vec<usize> = candidates.iter().copied().filter(|&c| forced.iter().all(|f| white_in(f, c))).collect();
+        let blacks: Vec<usize> = candidates.iter().copied().filter(|&c| forced.iter().all(|f| f.running.contains(&c))).collect();
+        if whites.is_empty() && blacks.is_empty() {
+            continue;
+        }
+        let mut facts = vec![vec![i as i32, valid.len() as i32, whites.len() as i32, blacks.len() as i32]];
+        for (w, f) in valid.iter().zip(&forced) {
+            let beside = whites.iter().any(|c| f.beside.contains(c));
+            let cutting = whites.iter().any(|c| f.cutting.contains(c));
+            facts.push([i32::from(beside), i32::from(cutting)].into_iter().chain(ints(w)).collect());
+        }
+        let mut changes = set_all(&blacks, BLACK);
+        changes.extend(set_all(&whites, WHITE));
+        found.push(raw(changes, facts));
+    }
+    found
+}
+
+/// facts: [the pair]
+fn crossing_corridor(h: &Heyawake, s: &State) -> Vec<Raw> {
+    let s = &s.cells;
+    let pairs = h.run_pairs(s);
+    h.either_of_pair(s, &pairs).into_iter().map(|(i, whites)| raw(set_all(&whites, WHITE), vec![vec![pairs[i].0 as i32, pairs[i].1 as i32]])).collect()
+}
+
+/// facts: [[room], the pair]
+fn number_either_way(h: &Heyawake, s: &State) -> Vec<Raw> {
+    let s = &s.cells;
+    let rooms = h.number_pairs(s);
+    let pairs: Vec<Pair> = rooms.iter().map(|r| r.0).collect();
+    h.either_of_pair(s, &pairs)
+        .into_iter()
+        .map(|(i, whites)| raw(set_all(&whites, WHITE), vec![vec![rooms[i].1 as i32], vec![pairs[i].0 as i32, pairs[i].1 as i32]]))
+        .collect()
+}
+
+/// facts: [[cell], the cascade as (black cell, white cell it made, cell made black, whether that
+/// pair is of a run) each, the pairs of the wall as (cell, cell, whether of a run) each, the two
+/// white cells split apart]
+fn pair_wall(h: &Heyawake, s: &State) -> Vec<Raw> {
+    let s = &s.cells;
+    let n = h.grid.cell_count;
+    let pairs = h.black_pairs(s);
+    if pairs.is_empty() {
+        return vec![];
+    }
+    let mut partners: Vec<Vec<usize>> = vec![vec![]; n];
+    for &(a, b) in &pairs {
+        partners[a].push(b);
+        partners[b].push(a);
+    }
+    let walls = h.walls(s, &pairs);
+    let runs: Vec<Pair> = h.run_pairs(s).into_iter().map(|(a, b)| key(a, b)).collect();
+    let mut found = Vec::new();
+    for x in 0..n {
+        if s[x] != UNKNOWN {
+            continue;
+        }
+        let cascades = h.neighbors(x).iter().any(|&m| !partners[m].is_empty());
+        if !cascades && (h.wall_pieces(s, &partners, x) < 2 || !h.closes_wall(&walls, &[x])) {
+            continue;
+        }
+        // A cell whose black would make black cells touch through the pairs is left to the
+        // techniques that tell that, as no wall is to be shown.
+        let Some(blackened) = h.blackened_with_pairs(s, x, &partners) else { continue };
+        if cascades && !h.closes_wall(&walls, &blackened.blacks) {
+            continue;
+        }
+        let mut named = Vec::new();
+        for &(_, white, black) in &blackened.causes {
+            push_once(&mut named, white);
+            push_once(&mut named, black);
+        }
+        let Some((wall, (a, b))) = h.wall_of_pairs(&blackened.cells, Some(x), Some(&named)) else { continue };
+        let causes = blackened.causes.iter().flat_map(|&(by, white, black)| [by as i32, white as i32, black as i32, i32::from(runs.contains(&key(white, black)))]).collect();
+        found.push(raw(vec![(x, WHITE)], vec![vec![x as i32], causes, h.named_pairs(&blackened.cells, &wall), vec![a as i32, b as i32]]));
+    }
+    found
+}
+
+pub const TECHNIQUE_IDS: [&str; 18] = [
+    "heyawake.zero",
+    "heyawake.adjacent",
+    "heyawake.room-full",
+    "heyawake.room-needs-all",
+    "heyawake.stepping-stones",
+    "heyawake.three-rooms",
+    "heyawake.divided-room",
+    "heyawake.corner-2x2",
+    "heyawake.edge-2x3",
+    "heyawake.white-cross",
+    "heyawake.beside-foot",
+    "heyawake.connectivity",
+    "heyawake.one-theorem",
+    "heyawake.room-placement",
+    "heyawake.either-way",
+    "heyawake.crossing-corridor",
+    "heyawake.number-either-way",
+    "heyawake.pair-wall",
+];
+
+const TECHNIQUES: [Technique<Heyawake>; 18] = [
+    Technique { difficulty: 1, merges: false, find: zero },
+    Technique { difficulty: 1, merges: true, find: adjacent },
+    Technique { difficulty: 2, merges: false, find: room_full },
+    Technique { difficulty: 2, merges: false, find: room_needs_all },
+    Technique { difficulty: 2, merges: false, find: stepping_stones },
+    Technique { difficulty: 3, merges: false, find: three_rooms },
+    Technique { difficulty: 3, merges: false, find: divided_room },
+    Technique { difficulty: 3, merges: false, find: corner_2x2 },
+    Technique { difficulty: 3, merges: false, find: edge_2x3 },
+    Technique { difficulty: 3, merges: false, find: white_cross },
+    Technique { difficulty: 4, merges: false, find: beside_foot },
+    Technique { difficulty: 4, merges: false, find: connectivity },
+    Technique { difficulty: 4, merges: false, find: one_theorem },
+    Technique { difficulty: 5, merges: false, find: room_placement },
+    Technique { difficulty: 5, merges: false, find: either_way },
+    Technique { difficulty: 5, merges: false, find: crossing_corridor },
+    Technique { difficulty: 5, merges: false, find: number_either_way },
+    Technique { difficulty: 6, merges: false, find: pair_wall },
+];
+
+impl Puzzle for Heyawake {
+    fn techniques(&self) -> &[Technique<Self>] {
+        &TECHNIQUES
+    }
+
+    fn broken(&self, s: &State) -> bool {
+        self.broken_by(&s.cells).is_some()
+    }
+
+    fn candidates(&self, s: &State) -> Vec<Candidate> {
+        let mut counts = vec![None; self.rooms.len()];
+        let keyed: Vec<(usize, Vec<f64>)> = (0..self.grid.cell_count).filter(|&c| s.cells[c] == UNKNOWN).map(|c| (c, self.candidate_info(&s.cells, &mut counts, c).0)).collect();
+        sort_by_key(keyed).into_iter().map(|c| Candidate { layer: CELLS, index: c, values: vec![BLACK, WHITE] }).collect()
+    }
+}

@@ -1,22 +1,11 @@
 import { Grid } from "../../core/grid.ts";
-import type { AssumptionCandidate, BoardState, Change, CheckResult, Highlight, Contradiction, PuzzleDefinition } from "../../core/types.ts";
-import { FEW_WAYS, answerClass, cellHighlights, createCellToggleInput, drawGridLines, labeled, sortByKey } from "../common.ts";
-import {
-  BLACK,
-  UNKNOWN,
-  WHITE,
-  countIn,
-  decodeHeyawake,
-  whiteRun,
-  whitesConnected,
-  type HeyawakeProblem,
-} from "./model.ts";
+import { nativeSearch } from "../../core/native.ts";
+import type { BoardState, Change, CheckResult, Highlight, Contradiction, PuzzleDefinition } from "../../core/types.ts";
+import { FEW_WAYS, answerClass, cellHighlights, createCellToggleInput, drawGridLines, labeled } from "../common.ts";
+import { BLACK, UNKNOWN, WHITE, countIn, decodeHeyawake, engineOf, whiteRun, whitesConnected, type HeyawakeProblem } from "./model.ts";
 import { solveHeyawake } from "./solver.ts";
-import { failedPlacements, heyawakeTechniques, placements, wallContradiction } from "./techniques.ts";
+import { brokenCases, heyawakeTechniques, wallContradiction } from "./techniques.ts";
 import type { SvgBuilder } from "../../ui/svg.ts";
-
-/** Ways to place black cells in a room that a hint goes through to show none of them holds. */
-const MAX_CHECKED_PLACEMENTS = 3;
 
 function adjacentBlacks(problem: HeyawakeProblem, state: BoardState): number[] | null {
   const { grid } = problem;
@@ -39,42 +28,39 @@ function longRun(problem: HeyawakeProblem, state: BoardState): number[] | null {
   return null;
 }
 
+/** The rule the board breaks, as the compiled engine finds it, with its facts laid out as there. */
 function findContradiction(problem: HeyawakeProblem, state: BoardState): Contradiction | null {
-  const pair = adjacentBlacks(problem, state);
-  if (pair) return { message: "黒マスが隣り合っています。", highlights: cellHighlights(pair, "error") };
-  for (const room of problem.rooms) {
-    if (room.clue < 0) continue;
-    const blacks = countIn(state, room.cells, BLACK);
-    const unknown = countIn(state, room.cells, UNKNOWN);
-    if (blacks > room.clue) return { message: "部屋の黒マスが数字より多くなっています。", highlights: cellHighlights(room.cells, "error") };
-    if (blacks + unknown < room.clue) return { message: "部屋に数字の数だけ黒マスを置けません。", highlights: cellHighlights(room.cells, "error") };
+  const found: number[][] | undefined = engineOf(problem).brokenBy(Uint8Array.from(state.cells));
+  if (!found) return null;
+  const [[rule, ...numbers], ...facts] = found;
+  const roomCells = () => cellHighlights(problem.rooms[numbers[0]].cells, "error");
+  switch (rule) {
+    case 0:
+      return { message: "黒マスが隣り合っています。", highlights: cellHighlights(numbers, "error") };
+    case 1:
+      return { message: "部屋の黒マスが数字より多くなっています。", highlights: roomCells() };
+    case 2:
+      return { message: "部屋に数字の数だけ黒マスを置けません。", highlights: roomCells() };
+    case 3:
+      return { message: "白マスがまっすぐ 3 つの部屋にまたがっています。", highlights: cellHighlights(facts[0], "error") };
+    case 4:
+      return { message: "白マスが分断されています。", highlights: cellHighlights(facts[0], "error") };
+    case 5:
+      return wallContradiction(facts[0], facts[1]);
   }
-  const run = longRun(problem, state);
-  if (run) return { message: "白マスがまっすぐ 3 つの部屋にまたがっています。", highlights: cellHighlights(run, "error") };
-  if (!whitesConnected(problem, state)) {
-    const whites = state.cells.flatMap((v, i) => (v === WHITE ? [i] : []));
-    return { message: "白マスが分断されています。", highlights: cellHighlights(whites, "error") };
-  }
-  const wall = wallContradiction(problem, state);
-  if (wall) return wall;
   // A room may be left no placement while each rule alone still holds, as when its black cells
   // would have to touch or to cut the white cells apart. Only a few ways can be checked by hand.
-  for (const room of problem.rooms) {
-    if (room.clue <= 0 || countIn(state, room.cells, UNKNOWN) === 0) continue;
-    const cases = failedPlacements(problem, state, room, MAX_CHECKED_PLACEMENTS);
-    if (!cases) continue;
-    return {
-      message:
-        cases.length === 0
-          ? "枠で囲んだ部屋には、黒マスを隣り合わせずに置く場所がありません。"
-          : cases.length === 1
-            ? "枠で囲んだ部屋に黒マスを隣り合わせずに置く方法は 1 通りだけですが、その置き方はルールに反します。"
-            : `枠で囲んだ部屋に黒マスを隣り合わせずに置く方法は ${cases.length} 通りありますが、${cases.length === 2 ? "どちら" : "どれ"}もルールに反します。`,
-      highlights: cellHighlights(room.cells, "error"),
-      cases,
-    };
-  }
-  return null;
+  const cases = brokenCases(facts);
+  return {
+    message:
+      cases.length === 0
+        ? "枠で囲んだ部屋には、黒マスを隣り合わせずに置く場所がありません。"
+        : cases.length === 1
+          ? "枠で囲んだ部屋に黒マスを隣り合わせずに置く方法は 1 通りだけですが、その置き方はルールに反します。"
+          : `枠で囲んだ部屋に黒マスを隣り合わせずに置く方法は ${cases.length} 通りありますが、${cases.length === 2 ? "どちら" : "どれ"}もルールに反します。`,
+    highlights: roomCells(),
+    cases,
+  };
 }
 
 function check(problem: HeyawakeProblem, state: BoardState): CheckResult {
@@ -93,58 +79,25 @@ function check(problem: HeyawakeProblem, state: BoardState): CheckResult {
   return { solved: errors.length === 0, errors };
 }
 
-interface AssumptionInfo {
-  /** Smaller comes first. */
-  key: number[];
-  reason: { message: string; highlights: Highlight[] } | null;
-}
-
-/** How promising a cell is to assume, as a player would see it: rooms with few placements first. */
-function assumptionInfo(problem: HeyawakeProblem, state: BoardState, cell: number, placementCount = roomPlacementCount(problem, state)): AssumptionInfo {
-  const { grid } = problem;
-  const room = problem.rooms[problem.roomOf[cell]];
-  const need = room.clue - countIn(state, room.cells, BLACK);
-  const decided = grid.cellNeighbors[cell].filter((n) => state.cells[n] !== UNKNOWN).length;
-  const surrounded =
-    decided >= 2
-      ? { message: `仮 のまわりの ${decided} マスがすでに決まっています。黒マスか白マスかで、白マスのつながり方が大きく変わる場所です。`, highlights: [] }
-      : null;
-  if (room.clue > 0 && need > 0) {
-    const count = placementCount(problem.roomOf[cell]);
+/**
+ * Why the cell is worth assuming, from what the compiled engine ordered the candidates by: rooms
+ * with few placements first, then cells with many decided around them.
+ */
+function describeAssumption(problem: HeyawakeProblem, state: BoardState, assumption: Change): { message: string; highlights: Highlight[] } | null {
+  const [decided, room, need, count] = engineOf(problem).candidateInfo(Uint8Array.from(state.cells), assumption.index);
+  if (room >= 0 && count >= 0 && count <= FEW_WAYS) {
     return {
-      key: [0, count ?? Infinity],
-      reason:
-        count !== undefined && count <= FEW_WAYS
-          ? {
-              message: `仮 のマスを含む A の部屋に、黒マスを隣り合わせずにあと ${need} 個置く方法は ${count} 通りしかありません。置き方の少ない部屋は、仮定を試しやすい場所です。`,
-              highlights: labeled("A", cellHighlights(room.cells, "reason")),
-            }
-          : surrounded,
+      message: `仮 のマスを含む A の部屋に、黒マスを隣り合わせずにあと ${need} 個置く方法は ${count} 通りしかありません。置き方の少ない部屋は、仮定を試しやすい場所です。`,
+      highlights: labeled("A", cellHighlights(problem.rooms[room].cells, "reason")),
     };
   }
-  return { key: [1, -decided], reason: surrounded };
+  if (decided >= 2) {
+    return { message: `仮 のまわりの ${decided} マスがすでに決まっています。黒マスか白マスかで、白マスのつながり方が大きく変わる場所です。`, highlights: [] };
+  }
+  return null;
 }
 
-/** Number of placements in a room by its index, counted once per room. */
-function roomPlacementCount(problem: HeyawakeProblem, state: BoardState): (room: number) => number | undefined {
-  const counts = new Map<number, number | undefined>();
-  return (room) => {
-    if (!counts.has(room)) counts.set(room, placements(problem, state, problem.rooms[room])?.count);
-    return counts.get(room);
-  };
-}
-
-function assumptionCandidates(problem: HeyawakeProblem, state: BoardState): AssumptionCandidate[] {
-  const placementCount = roomPlacementCount(problem, state);
-  return sortByKey(
-    Array.from({ length: problem.grid.cellCount }, (_, c) => c).filter((c) => state.cells[c] === UNKNOWN),
-    (c) => assumptionInfo(problem, state, c, placementCount).key,
-  ).map((cell) => ({ layer: "cells", index: cell, values: [BLACK, WHITE] }));
-}
-
-function describeAssumption(problem: HeyawakeProblem, state: BoardState, assumption: Change) {
-  return assumptionInfo(problem, state, assumption.index).reason;
-}
+const search = nativeSearch<HeyawakeProblem>(engineOf, () => [BLACK, WHITE]);
 
 /** Inset of the white line along a border, in cells: just inside the half of the border line. */
 const MARGIN_OFFSET = 0.0625;
@@ -201,8 +154,9 @@ export const heyawake: PuzzleDefinition<HeyawakeProblem> = {
   techniques: heyawakeTechniques,
   findContradiction,
   check,
-  assumptionCandidates,
+  assumptionCandidates: search.candidates,
   describeAssumption,
+  native: search,
   solveAnswer: solveHeyawake,
   completeSolution(_problem, state) {
     return { cells: state.cells.map((v) => (v === UNKNOWN ? WHITE : v)), edges: state.edges.slice(), notes: state.notes.slice() };
