@@ -1,7 +1,8 @@
 import { Grid } from "../../core/grid.ts";
-import type { BoardState, Change, Side, Technique, TechniqueExample, TechniqueSource } from "../../core/types.ts";
+import type { BoardState, Side, Technique, TechniqueExample, TechniqueSource } from "../../core/types.ts";
 import { cellHighlights, labeled, pointTo } from "../common.ts";
 import { CROSS, LINE, UNKNOWN, type SlitherProblem } from "./model.ts";
+import { compiled, registerShape } from "./native.ts";
 
 /**
  * A pattern given by an arrangement of clues. What it decides is not written by hand: it is
@@ -147,24 +148,22 @@ function variants(base: Variant): Variant[] {
   return [...result.values()];
 }
 
-function edgeAt(grid: Grid, r0: number, c0: number, [y, x]: Point): number {
-  if (y % 2 === 0) {
-    const r = r0 + y / 2;
-    const c = c0 + (x - 1) / 2;
-    return r < 0 || r > grid.rows || c < 0 || c >= grid.cols ? -1 : grid.hEdge(r, c);
-  }
-  const r = r0 + (y - 1) / 2;
-  const c = c0 + x / 2;
-  return r < 0 || r >= grid.rows || c < 0 || c > grid.cols ? -1 : grid.vEdge(r, c);
-}
+const SIDE_BITS: Record<Side, number> = { top: 1, bottom: 2, left: 4, right: 8 };
 
-function matches(grid: Grid, clues: number[], variant: Variant, r0: number, c0: number): boolean {
-  const rows = variant.height / 2;
-  const cols = variant.width / 2;
-  if (r0 + rows > grid.rows || c0 + cols > grid.cols) return false;
-  const onBorder: Record<Side, boolean> = { top: r0 === 0, bottom: r0 + rows === grid.rows, left: c0 === 0, right: c0 + cols === grid.cols };
-  if (!variant.border.every((side) => onBorder[side])) return false;
-  return variant.clues.every(([[y, x], v]) => clues[grid.cell(r0 + (y - 1) / 2, c0 + (x - 1) / 2)] === v);
+/** The variants as the compiled engine reads them, which matches them on the board. */
+function encode(variants: Variant[]): number[] {
+  return [
+    variants.length,
+    ...variants.flatMap((v) => [
+      v.height,
+      v.width,
+      v.clues.length,
+      ...v.clues.flatMap(([[y, x], clue]) => [y, x, clue]),
+      v.border.reduce((bits, side) => bits | SIDE_BITS[side], 0),
+      v.decided.length,
+      ...v.decided.flatMap(([[y, x], value]) => [y, x, value]),
+    ]),
+  ];
 }
 
 function example(spec: ShapeSpec, base: Variant): TechniqueExample<SlitherProblem> {
@@ -187,42 +186,23 @@ function example(spec: ShapeSpec, base: Variant): TechniqueExample<SlitherProble
 export function shapeTechnique(spec: ShapeSpec): Technique<SlitherProblem> {
   const base = parse(spec);
   if (base.decided.length === 0) throw new Error(`The pattern "${spec.id}" decides nothing`);
-  const all = variants(base);
-  return {
-    id: spec.id,
-    name: spec.name,
-    kind: "pattern",
-    lookFor: spec.lookFor,
-    description: spec.description,
-    source: spec.source,
-    difficulty: spec.difficulty,
-    example: () => example(spec, base),
-    *find({ grid, clues }, state) {
-      for (const variant of all) {
-        for (let r0 = 0; r0 < grid.rows; r0++) {
-          for (let c0 = 0; c0 < grid.cols; c0++) {
-            if (!matches(grid, clues, variant, r0, c0)) continue;
-            const changes: Change[] = [];
-            for (const [p, value] of variant.decided) {
-              const edge = edgeAt(grid, r0, c0, p);
-              if (edge >= 0 && state.edges[edge] === UNKNOWN) changes.push({ layer: "edges", index: edge, value });
-            }
-            if (changes.length === 0) continue;
-            const clueCells = variant.clues.map(([[y, x]]) => grid.cell(r0 + (y - 1) / 2, c0 + (x - 1) / 2));
-            yield {
-              techniqueId: spec.id,
-              pointers: pointTo(spec.lookFor, cellHighlights(clueCells, "focus"), "枠で囲んだ数字の並びを見てみましょう。"),
-              reasons: labeled(
-                "A",
-                cellHighlights(clueCells, "reason"),
-              ),
-              changes,
-              guide: "A の数字に線を引く方法を並べて、どの引き方でも同じになるまわりの辺 ? を探してみましょう",
-              message: "A の並びでは、数字に線を引くどの方法でも、まわりの辺 ? は同じになります",
-            };
-          }
-        }
-      }
+  registerShape(spec.id, encode(variants(base)));
+  return compiled(
+    {
+      id: spec.id,
+      name: spec.name,
+      kind: "pattern",
+      lookFor: spec.lookFor,
+      description: spec.description,
+      source: spec.source,
+      difficulty: spec.difficulty,
+      example: () => example(spec, base),
     },
-  };
+    (_problem, { facts: [, clueCells] }, lookFor) => ({
+      pointers: pointTo(lookFor, cellHighlights(clueCells, "focus"), "枠で囲んだ数字の並びを見てみましょう。"),
+      reasons: labeled("A", cellHighlights(clueCells, "reason")),
+      guide: "A の数字に線を引く方法を並べて、どの引き方でも同じになるまわりの辺 ? を探してみましょう",
+      message: "A の並びでは、数字に線を引くどの方法でも、まわりの辺 ? は同じになります",
+    }),
+  );
 }

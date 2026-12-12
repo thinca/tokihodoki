@@ -6,6 +6,7 @@ mod grid;
 mod lightup;
 mod nurikabe;
 mod shikaku;
+mod slither;
 mod sudoku;
 
 use engine::{Candidate, Puzzle, State};
@@ -162,3 +163,35 @@ impl SudokuEngine {
 }
 
 puzzle_engine!(SudokuEngine, sudoku::TECHNIQUE_IDS);
+
+#[wasm_bindgen]
+pub struct SlitherEngine(slither::Slither);
+
+#[wasm_bindgen]
+impl SlitherEngine {
+    /// `shapes` gives the patterns of clue arrangements, laid out as `Slither::new` reads them.
+    #[wasm_bindgen(constructor)]
+    pub fn new(cols: usize, rows: usize, clues: Vec<i32>, shapes: Vec<i32>) -> SlitherEngine {
+        SlitherEngine(slither::Slither::new(cols, rows, clues, &shapes))
+    }
+
+    /// The ids of the patterns, in the order `new` takes them in.
+    #[wasm_bindgen(js_name = shapeIds)]
+    pub fn shape_ids() -> Vec<String> {
+        slither::SHAPE_IDS.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// The rule the board breaks, laid out as `Slither::broken_by` tells, or nothing.
+    #[wasm_bindgen(js_name = brokenBy)]
+    pub fn broken_by(&self, edges: &[u8]) -> Vec<i32> {
+        self.0.broken_by(edges).unwrap_or_default()
+    }
+
+    /// Why the edge is worth assuming, laid out as `Slither::candidate_info` tells.
+    #[wasm_bindgen(js_name = candidateInfo)]
+    pub fn candidate_info(&self, edges: &[u8], edge: usize) -> Vec<i32> {
+        self.0.info_of(edges, edge)
+    }
+}
+
+puzzle_engine!(SlitherEngine, slither::TECHNIQUE_IDS);

@@ -1,6 +1,7 @@
 import { Grid } from "../../core/grid.ts";
 import { decode4Cell } from "../../core/pzpr-url.ts";
-import type { AssumptionCandidate, BoardState, Change, CheckResult, Highlight, Contradiction, PuzzleDefinition } from "../../core/types.ts";
+import { nativeSearch } from "../../core/native.ts";
+import type { BoardState, Change, CheckResult, Highlight, Contradiction, PuzzleDefinition } from "../../core/types.ts";
 import {
   CROSS,
   LINE,
@@ -13,43 +14,26 @@ import {
   vertexHighlight,
   type SlitherProblem,
 } from "./model.ts";
-import { FEW_WAYS, answerClass, createEdgeInput, labeled, sortByKey } from "../common.ts";
+import { FEW_WAYS, answerClass, createEdgeInput, labeled } from "../common.ts";
+import { engineOf } from "./native.ts";
 import { slitherTechniques } from "./techniques.ts";
 import { solveSlither } from "./solver.ts";
 
-function findContradiction({ grid, clues }: SlitherProblem, state: BoardState): Contradiction | null {
-  for (let v = 0; v < grid.vertexCount; v++) {
-    const edges = grid.vertexEdges[v];
-    const { lines, unknowns } = countEdges(state, edges);
-    if (lines > 2) {
-      return { message: "線が枝分かれしています。", highlights: [vertexHighlight(v, "error"), ...edgeHighlights(edgesWith(state, edges, LINE), "error")] };
-    }
-    if (lines === 1 && unknowns === 0) {
-      return { message: "線が行き止まりになっています。", highlights: [vertexHighlight(v, "error"), ...edgeHighlights(edgesWith(state, edges, LINE), "error")] };
-    }
+function findContradiction(problem: SlitherProblem, state: BoardState): Contradiction | null {
+  const { grid } = problem;
+  const [rule, ...rest] = engineOf(problem).brokenBy(Uint8Array.from(state.edges));
+  if (rule === undefined) return null;
+  if (rule <= 1) {
+    const [v] = rest;
+    return {
+      message: rule === 0 ? "線が枝分かれしています。" : "線が行き止まりになっています。",
+      highlights: [vertexHighlight(v, "error"), ...edgeHighlights(edgesWith(state, grid.vertexEdges[v], LINE), "error")],
+    };
   }
-  for (let c = 0; c < grid.cellCount; c++) {
-    if (clues[c] < 0) continue;
-    const { lines, unknowns } = countEdges(state, grid.cellEdges[c]);
-    if (lines > clues[c]) return { message: "数字より多くの線が引かれています。", highlights: [cellHighlight(c, "error")] };
-    if (lines + unknowns < clues[c]) return { message: "数字の本数だけ線を引けません。", highlights: [cellHighlight(c, "error")] };
-  }
-  const components = new LineComponents(grid, state);
-  const groups = components.groups(grid, state);
-  const closed = groups.find((g) => g.closed);
-  if (closed) {
-    if (groups.length > 1) {
-      return { message: "輪っかが閉じていますが、ほかにも線があります。", highlights: edgeHighlights(closed.edges, "error") };
-    }
-    for (let c = 0; c < grid.cellCount; c++) {
-      if (clues[c] < 0) continue;
-      const { lines } = countEdges(state, grid.cellEdges[c]);
-      if (lines !== clues[c]) {
-        return { message: "輪っかが閉じていますが、満たされていない数字があります。", highlights: [cellHighlight(c, "error"), ...edgeHighlights(closed.edges, "error")] };
-      }
-    }
-  }
-  return null;
+  if (rule <= 3) return { message: rule === 2 ? "数字より多くの線が引かれています。" : "数字の本数だけ線を引けません。", highlights: [cellHighlight(rest[0], "error")] };
+  if (rule === 4) return { message: "輪っかが閉じていますが、ほかにも線があります。", highlights: edgeHighlights(rest, "error") };
+  const [c, ...edges] = rest;
+  return { message: "輪っかが閉じていますが、満たされていない数字があります。", highlights: [cellHighlight(c, "error"), ...edgeHighlights(edges, "error")] };
 }
 
 function check({ grid, clues }: SlitherProblem, state: BoardState): CheckResult {
@@ -78,71 +62,24 @@ function check({ grid, clues }: SlitherProblem, state: BoardState): CheckResult 
   return { solved: errors.length === 0, errors };
 }
 
-interface AssumptionInfo {
-  /** Smaller comes first. */
-  key: number[];
-  reason: { message: string; highlights: Highlight[] } | null;
-}
+const search = nativeSearch<SlitherProblem>(engineOf, () => [LINE, CROSS]);
 
-/** Ways to choose `k` of `n` items. */
-function choose(n: number, k: number): number {
-  let result = 1;
-  for (let i = 1; i <= k; i++) result = (result * (n - k + i)) / i;
-  return result;
-}
-
-/** How promising an edge is to assume, as a player would see it: line ends with few ways to go on first. */
-function assumptionInfo({ grid, clues }: SlitherProblem, state: BoardState, components: LineComponents, edge: number): AssumptionInfo {
-  const ends = grid.edgeVertices[edge]
-    .filter((v) => components.degree[v] === 1)
-    .map((v) => ({ v, ways: grid.vertexEdges[v].filter((e) => state.edges[e] === UNKNOWN).length }))
-    .sort((a, b) => a.ways - b.ways);
-  if (ends.length > 0) {
-    const { v, ways } = ends[0];
+/** Why the edge is worth assuming, from what the compiled engine ordered the candidates by. */
+function describeAssumption(problem: SlitherProblem, state: BoardState, assumption: Change): { message: string; highlights: Highlight[] } | null {
+  const [kind, at, ways, unknowns, need] = engineOf(problem).candidateInfo(Uint8Array.from(state.edges), assumption.index);
+  if (kind === 0) {
     return {
-      key: [0, ways],
-      reason: {
-        message: `線の端 A につながる辺です。A から進める方向は ${ways} つしかないので、行き先を仮定すると矛盾が見つかりやすくなります。`,
-        highlights: labeled("A", [vertexHighlight(v)]),
-      },
+      message: `線の端 A につながる辺です。A から進める方向は ${ways} つしかないので、行き先を仮定すると矛盾が見つかりやすくなります。`,
+      highlights: labeled("A", [vertexHighlight(at)]),
     };
   }
-  const numbered = grid.edgeCells[edge]
-    .filter((c) => clues[c] > 0)
-    .map((c) => {
-      const { lines, unknowns } = countEdges(state, grid.cellEdges[c]);
-      return { c, need: clues[c] - lines, unknowns, ways: choose(unknowns, clues[c] - lines) };
-    })
-    .filter(({ need }) => need > 0)
-    .sort((a, b) => a.ways - b.ways)[0];
-  if (numbered) {
-    const { c, need, unknowns, ways } = numbered;
+  if (kind === 1 && ways <= FEW_WAYS) {
     return {
-      key: [1, ways],
-      reason:
-        ways <= FEW_WAYS
-          ? {
-              message: `A の ${clues[c]} は、未確定の ${unknowns} 辺から線をあと ${need} 本選ぶ必要があり、選び方は ${ways} 通りしかありません。選び方が少ない数字のまわりは、仮定を試しやすい場所です。`,
-              highlights: labeled("A", [cellHighlight(c)]),
-            }
-          : null,
+      message: `A の ${problem.clues[at]} は、未確定の ${unknowns} 辺から線をあと ${need} 本選ぶ必要があり、選び方は ${ways} 通りしかありません。選び方が少ない数字のまわりは、仮定を試しやすい場所です。`,
+      highlights: labeled("A", [cellHighlight(at)]),
     };
   }
-  return { key: [2], reason: null };
-}
-
-function assumptionCandidates(problem: SlitherProblem, state: BoardState): AssumptionCandidate[] {
-  const components = new LineComponents(problem.grid, state);
-  const edges = Array.from({ length: problem.grid.edgeCount }, (_, e) => e).filter((e) => state.edges[e] === UNKNOWN);
-  return sortByKey(edges, (e) => assumptionInfo(problem, state, components, e).key).map((edge) => ({
-    layer: "edges",
-    index: edge,
-    values: [LINE, CROSS],
-  }));
-}
-
-function describeAssumption(problem: SlitherProblem, state: BoardState, assumption: Change) {
-  return assumptionInfo(problem, state, new LineComponents(problem.grid, state), assumption.index).reason;
+  return null;
 }
 
 export const slither: PuzzleDefinition<SlitherProblem> = {
@@ -177,8 +114,9 @@ export const slither: PuzzleDefinition<SlitherProblem> = {
   isKeyChange: (change) => change.layer === "edges" && change.value === LINE,
   findContradiction,
   check,
-  assumptionCandidates,
+  assumptionCandidates: search.candidates,
   describeAssumption,
+  native: search,
   solveAnswer: solveSlither,
   completeSolution(_problem, state) {
     return { cells: state.cells.slice(), edges: state.edges.map((v) => (v === UNKNOWN ? CROSS : v)), notes: state.notes.slice() };

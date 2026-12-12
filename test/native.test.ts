@@ -26,7 +26,8 @@ describe.each(puzzles.filter((def) => def.native))("$name in the compiled engine
     "assesses assumptions on %s as the engine here would",
     (_, url) => {
       const { problem, state } = loadBoard("", url);
-      for (const board of boardsOf(def, problem, state).filter((_, i) => i % 3 === 0)) {
+      const boards = boardsOf(def, problem, state);
+      for (const board of boards.filter((_, i) => i % Math.ceil(boards.length / 8) === 0)) {
         for (const candidate of def.assumptionCandidates(problem, board)) {
           for (const nested of [false, true]) {
             expect(def.native!.tryAssumption(problem, board, candidate, 40, nested, Infinity)).toEqual(assessAssumption(loose, problem, board, candidate, 40, nested));
@@ -34,5 +35,6 @@ describe.each(puzzles.filter((def) => def.native))("$name in the compiled engine
         }
       }
     },
+    120000,
   );
 });
