@@ -58,3 +58,14 @@ export function open(problem: LightUpProblem, state: BoardState, cell: number): 
 export function lightersOf(problem: LightUpProblem, state: BoardState, cell: number): number[] {
   return [cell, ...problem.sight[cell]].filter((c) => open(problem, state, c));
 }
+
+/** Per cell, whether a light shines on it, found once for a board that is checked all over. */
+export function litCells(problem: LightUpProblem, state: BoardState): boolean[] {
+  const lit = new Array<boolean>(problem.grid.cellCount).fill(false);
+  state.cells.forEach((v, c) => {
+    if (v !== LIGHT) return;
+    lit[c] = true;
+    for (const x of problem.sight[c]) lit[x] = true;
+  });
+  return lit;
+}

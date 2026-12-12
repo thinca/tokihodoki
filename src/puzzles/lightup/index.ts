@@ -4,29 +4,18 @@ import type { AssumptionCandidate, BoardState, Change, CheckResult, Contradictio
 import { FEW_WAYS, answerClass, cellHighlights, createCellToggleInput, drawGridLines, labeled, sortByKey } from "../common.ts";
 import { LIGHT, NONE, UNKNOWN, around, createLightUpProblem, isLit, isWall, lightersOf, open, type LightUpProblem } from "./model.ts";
 import { solveLightUp } from "./solver.ts";
-import { lightUpTechniques } from "./techniques.ts";
+import { brokenBy, lightUpTechniques, type BrokenRule } from "./techniques.ts";
+
+const CONTRADICTION_MESSAGES: Record<BrokenRule, string> = {
+  "lit-each-other": "電球どうしが照らし合っています。",
+  "too-many": "数字より多くの電球が置かれています。",
+  "too-few": "数字のまわりに電球を置ける場所が足りません。",
+  dark: "どこからも照らせないマスがあります。",
+};
 
 function findContradiction(problem: LightUpProblem, state: BoardState): Contradiction | null {
-  const { grid, clues, sight } = problem;
-  for (let c = 0; c < grid.cellCount; c++) {
-    if (state.cells[c] !== LIGHT) continue;
-    const other = sight[c].find((s) => state.cells[s] === LIGHT);
-    if (other !== undefined) return { message: "電球どうしが照らし合っています。", highlights: cellHighlights([c, other], "error") };
-  }
-  for (let c = 0; c < grid.cellCount; c++) {
-    if (clues[c] < 0) continue;
-    const cells = around(problem, c);
-    const lights = cells.filter((n) => state.cells[n] === LIGHT).length;
-    if (lights > clues[c]) return { message: "数字より多くの電球が置かれています。", highlights: cellHighlights([c], "error") };
-    if (lights + cells.filter((n) => open(problem, state, n)).length < clues[c]) {
-      return { message: "数字のまわりに電球を置ける場所が足りません。", highlights: cellHighlights([c], "error") };
-    }
-  }
-  for (let c = 0; c < grid.cellCount; c++) {
-    if (isWall(problem, c) || isLit(problem, state, c)) continue;
-    if (lightersOf(problem, state, c).length === 0) return { message: "どこからも照らせないマスがあります。", highlights: cellHighlights([c], "error") };
-  }
-  return null;
+  const broken = brokenBy(problem, state);
+  return broken && { message: CONTRADICTION_MESSAGES[broken.rule], highlights: broken.highlights };
 }
 
 function check(problem: LightUpProblem, state: BoardState): CheckResult {

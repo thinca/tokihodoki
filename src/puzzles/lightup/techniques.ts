@@ -1,7 +1,7 @@
 import { Grid } from "../../core/grid.ts";
 import type { BoardState, Change, Highlight, Side, Technique, TechniqueExample } from "../../core/types.ts";
 import { cellHighlights, labeled, pointTo } from "../common.ts";
-import { LIGHT, NONE, UNKNOWN, around, createLightUpProblem, isLit, isWall, lightersOf, open, type LightUpProblem } from "./model.ts";
+import { LIGHT, NONE, UNKNOWN, around, createLightUpProblem, isLit, isWall, lightersOf, litCells, open, type LightUpProblem } from "./model.ts";
 
 type LightUpTechnique = Technique<LightUpProblem>;
 
@@ -267,7 +267,7 @@ const numberPlacements: LightUpTechnique = {
         techniqueId: this.id,
         pointers: pointTo(this.lookFor, cellHighlights([c], "focus"), "枠で囲んだ数字のまわりに、電球を置く方法を考えてみましょう。"),
         reasons: labeled("A", cellHighlights([c], "reason")),
-        cases: ways.flatMap((w) => (w.broken ? [{ changes: w.changes, message: w.broken.message, highlights: w.broken.highlights }] : [])),
+        cases: ways.flatMap((w) => (w.broken ? [{ changes: w.changes, message: CASE_MESSAGES[w.broken.rule], highlights: w.broken.highlights }] : [])),
         changes: [...setAll(lights, LIGHT), ...setAll(none, NONE)],
         guide: `A の ${clue} のまわりに電球を置く方法は ${ways.length} 通りです。それぞれルールに反しないか確かめて、残る置き方で ? がどうなるか比べてみましょう`,
         message:
@@ -279,26 +279,38 @@ const numberPlacements: LightUpTechnique = {
   },
 };
 
+export type BrokenRule = "lit-each-other" | "too-many" | "too-few" | "dark";
+
+/** What a way to place lights makes happen, told in a case. */
+const CASE_MESSAGES: Record<BrokenRule, string> = {
+  "lit-each-other": "電球どうしが照らし合ってしまいます",
+  "too-many": "ほかの数字のまわりの電球が多すぎてしまいます",
+  "too-few": "ほかの数字のまわりに電球を置ける場所が足りなくなります",
+  dark: "照らせないマスができてしまいます",
+};
+
 /** The rule the board breaks at once, with where, if any. */
-function brokenBy(problem: LightUpProblem, state: BoardState): { message: string; highlights: Highlight[] } | null {
+export function brokenBy(problem: LightUpProblem, state: BoardState): { rule: BrokenRule; highlights: Highlight[] } | null {
   const { grid, clues, sight } = problem;
   for (let c = 0; c < grid.cellCount; c++) {
     if (state.cells[c] !== LIGHT) continue;
     const other = sight[c].find((s) => state.cells[s] === LIGHT);
-    if (other !== undefined) return { message: "電球どうしが照らし合ってしまいます", highlights: cellHighlights([c, other], "error") };
+    if (other !== undefined) return { rule: "lit-each-other", highlights: cellHighlights([c, other], "error") };
   }
+  const lit = litCells(problem, state);
+  const free = (x: number) => !isWall(problem, x) && state.cells[x] === UNKNOWN && !lit[x];
   for (let c = 0; c < grid.cellCount; c++) {
     if (clues[c] < 0) continue;
     const cells = around(problem, c);
     const lights = cells.filter((n) => state.cells[n] === LIGHT).length;
-    if (lights > clues[c]) return { message: "ほかの数字のまわりの電球が多すぎてしまいます", highlights: cellHighlights([c], "error") };
-    if (lights + cells.filter((n) => open(problem, state, n)).length < clues[c]) {
-      return { message: "ほかの数字のまわりに電球を置ける場所が足りなくなります", highlights: cellHighlights([c], "error") };
+    if (lights > clues[c]) return { rule: "too-many", highlights: cellHighlights([c], "error") };
+    if (lights + cells.filter(free).length < clues[c]) {
+      return { rule: "too-few", highlights: cellHighlights([c], "error") };
     }
   }
   for (let c = 0; c < grid.cellCount; c++) {
-    if (!isWall(problem, c) && !isLit(problem, state, c) && lightersOf(problem, state, c).length === 0) {
-      return { message: "照らせないマスができてしまいます", highlights: cellHighlights([c], "error") };
+    if (!isWall(problem, c) && !lit[c] && !free(c) && !sight[c].some(free)) {
+      return { rule: "dark", highlights: cellHighlights([c], "error") };
     }
   }
   return null;
