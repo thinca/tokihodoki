@@ -95,7 +95,7 @@ export function describeGrade<P extends Problem>(def: PuzzleDefinition<P>, g: Gr
 }
 
 /** The puzzles named on the command line, reading the lists of files given as "@file". */
-function targetsOf(args: string[]): { name: string; url: string }[] {
+export function targetsOf(args: string[]): { name: string; url: string }[] {
   return args.flatMap((arg) => {
     if (!arg.startsWith("@")) return [{ name: arg, url: arg }];
     return readFileSync(arg.slice(1), "utf8")
