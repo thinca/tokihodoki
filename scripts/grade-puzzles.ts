@@ -8,6 +8,7 @@
  * of the line kept as its name; lines without one are skipped. Puzzles collected from sites, such
  * as パズルスクエアJP, are made by others, so such lists are kept out of the repository.
  */
+import "../src/core/native-node.ts";
 import { findHypothesis, hasOtherSolution, propagate } from "../src/core/engine.ts";
 import { parsePzprUrl } from "../src/core/pzpr-url.ts";
 import { cloneState, type Problem, type PuzzleDefinition } from "../src/core/types.ts";

@@ -1,4 +1,4 @@
-import { HypothesisChoice, type Hint, type Hypothesis } from "../core/engine.ts";
+import { HypothesisChoice, type Assessment, type Hint } from "../core/engine.ts";
 import type { PzprUrl } from "../core/pzpr-url.ts";
 import type { AssumptionCandidate, BoardState, Change, Problem, PuzzleDefinition } from "../core/types.ts";
 
@@ -9,13 +9,13 @@ export type SentHint = Exclude<Hint, DeductionHint> | (Omit<DeductionHint, "tech
 
 /**
  * A step of a hint search. "start" gives the hint found without assuming anything, or else the
- * candidates to assume; "try" tries out one of them; "explain" makes the hint of the hypothesis
+ * candidates to assume; "try" tries out one of them; "explain" makes the hint of the assumption
  * chosen.
  */
 type Request = { url: PzprUrl; state: BoardState } & (
   | { type: "start"; lastMove: Change[] }
   | { type: "try"; candidate: AssumptionCandidate; maxSteps: number; nested: boolean }
-  | { type: "explain"; hypothesis: Hypothesis | null }
+  | { type: "explain"; assessment: Assessment | null }
 );
 
 export type HintRequest = { id: number } & Request;
@@ -23,7 +23,7 @@ export type HintRequest = { id: number } & Request;
 export type HintResponse =
   | { id: number; hint: SentHint }
   | { id: number; candidates: AssumptionCandidate[] }
-  | { id: number; hypothesis: Hypothesis | null }
+  | { id: number; assessment: Assessment | null }
   | { id: number; error: string };
 
 type Answer = Exclude<HintResponse, { error: string }>;
@@ -79,7 +79,7 @@ export class HintSearch {
     const hypothesis =
       (await this.tryCandidates(url, state, start.candidates, deadline, false)) ??
       (performance.now() < deadline ? await this.tryCandidates(url, state, start.candidates, deadline, true) : null);
-    const explained = await this.call(this.idleWorker(), { type: "explain", url, state, hypothesis });
+    const explained = await this.call(this.idleWorker(), { type: "explain", url, state, assessment: hypothesis });
     if (!("hint" in explained)) throw new Error("unexpected answer");
     return explained.hint;
   }
@@ -88,7 +88,7 @@ export class HintSearch {
    * The hypothesis chosen as by trying the candidates in order, each worker taking the next
    * candidate when done with one. Candidates are no longer taken after the time limit.
    */
-  private tryCandidates(url: PzprUrl, state: BoardState, candidates: AssumptionCandidate[], deadline: number, nested: boolean): Promise<Hypothesis | null> {
+  private tryCandidates(url: PzprUrl, state: BoardState, candidates: AssumptionCandidate[], deadline: number, nested: boolean): Promise<Assessment | null> {
     const choice = new HypothesisChoice();
     let next = 0;
     let running = 0;
@@ -113,7 +113,7 @@ export class HintSearch {
         running++;
         this.call(worker, { type: "try", url, state, candidate: candidates[index], maxSteps: choice.maxSteps, nested }).then((answer) => {
           running--;
-          choice.add(index, "hypothesis" in answer ? answer.hypothesis : null);
+          choice.add(index, "assessment" in answer ? answer.assessment : null);
           take(worker);
         }, reject);
       };

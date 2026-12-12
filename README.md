@@ -5,6 +5,8 @@ Instead of revealing the answer, the hint tells you where to look, which basic r
 
 ## Usage
 
+Building needs Rust, [wasm-pack](https://github.com/wasm-bindgen/wasm-pack) and the `wasm32-unknown-unknown` target (`rustup target add wasm32-unknown-unknown`), as the engine is partly compiled to WebAssembly; `npm run dev`, `build` and `test` build it first (`npm run wasm`).
+
 ```sh
 npm install
 npm run dev      # development server
@@ -53,6 +55,7 @@ Hints are computed in `src/core/engine.ts`:
 - Techniques are tried in ascending `difficulty`. The first one that decides something becomes the hint.
 - If no technique applies, undecided elements are assumed to take each candidate value and propagated with the techniques, in the order a player would try them. The first assumption reaching a contradiction within a few steps becomes the hint, or the one reaching it soonest if there is none. Its deductions are then reduced to those the contradiction needs, by leaving each one out in turn and checking that the rest still follow and still reach a contradiction.
 - When no single assumption reaches a contradiction, as on hard boards, assumptions are tried again reading one level deeper: wherever the techniques stop inside an assumption, another assumption is made, and the value whose other leads to a contradiction becomes a step ("? をさらに…と仮定すると、…"). The inner assumptions follow the easier half of the techniques only, as a player reads them quickly; following all of them made a hint take minutes.
+- The search runs in WebAssembly for the puzzles moved there (`wasm/`, so far Light Up): it tries out the assumptions, as it is where the time goes, telling for each only which value fails, within how many steps and what it concludes (`Assessment`), and its techniques tell what they decide with the numbers their explanations need (`facts`). The assumption chosen is then followed again on the TypeScript side (`followAssessment`), whose techniques call the compiled ones and tell their deductions in words, so that the hint shows its steps; the compiled search must therefore choose exactly as the TypeScript one would, which `test/native.test.ts` checks. Moving the search there made it about twice as fast as the same work in JavaScript.
 - 答えを見る and "ミスチェック" solve the puzzle from the initial state with `solveAnswer` and compare it with the player's board. They need the solution only, not a way a player would follow, so each puzzle puts its rules to the SAT solver of `src/core/sat.ts`, which is far faster than the techniques on large boards, and finds whether the solution is unique by solving again without it. Rules such as connectivity, which would take too many clauses up front, are added as clauses ruling out each solution that breaks them (`apartCuts` in `src/puzzles/common.ts`).
 
 ## Architecture
@@ -65,15 +68,21 @@ src/
     types.ts           PuzzleDefinition, Technique, BoardState, ...
     engine.ts          propagation, hypothesis search, solver
     sat.ts             SAT solver, for the answer and the mistake check
+    native.ts          loads the compiled engine and adapts its search and findings
     play-history.ts    undo / redo and trial mode
     hint-presenter.ts  turns a hint into what to display per level
   puzzles/
     registry.ts        list of supported puzzles
     <puzzle>/          model, techniques and definition of each puzzle
   ui/                  DOM / SVG rendering and input
+  native/              the compiled engine, built from wasm/ (not in git)
+wasm/
+  src/engine.rs        the search of engine.ts, for the puzzles moved here
+  src/<puzzle>.rs      the techniques of a puzzle, finding deductions and their facts
 scripts/
   generate-samples.ts  generates uniquely solvable sample puzzles for a difficulty tier
   grade-puzzles.ts     grades puzzles by the techniques and assumptions the hints lead through
+  bench.ts             times how long the hints take to lead through puzzles
 ```
 
 ### Adding a puzzle
@@ -87,7 +96,8 @@ scripts/
    Give each pattern an `example` board; it is shown in the technique list with the pattern applied, its labels and the explanation the last hint would give.
    Write the texts following [Writing hints](docs/hint-guidelines.md).
    Slitherlink patterns that depend only on an arrangement of clues can be written with `shapeTechnique` (`src/puzzles/slither/shapes.ts`), which derives what they decide.
-3. Register the definition in `src/puzzles/registry.ts` and add samples to `src/samples.ts`.
+3. Move the techniques to WebAssembly (as Light Up): in `wasm/src/<puzzle>.rs`, implement `Puzzle` with each technique finding what it decides and the `facts` its explanation tells, the rules the board breaks, and the candidates to assume in the order the definition gives them; export it from `wasm/src/lib.rs`. On the TypeScript side, each technique turns the facts into its texts and highlights, and the definition takes `native` from `nativeSearch`. The search there has to choose exactly as here, step for step, which `test/native.test.ts` checks on the samples.
+4. Register the definition in `src/puzzles/registry.ts` and add samples to `src/samples.ts`.
 
 `test/solve.test.ts` checks that every sample can be completed only by following hints.
 

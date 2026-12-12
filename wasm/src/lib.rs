@@ -1,0 +1,85 @@
+//! The hint engine's search and the techniques' findings, for the TypeScript side to call: see
+//! `src/core/native.ts`. Each puzzle is a class taking its problem, whose methods take the board.
+
+mod engine;
+mod lightup;
+
+use engine::{Candidate, Puzzle, State};
+use wasm_bindgen::prelude::*;
+
+fn to_js<T: serde::Serialize>(value: &T) -> JsValue {
+    serde_wasm_bindgen::to_value(value).unwrap()
+}
+
+fn state(cells: &[u8], edges: &[u8]) -> State {
+    State { cells: cells.to_vec(), edges: edges.to_vec() }
+}
+
+/// The methods every puzzle offers, over its `Puzzle`.
+macro_rules! puzzle_engine {
+    ($name:ident, $ids:expr) => {
+        #[wasm_bindgen]
+        impl $name {
+            /// The ids of the techniques, in the order `find` takes them by.
+            #[wasm_bindgen(js_name = techniqueIds)]
+            pub fn technique_ids() -> Vec<String> {
+                $ids.iter().map(|s| s.to_string()).collect()
+            }
+
+            /// What the technique finds on the board: `Raw` deductions.
+            pub fn find(&self, technique: usize, cells: &[u8], edges: &[u8]) -> JsValue {
+                let s = state(cells, edges);
+                to_js(&(self.0.techniques()[technique].find)(&self.0, &s))
+            }
+
+            /// The elements worth assuming, in order, as layer and index pairs.
+            pub fn candidates(&self, cells: &[u8], edges: &[u8]) -> Vec<u32> {
+                self.0.candidates(&state(cells, edges)).into_iter().flat_map(|c| [c.layer as u32, c.index as u32]).collect()
+            }
+
+            /// `tryAssumption`, telling only what choosing among assumptions needs.
+            #[wasm_bindgen(js_name = tryAssumption)]
+            #[allow(clippy::too_many_arguments)]
+            pub fn try_assumption(&self, cells: &[u8], edges: &[u8], layer: u8, index: usize, values: &[u8], max_steps: f64, nested: bool, max_difficulty: f64) -> JsValue {
+                let candidate = Candidate { layer, index, values: values.to_vec() };
+                let max_difficulty = if max_difficulty.is_finite() { max_difficulty as u32 } else { u32::MAX };
+                let max_steps = if max_steps.is_finite() { max_steps as i64 } else { i64::MAX };
+                to_js(&engine::try_assumption(&self.0, &state(cells, edges), &candidate, max_steps, nested, max_difficulty))
+            }
+
+            /// The assumption inside another whose conclusion `propagateNested` takes, if any.
+            #[wasm_bindgen(js_name = nestedStep)]
+            pub fn nested_step(&self, cells: &[u8], edges: &[u8]) -> JsValue {
+                to_js(&engine::nested_step(&self.0, &state(cells, edges)))
+            }
+        }
+    };
+}
+
+#[wasm_bindgen]
+pub struct LightUpEngine(lightup::LightUp);
+
+#[wasm_bindgen]
+impl LightUpEngine {
+    #[wasm_bindgen(constructor)]
+    pub fn new(cols: usize, rows: usize, clues: Vec<i32>) -> LightUpEngine {
+        LightUpEngine(lightup::LightUp::new(cols, rows, clues))
+    }
+
+    /// The rule the board breaks and the cells where, or nothing.
+    #[wasm_bindgen(js_name = brokenBy)]
+    pub fn broken_by(&self, cells: &[u8]) -> Vec<i32> {
+        match self.0.broken_by(cells) {
+            Some((rule, at)) => std::iter::once(rule).chain(at.into_iter().map(|c| c as i32)).collect(),
+            None => vec![],
+        }
+    }
+
+    /// Why the cell is worth assuming: the kind of reason, then its numbers.
+    #[wasm_bindgen(js_name = candidateInfo)]
+    pub fn candidate_info(&self, cells: &[u8], cell: usize) -> Vec<i32> {
+        self.0.candidate_info(cells, cell).1
+    }
+}
+
+puzzle_engine!(LightUpEngine, lightup::TECHNIQUE_IDS);

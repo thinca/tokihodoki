@@ -1,14 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { HypothesisChoice, type Hypothesis } from "../src/core/engine.ts";
+import { HypothesisChoice, type Assessment } from "../src/core/engine.ts";
 
-function hypothesis(steps: number): Hypothesis {
-  return {
-    assumption: { layer: "cells", index: steps, value: 1 },
-    steps: Array.from({ length: steps }, () => ({ techniqueId: "t", reasons: [], changes: [], guide: "", message: "" })),
-    contradiction: { message: "", highlights: [] },
-    hypotheticalState: { cells: [], edges: [], notes: [] },
-    conclusion: [],
-  };
+function hypothesis(steps: number): Assessment {
+  return { assumption: { layer: "cells", index: steps, value: 1 }, steps, conclusion: [], nested: false };
 }
 
 function choose(lengths: (number | null)[], order: number[]) {

@@ -1,8 +1,12 @@
-import { hintFromHypothesis, hintWithoutAssumption, tryAssumption, type Hint } from "../core/engine.ts";
+import { assessAssumption, followAssessment, hintFromHypothesis, hintWithoutAssumption, type Hint } from "../core/engine.ts";
+import { loadNative } from "../core/native.ts";
 import type { PzprUrl } from "../core/pzpr-url.ts";
 import type { Problem, PuzzleDefinition } from "../core/types.ts";
 import { findPuzzleByPzprId } from "../puzzles/registry.ts";
 import type { HintRequest, HintResponse, SentHint } from "./hint-search.ts";
+
+// Not awaited at the top: messages coming while the module is still loading would find no handler.
+const loaded = loadNative();
 
 let decoded: { key: string; def: PuzzleDefinition<Problem>; problem: Problem } | null = null;
 
@@ -28,15 +32,16 @@ function respond(request: HintRequest): HintResponse {
       return hint ? { id, hint: sent(hint) } : { id, candidates: def.assumptionCandidates(problem, state) };
     }
     case "try":
-      return { id, hypothesis: tryAssumption(def, problem, state, request.candidate, request.maxSteps, request.nested) };
+      return { id, assessment: assessAssumption(def, problem, state, request.candidate, request.maxSteps, request.nested) };
     case "explain":
-      return { id, hint: sent(hintFromHypothesis(def, problem, state, request.hypothesis)) };
+      return { id, hint: sent(hintFromHypothesis(def, problem, state, request.assessment && followAssessment(def, problem, state, request.assessment))) };
   }
 }
 
-self.onmessage = ({ data }: MessageEvent<HintRequest>) => {
+self.onmessage = async ({ data }: MessageEvent<HintRequest>) => {
   let response: HintResponse;
   try {
+    await loaded;
     response = respond(data);
   } catch (e) {
     response = { id: data.id, error: String(e) };

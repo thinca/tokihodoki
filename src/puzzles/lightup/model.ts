@@ -1,5 +1,6 @@
 import type { Grid } from "../../core/grid.ts";
 import type { BoardState, Problem } from "../../core/types.ts";
+import { LightUpEngine } from "../../native/tokihodoki_engine.js";
 
 export const UNKNOWN = 0;
 export const LIGHT = 1;
@@ -49,23 +50,19 @@ export function around(problem: LightUpProblem, cell: number): number[] {
   return problem.grid.cellNeighbors[cell].filter((n) => !isWall(problem, n));
 }
 
-/** Cells that may still take a light: undecided ones that no light shines on. */
-export function open(problem: LightUpProblem, state: BoardState, cell: number): boolean {
-  return !isWall(problem, cell) && state.cells[cell] === UNKNOWN && !isLit(problem, state, cell);
+const engines = new WeakMap<LightUpProblem, LightUpEngine>();
+
+/** The compiled engine for the problem, made once. */
+export function engineOf(problem: LightUpProblem): LightUpEngine {
+  let engine = engines.get(problem);
+  if (!engine) {
+    engine = new LightUpEngine(problem.grid.cols, problem.grid.rows, Int32Array.from(problem.clues));
+    engines.set(problem, engine);
+  }
+  return engine;
 }
 
-/** The cells a light could still be put on to light the cell: itself and the cells it sees. */
-export function lightersOf(problem: LightUpProblem, state: BoardState, cell: number): number[] {
-  return [cell, ...problem.sight[cell]].filter((c) => open(problem, state, c));
-}
-
-/** Per cell, whether a light shines on it, found once for a board that is checked all over. */
-export function litCells(problem: LightUpProblem, state: BoardState): boolean[] {
-  const lit = new Array<boolean>(problem.grid.cellCount).fill(false);
-  state.cells.forEach((v, c) => {
-    if (v !== LIGHT) return;
-    lit[c] = true;
-    for (const x of problem.sight[c]) lit[x] = true;
-  });
-  return lit;
+/** The index the compiled engine takes the technique by. */
+export function techniqueIndex(id: string): number {
+  return LightUpEngine.techniqueIds().indexOf(id);
 }

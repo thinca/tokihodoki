@@ -1,0 +1,214 @@
+//! The search of the hint engine (`src/core/engine.ts`): applying the techniques in turn, and trying
+//! out assumptions, one level deep or two. It has to choose exactly as the engine would, as the
+//! hint is then made from the assumption chosen here by following it again there.
+
+use serde::Serialize;
+
+pub const CELLS: u8 = 0;
+
+/// The board, as `BoardState` without notes.
+#[derive(Clone)]
+pub struct State {
+    pub cells: Vec<u8>,
+    pub edges: Vec<u8>,
+}
+
+impl State {
+    pub fn get(&self, layer: u8, index: usize) -> u8 {
+        if layer == CELLS { self.cells[index] } else { self.edges[index] }
+    }
+
+    pub fn set(&mut self, layer: u8, index: usize, value: u8) {
+        if layer == CELLS { self.cells[index] = value } else { self.edges[index] = value }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Serialize)]
+pub struct Change {
+    pub layer: u8,
+    pub index: u32,
+    pub value: u8,
+}
+
+pub fn cell(index: usize, value: u8) -> Change {
+    Change { layer: CELLS, index: index as u32, value }
+}
+
+/// A deduction as a technique finds it: what it decides, the elements it follows from (as for
+/// telling a deduction following a move), and the numbers the hint tells it with, laid out as the
+/// technique's explanation on the TypeScript side reads them.
+#[derive(Serialize)]
+pub struct Raw {
+    pub changes: Vec<Change>,
+    pub reasons: Vec<Change>,
+    pub facts: Vec<Vec<i32>>,
+}
+
+pub struct Technique<P> {
+    pub difficulty: u32,
+    /// Whether the deductions following a move make one, as `mergesAfterMove`.
+    pub merges: bool,
+    pub find: fn(&P, &State) -> Vec<Raw>,
+}
+
+pub struct Candidate {
+    pub layer: u8,
+    pub index: usize,
+    pub values: Vec<u8>,
+}
+
+pub trait Puzzle {
+    /// Sorted by difficulty, as `sortedTechniques`.
+    fn techniques(&self) -> &[Technique<Self>]
+    where
+        Self: Sized;
+    /// Whether the board breaks a rule at once, as `findContradiction`.
+    fn broken(&self, s: &State) -> bool;
+    /// In the order a player would try them, as `assumptionCandidates`.
+    fn candidates(&self, s: &State) -> Vec<Candidate>;
+}
+
+const NESTED_MAX_STEPS: i64 = 30;
+
+pub struct Propagation {
+    pub state: State,
+    pub steps: Vec<Vec<Change>>,
+    pub contradiction: bool,
+}
+
+fn after_step(found: Vec<Raw>, last: Option<&Vec<Change>>) -> Vec<Raw> {
+    let Some(last) = last else { return found };
+    let moved = |r: &Change| last.iter().any(|c| c.layer == r.layer && c.index == r.index);
+    if found.iter().filter(|d| d.reasons.iter().any(moved)).count() < 2 {
+        return found;
+    }
+    let (following, rest): (Vec<Raw>, Vec<Raw>) = found.into_iter().partition(|d| d.reasons.iter().any(moved));
+    let mut changes: Vec<Change> = Vec::new();
+    for d in &following {
+        for c in &d.changes {
+            match changes.iter_mut().find(|x| x.layer == c.layer && x.index == c.index) {
+                Some(existing) => existing.value = c.value,
+                None => changes.push(*c),
+            }
+        }
+    }
+    let mut merged = vec![Raw { changes, reasons: following.into_iter().flat_map(|d| d.reasons).collect(), facts: vec![] }];
+    merged.extend(rest);
+    merged
+}
+
+pub fn propagate<P: Puzzle>(p: &P, initial: &State, max_steps: i64, max_difficulty: u32) -> Propagation {
+    let mut state = initial.clone();
+    let mut steps: Vec<Vec<Change>> = Vec::new();
+    loop {
+        if p.broken(&state) {
+            return Propagation { state, steps, contradiction: true };
+        }
+        if steps.len() as i64 >= max_steps {
+            return Propagation { state, steps, contradiction: false };
+        }
+        let mut progressed = false;
+        for technique in p.techniques() {
+            if technique.difficulty > max_difficulty {
+                continue;
+            }
+            let found = (technique.find)(p, &state);
+            let found = if technique.merges { after_step(found, steps.last()) } else { found };
+            for d in found {
+                let effective: Vec<Change> = d.changes.iter().copied().filter(|c| state.get(c.layer, c.index as usize) != c.value).collect();
+                if effective.is_empty() {
+                    continue;
+                }
+                if effective.iter().any(|c| state.get(c.layer, c.index as usize) != 0) {
+                    return Propagation { state, steps, contradiction: true };
+                }
+                for c in &effective {
+                    state.set(c.layer, c.index as usize, c.value);
+                }
+                steps.push(effective);
+                progressed = true;
+                if steps.len() as i64 >= max_steps {
+                    break;
+                }
+            }
+            if progressed {
+                break;
+            }
+        }
+        if !progressed {
+            return Propagation { state, steps, contradiction: false };
+        }
+    }
+}
+
+/// What trying out an assumption tells, enough to choose among them: the hint follows the value
+/// that fails again to tell its steps.
+#[derive(Clone, Serialize)]
+pub struct Assessment {
+    pub steps: i64,
+    pub failed: u8,
+    pub conclusion: Change,
+}
+
+/// `tryAssumption` of the engine.
+pub fn try_assumption<P: Puzzle>(p: &P, s: &State, candidate: &Candidate, max_steps: i64, nested: bool, max_difficulty: u32) -> Option<Assessment> {
+    let mut failures: Vec<(u8, i64)> = Vec::new();
+    for &value in &candidate.values {
+        let mut assumed = s.clone();
+        assumed.set(candidate.layer, candidate.index, value);
+        let result = if nested { propagate_nested(p, &assumed, max_steps) } else { propagate(p, &assumed, max_steps, max_difficulty) };
+        if result.contradiction {
+            failures.push((value, result.steps.len() as i64));
+        }
+    }
+    let survivors: Vec<u8> = candidate.values.iter().copied().filter(|v| !failures.iter().any(|f| f.0 == *v)).collect();
+    if survivors.len() != 1 || failures.is_empty() {
+        return None;
+    }
+    let shortest = failures.iter().fold(failures[0], |a, &b| if a.1 <= b.1 { a } else { b });
+    Some(Assessment {
+        steps: shortest.1,
+        failed: shortest.0,
+        conclusion: Change { layer: candidate.layer, index: candidate.index as u32, value: survivors[0] },
+    })
+}
+
+/// The easier half of the techniques, which assumptions inside another follow.
+fn nested_max_difficulty<P: Puzzle>(p: &P) -> u32 {
+    let mut difficulties: Vec<u32> = p.techniques().iter().map(|t| t.difficulty).collect();
+    difficulties.sort();
+    difficulties.dedup();
+    difficulties[(difficulties.len() - 1) / 2]
+}
+
+/// `nestedStep` of the engine: the conclusion of the shortest assumption inside another.
+pub fn nested_step<P: Puzzle>(p: &P, s: &State) -> Option<Assessment> {
+    let max_difficulty = nested_max_difficulty(p);
+    let mut best: Option<Assessment> = None;
+    for candidate in p.candidates(s) {
+        let max = best.as_ref().map_or(NESTED_MAX_STEPS, |b| b.steps - 1);
+        if let Some(inner) = try_assumption(p, s, &candidate, max, false, max_difficulty) {
+            best = Some(inner);
+        }
+    }
+    best
+}
+
+pub fn propagate_nested<P: Puzzle>(p: &P, initial: &State, max_steps: i64) -> Propagation {
+    let mut state = initial.clone();
+    let mut steps: Vec<Vec<Change>> = Vec::new();
+    loop {
+        let result = propagate(p, &state, max_steps - steps.len() as i64, u32::MAX);
+        steps.extend(result.steps);
+        state = result.state;
+        if result.contradiction || steps.len() as i64 >= max_steps {
+            return Propagation { state, steps, contradiction: result.contradiction };
+        }
+        let Some(inner) = nested_step(p, &state) else {
+            return Propagation { state, steps, contradiction: false };
+        };
+        let c = inner.conclusion;
+        state.set(c.layer, c.index as usize, c.value);
+        steps.push(vec![c]);
+    }
+}

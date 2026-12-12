@@ -4,9 +4,13 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "wasm": "wasm-pack build wasm --release --target web --out-dir ../src/native --no-pack",
+    "predev": "npm run wasm",
     "dev": "vite",
+    "prebuild": "npm run wasm",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "pretest": "npm run wasm",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

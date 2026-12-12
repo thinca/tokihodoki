@@ -1,10 +1,11 @@
 import { Grid } from "../../core/grid.ts";
 import { decode4Cell } from "../../core/pzpr-url.ts";
-import type { AssumptionCandidate, BoardState, Change, CheckResult, Contradiction, Highlight, PuzzleDefinition } from "../../core/types.ts";
-import { FEW_WAYS, answerClass, cellHighlights, createCellToggleInput, drawGridLines, labeled, sortByKey } from "../common.ts";
-import { LIGHT, NONE, UNKNOWN, around, createLightUpProblem, isLit, isWall, lightersOf, open, type LightUpProblem } from "./model.ts";
+import { nativeSearch } from "../../core/native.ts";
+import type { BoardState, Change, CheckResult, Contradiction, Highlight, PuzzleDefinition } from "../../core/types.ts";
+import { FEW_WAYS, answerClass, cellHighlights, createCellToggleInput, drawGridLines, labeled } from "../common.ts";
+import { LIGHT, NONE, UNKNOWN, around, createLightUpProblem, engineOf, isLit, isWall, type LightUpProblem } from "./model.ts";
 import { solveLightUp } from "./solver.ts";
-import { brokenBy, lightUpTechniques, type BrokenRule } from "./techniques.ts";
+import { BROKEN_RULES, lightUpTechniques, type BrokenRule } from "./techniques.ts";
 
 const CONTRADICTION_MESSAGES: Record<BrokenRule, string> = {
   "lit-each-other": "電球どうしが照らし合っています。",
@@ -14,8 +15,8 @@ const CONTRADICTION_MESSAGES: Record<BrokenRule, string> = {
 };
 
 function findContradiction(problem: LightUpProblem, state: BoardState): Contradiction | null {
-  const broken = brokenBy(problem, state);
-  return broken && { message: CONTRADICTION_MESSAGES[broken.rule], highlights: broken.highlights };
+  const [rule, ...cells] = engineOf(problem).brokenBy(Uint8Array.from(state.cells));
+  return rule === undefined ? null : { message: CONTRADICTION_MESSAGES[BROKEN_RULES[rule]], highlights: cellHighlights(cells, "error") };
 }
 
 function check(problem: LightUpProblem, state: BoardState): CheckResult {
@@ -37,70 +38,25 @@ function check(problem: LightUpProblem, state: BoardState): CheckResult {
   return { solved: errors.length === 0, errors };
 }
 
-function choose(n: number, k: number): number {
-  let result = 1;
-  for (let i = 1; i <= k; i++) result = (result * (n - k + i)) / i;
-  return result;
-}
-
-interface AssumptionInfo {
-  /** Smaller comes first. */
-  key: number[];
-  reason: { message: string; highlights: Highlight[] } | null;
-}
-
-/** How promising a cell is to assume: next to a number with few ways to place its lights, or lighting a cell few can light. */
-function assumptionInfo(problem: LightUpProblem, state: BoardState, cell: number): AssumptionInfo {
-  const numbers = problem.grid.cellNeighbors[cell]
-    .filter((n) => problem.clues[n] > 0)
-    .map((n) => {
-      const cells = around(problem, n);
-      const need = problem.clues[n] - cells.filter((c) => state.cells[c] === LIGHT).length;
-      const places = cells.filter((c) => open(problem, state, c)).length;
-      return { n, need, ways: choose(places, need) };
-    })
-    .filter(({ need }) => need > 0)
-    .sort((a, b) => a.ways - b.ways);
-  const number = numbers[0];
-  if (number) {
+/** Why the cell is worth assuming, from the reason the compiled engine ordered the candidates by. */
+function describeAssumption(problem: LightUpProblem, state: BoardState, assumption: Change): { message: string; highlights: Highlight[] } | null {
+  const [kind, cell, count] = engineOf(problem).candidateInfo(Uint8Array.from(state.cells), assumption.index);
+  if (kind === 0 && count <= FEW_WAYS) {
     return {
-      key: [0, number.ways],
-      reason:
-        number.ways <= FEW_WAYS
-          ? {
-              message: `仮 は A の ${problem.clues[number.n]} のまわりのマスで、電球の置き方は ${number.ways} 通りしかありません。置き方の少ない数字のまわりは、仮定を試しやすい場所です。`,
-              highlights: labeled("A", cellHighlights([number.n], "reason")),
-            }
-          : null,
+      message: `仮 は A の ${problem.clues[cell]} のまわりのマスで、電球の置き方は ${count} 通りしかありません。置き方の少ない数字のまわりは、仮定を試しやすい場所です。`,
+      highlights: labeled("A", cellHighlights([cell], "reason")),
     };
   }
-  const lit = [cell, ...problem.sight[cell]]
-    .filter((c) => !isLit(problem, state, c))
-    .map((c) => ({ c, lighters: lightersOf(problem, state, c).length }))
-    .sort((a, b) => a.lighters - b.lighters)[0];
-  if (!lit) return { key: [2], reason: null };
-  return {
-    key: [1, lit.lighters],
-    reason:
-      lit.lighters <= FEW_WAYS && lit.c !== cell
-        ? {
-            message: `A のマスを照らせる電球の置き場所は、仮 を含めて ${lit.lighters} か所しかありません。照らし方の少ないマスのまわりは、仮定を試しやすい場所です。`,
-            highlights: labeled("A", cellHighlights([lit.c], "reason")),
-          }
-        : null,
-  };
+  if (kind === 1 && count <= FEW_WAYS && cell !== assumption.index) {
+    return {
+      message: `A のマスを照らせる電球の置き場所は、仮 を含めて ${count} か所しかありません。照らし方の少ないマスのまわりは、仮定を試しやすい場所です。`,
+      highlights: labeled("A", cellHighlights([cell], "reason")),
+    };
+  }
+  return null;
 }
 
-function assumptionCandidates(problem: LightUpProblem, state: BoardState): AssumptionCandidate[] {
-  return sortByKey(
-    Array.from({ length: problem.grid.cellCount }, (_, c) => c).filter((c) => open(problem, state, c)),
-    (c) => assumptionInfo(problem, state, c).key,
-  ).map((cell) => ({ layer: "cells", index: cell, values: [LIGHT, NONE] }));
-}
-
-function describeAssumption(problem: LightUpProblem, state: BoardState, assumption: Change) {
-  return assumptionInfo(problem, state, assumption.index).reason;
-}
+const search = nativeSearch<LightUpProblem>(engineOf, () => [LIGHT, NONE]);
 
 export const lightUp: PuzzleDefinition<LightUpProblem> = {
   id: "lightup",
@@ -131,8 +87,9 @@ export const lightUp: PuzzleDefinition<LightUpProblem> = {
   techniques: lightUpTechniques,
   findContradiction,
   check,
-  assumptionCandidates,
+  assumptionCandidates: search.candidates,
   describeAssumption,
+  native: search,
   solveAnswer: solveLightUp,
   completeSolution(problem, state) {
     return { cells: state.cells.map((v, c) => (v === UNKNOWN && !isWall(problem, c) ? NONE : v)), edges: state.edges.slice(), notes: state.notes.slice() };

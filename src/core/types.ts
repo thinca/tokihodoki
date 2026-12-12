@@ -1,6 +1,6 @@
 import type { ElementKind, Grid } from "./grid.ts";
 import type { PzprUrl } from "./pzpr-url.ts";
-import type { SolveResult } from "./engine.ts";
+import type { NativeSearch, SolveResult } from "./engine.ts";
 import type { SvgBuilder } from "../ui/svg.ts";
 
 export type Layer = "cells" | "edges" | "notes";
@@ -252,6 +252,11 @@ export interface PuzzleDefinition<P extends Problem = Problem> {
    * Null when nothing particular can be said.
    */
   describeAssumption?(problem: P, state: BoardState, assumption: Change): { message: string; highlights: Highlight[] } | null;
+  /**
+   * The search done by the compiled engine (wasm/) for a puzzle moved there, which tries out
+   * assumptions far faster; it must choose as the techniques here would.
+   */
+  native?: NativeSearch<P>;
   /** Changes that follow from the given ones and are made along with them (e.g. notes ruled out by a placed digit). */
   impliedChanges?(problem: P, state: BoardState, changes: Change[]): Change[];
   /**
