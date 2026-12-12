@@ -95,7 +95,7 @@ export function compiledTechnique<P extends Problem>(
   engineOf: (problem: P) => NativePuzzle,
   ids: () => string[],
   technique: Omit<Technique<P>, "find">,
-  explain: (problem: P, raw: RawDeduction, lookFor: string) => Omit<Deduction, "techniqueId" | "changes">,
+  explain: (problem: P, raw: RawDeduction, lookFor: string, state: BoardState) => Omit<Deduction, "techniqueId" | "changes">,
 ): Technique<P> {
   // Looked up when first used, as the techniques are defined before the engine has loaded.
   let index = -1;
@@ -105,7 +105,7 @@ export function compiledTechnique<P extends Problem>(
       if (index < 0) index = ids().indexOf(technique.id);
       if (index < 0) throw new Error(`The compiled engine has no technique ${technique.id}.`);
       for (const raw of nativeFind(engineOf(problem), index, state)) {
-        yield { techniqueId: technique.id, changes: raw.changes, ...explain(problem, raw, technique.lookFor) };
+        yield { techniqueId: technique.id, changes: raw.changes, ...explain(problem, raw, technique.lookFor, state) };
       }
     },
   };

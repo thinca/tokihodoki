@@ -1,5 +1,6 @@
 import type { Grid } from "../../core/grid.ts";
 import type { BoardState, Problem } from "../../core/types.ts";
+import { SudokuEngine } from "../../native/tokihodoki_engine.js";
 
 export const EMPTY = 0;
 
@@ -66,4 +67,16 @@ export function houseKindLabel(kind: HouseKind): string {
 
 export function houseLabel(house: House): string {
   return houseKindLabel(house.kind);
+}
+
+const engines = new WeakMap<SudokuProblem, SudokuEngine>();
+
+/** The compiled engine for the problem, made once. */
+export function engineOf(problem: SudokuProblem): SudokuEngine {
+  let engine = engines.get(problem);
+  if (!engine) {
+    engine = new SudokuEngine(problem.size, problem.boxWidth, problem.boxHeight);
+    engines.set(problem, engine);
+  }
+  return engine;
 }

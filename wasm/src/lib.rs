@@ -6,6 +6,7 @@ mod grid;
 mod lightup;
 mod nurikabe;
 mod shikaku;
+mod sudoku;
 
 use engine::{Candidate, Puzzle, State};
 use wasm_bindgen::prelude::*;
@@ -142,3 +143,22 @@ impl NurikabeEngine {
 }
 
 puzzle_engine!(NurikabeEngine, nurikabe::TECHNIQUE_IDS);
+
+#[wasm_bindgen]
+pub struct SudokuEngine(sudoku::Sudoku);
+
+#[wasm_bindgen]
+impl SudokuEngine {
+    #[wasm_bindgen(constructor)]
+    pub fn new(size: usize, box_width: usize, box_height: usize) -> SudokuEngine {
+        SudokuEngine(sudoku::Sudoku::new(size, box_width, box_height))
+    }
+
+    /// The rule the board breaks, laid out as `Sudoku::broken_by` tells, or nothing.
+    #[wasm_bindgen(js_name = brokenBy)]
+    pub fn broken_by(&self, cells: &[u8]) -> Vec<i32> {
+        self.0.broken_by(cells).unwrap_or_default()
+    }
+}
+
+puzzle_engine!(SudokuEngine, sudoku::TECHNIQUE_IDS);

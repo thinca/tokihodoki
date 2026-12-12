@@ -1,8 +1,9 @@
 import { Grid } from "../../core/grid.ts";
 import { decodeNumber16 } from "../../core/pzpr-url.ts";
-import { cloneState, type AssumptionCandidate, type BoardState, type Change, type CheckResult, type Highlight, type Contradiction, type InputHandler, type PuzzleDefinition } from "../../core/types.ts";
+import { nativeSearch } from "../../core/native.ts";
+import { cloneState, type BoardState, type Change, type CheckResult, type Highlight, type Contradiction, type InputHandler, type PuzzleDefinition } from "../../core/types.ts";
 import { FEW_WAYS, answerClass, cellHighlights, drawGridLines } from "../common.ts";
-import { EMPTY, candidates, createSudokuProblem, houseLabel, type SudokuProblem } from "./model.ts";
+import { EMPTY, candidates, createSudokuProblem, engineOf, houseLabel, type SudokuProblem } from "./model.ts";
 import { sudokuTechniques } from "./techniques.ts";
 import { solveSudoku } from "./solver.ts";
 
@@ -25,23 +26,15 @@ function duplicates(problem: SudokuProblem, state: BoardState): Contradiction[] 
 }
 
 function findContradiction(problem: SudokuProblem, state: BoardState): Contradiction | null {
-  const dup = duplicates(problem, state);
-  if (dup.length > 0) return dup[0];
-  for (let cell = 0; cell < problem.grid.cellCount; cell++) {
-    if (state.cells[cell] === EMPTY && candidates(problem, state, cell).length === 0) {
-      return { message: "このマスに入る数字がありません。", highlights: cellHighlights([cell], "error") };
-    }
+  const [rule, ...rest] = engineOf(problem).brokenBy(Uint8Array.from(state.cells));
+  if (rule === undefined) return null;
+  if (rule === 0) {
+    const [house, digit, ...cells] = rest;
+    return { message: `同じ${houseLabel(problem.houses[house])}に ${digit} が 2 つあります。`, highlights: cellHighlights(cells, "error") };
   }
-  for (const house of problem.houses) {
-    const placed = new Set(house.cells.map((c) => state.cells[c]));
-    for (let digit = 1; digit <= problem.size; digit++) {
-      if (placed.has(digit)) continue;
-      if (!house.cells.some((c) => candidates(problem, state, c).includes(digit))) {
-        return { message: `この${houseLabel(house)}には ${digit} を置ける場所がありません。`, highlights: cellHighlights(house.cells, "error") };
-      }
-    }
-  }
-  return null;
+  if (rule === 1) return { message: "このマスに入る数字がありません。", highlights: cellHighlights([rest[0]], "error") };
+  const [house, digit] = rest;
+  return { message: `この${houseLabel(problem.houses[house])}には ${digit} を置ける場所がありません。`, highlights: cellHighlights(problem.houses[house].cells, "error") };
 }
 
 function check(problem: SudokuProblem, state: BoardState): CheckResult {
@@ -51,14 +44,7 @@ function check(problem: SudokuProblem, state: BoardState): CheckResult {
   return { solved: errors.length === 0, errors };
 }
 
-function assumptionCandidates(problem: SudokuProblem, state: BoardState): AssumptionCandidate[] {
-  const result: AssumptionCandidate[] = [];
-  for (let cell = 0; cell < problem.grid.cellCount; cell++) {
-    const values = candidates(problem, state, cell);
-    if (values.length >= 2) result.push({ layer: "cells", index: cell, values });
-  }
-  return result.sort((a, b) => a.values.length - b.values.length);
-}
+const search = nativeSearch<SudokuProblem>(engineOf, (problem, state, cell) => candidates(problem, state, cell));
 
 function describeAssumption(problem: SudokuProblem, state: BoardState, assumption: Change): { message: string; highlights: Highlight[] } | null {
   const values = candidates(problem, state, assumption.index);
@@ -171,8 +157,9 @@ export const sudoku: PuzzleDefinition<SudokuProblem> = {
   techniques: sudokuTechniques,
   findContradiction,
   check,
-  assumptionCandidates,
+  assumptionCandidates: search.candidates,
   describeAssumption,
+  native: search,
   solveAnswer: solveSudoku,
   completeSolution(_problem, state) {
     return cloneState(state);
