@@ -23,4 +23,7 @@ export const samples: Sample[] = [
   { name: "数独 9×9", url: "sudoku/9/9/g3g6i7h2h574k4i2g1m69h7g3h13m5g4i6k852h9h9i8g6g" },
   { name: "美術館 6×6 (入門)", url: "akari/6/6/nekcakbl" },
   { name: "四角に切れ 6×6 (入門)", url: "shikaku/6/6/j3g56h6t6h23g5j" },
+  { name: "橋をかけろ 7×7 (入門)", url: "hashikake/7/7/i2h1m4h6g3h2n2i2m3g3g2g" },
+  { name: "橋をかけろ 10×10", url: "hashikake/10/10/h2g3g4g4g1w4k1m4i3g3g3i2q1m3i4g4g6h4g2i1h2i3g" },
+  { name: "橋をかけろ 10×10 (難しめ)", url: "hashikake/10/10/p2g4h4h2t1h2g4i2m4h4g6h5i1p2l3g2h3g2i1g2h2g4g" },
 ];

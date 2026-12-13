@@ -1,0 +1,150 @@
+import { Grid } from "../../core/grid.ts";
+import { compiledTechnique, reasonsOf, type RawDeduction } from "../../core/native.ts";
+import type { BoardState, Deduction, Highlight, Side, Technique, TechniqueExample } from "../../core/types.ts";
+import { HashiEngine } from "../../native/tokihodoki_engine.js";
+import { cellHighlights, labeled, pointTo } from "../common.ts";
+import { UNKNOWN, clueOf, createHashiProblem, engineOf, firstOf, type HashiProblem } from "./model.ts";
+
+type HashiTechnique = Technique<HashiProblem>;
+
+/** An example board from rows of cells: "." empty, a digit an island with its number, "o" an island without one. */
+export function hashiExample(rows: string[], open: Side[], setup?: (problem: HashiProblem, state: BoardState) => void): TechniqueExample<HashiProblem> {
+  const grid = new Grid(rows[0].length, rows.length);
+  const clues = rows.flatMap((row) => [...row].map((ch) => (ch === "." ? -1 : ch === "o" ? -2 : Number(ch))));
+  const problem = createHashiProblem(grid, clues);
+  const state: BoardState = { cells: [], edges: new Array(problem.links.length * 2).fill(UNKNOWN), notes: [] };
+  setup?.(problem, state);
+  return { problem, state, open };
+}
+
+/** A technique whose deductions wasm/src/hashi.rs finds. */
+function compiled(
+  technique: Omit<HashiTechnique, "find">,
+  explain: (problem: HashiProblem, raw: RawDeduction, lookFor: string) => Omit<Deduction, "techniqueId" | "changes">,
+): HashiTechnique {
+  return compiledTechnique(engineOf, () => HashiEngine.techniqueIds(), technique, explain);
+}
+
+function islandHighlights(problem: HashiProblem, islands: Iterable<number>, role: Highlight["role"]): Highlight[] {
+  return cellHighlights([...islands].map((i) => problem.islands[i]), role);
+}
+
+function linkHighlights(links: Iterable<number>, role: Highlight["role"]): Highlight[] {
+  return [...links].map((l) => ({ kind: "edge", index: firstOf(l), role }));
+}
+
+/** What the link needs, after "? には". */
+function needed(count: number): string {
+  return count >= 2 ? " 2 本の橋が必要です" : "少なくとも 1 本の橋が必要です";
+}
+
+/** Why the link needs bridges, from the most the other links of the island can take. */
+function fromOthers(clue: number, others: number): string {
+  return others === 0 ? `A の ${clue} に橋をかけられるのは ? の方向だけです` : `A の ${clue} に ? 以外の方向からかけられる橋は多くても ${others} 本です`;
+}
+
+const islandCount = compiled(
+  {
+    id: "hashi.island-count",
+    name: "島の橋の数え合わせ",
+    kind: "rule",
+    lookFor: "数字に対して、橋をかけられる方向が少ない島を探してみましょう。",
+    description:
+      "島の数字は、その島にかかる橋の数で、1 つの方向には 2 本までかけられます。" +
+      "ある方向を除いたほかの方向に、× や交差する橋、相手の島の数字のせいで数字の分の橋をかけきれないなら、足りない分はその方向にかけるしかありません。",
+    difficulty: 2,
+  },
+  (problem, raw, lookFor) => {
+    const [[island, , need, others], capped] = raw.facts;
+    const clue = clueOf(problem, island);
+    return {
+      pointers: pointTo(lookFor, islandHighlights(problem, [island], "focus"), "枠で囲んだ島に、どの方向から何本の橋をかけられるか考えてみましょう。"),
+      reasons: [...labeled("A", islandHighlights(problem, [island], "reason")), ...labeled("B", islandHighlights(problem, capped, "reason")), ...reasonsOf(raw)],
+      guide: `A の ${clue} に、? 以外の方向から${capped.length > 0 ? "（B の数字も考えて）" : ""}何本の橋をかけられるか数えてみましょう`,
+      message: `${capped.length > 0 ? "B の数字で本数が限られるため、" : ""}${fromOthers(clue, others)}。そのため ? には${needed(need)}`,
+    };
+  },
+);
+
+const onlyExit = compiled(
+  {
+    id: "hashi.only-exit",
+    name: "ただひとつの出口",
+    kind: "rule",
+    lookFor: "橋でつながった島のまとまりのうち、ほかの島へ橋を伸ばせる方向が 1 つしかないものを探してみましょう。",
+    description:
+      "すべての島は、橋でひとつながりにならなければいけません。" +
+      "橋でつながった島のまとまり（1 つの島だけでも）から、ほかの島へ橋をかけられる方向が 1 つしかないなら、そこに橋をかけるしかありません。",
+    difficulty: 3,
+  },
+  (problem, raw, lookFor) => {
+    const [, members] = raw.facts;
+    const single = members.length === 1;
+    const what = single ? "A の島" : "A の島のまとまり";
+    return {
+      pointers: pointTo(lookFor, islandHighlights(problem, members, "focus"), `枠で囲んだ${single ? "島" : "島のまとまり"}から、ほかの島へ橋を伸ばせる方向を探してみましょう。`),
+      reasons: [...labeled("A", islandHighlights(problem, members, "reason")), ...reasonsOf(raw)],
+      guide: `${what}から、? のほかにほかの島へ橋を伸ばせる方向があるか考えてみましょう`,
+      message: `${what}をほかの島とつなげられるのは ? だけです`,
+    };
+  },
+);
+
+const isolating = compiled(
+  {
+    id: "hashi.isolating",
+    name: "孤立させる橋",
+    kind: "pattern",
+    lookFor: "橋をかけると、つながる島の数字がどれも満たされてしまうところを探してみましょう。隣り合う 1 と 1 が代表例です。",
+    description:
+      "すべての島は、橋でひとつながりにならなければいけません。" +
+      "橋をかけると、そこでつながる島の数字がどれも満たされて、ほかの島へ橋を伸ばせなくなるなら、その橋はかけられません。" +
+      "1 と 1 の間が代表例です。ただし、ほかに島が残っていない最後の橋は別です。",
+    example: () => hashiExample(["1.1", "...", "2.."], []),
+    difficulty: 4,
+  },
+  (problem, raw, lookFor) => {
+    const [[link], members] = raw.facts;
+    const { from, to } = problem.links[link];
+    const pair = members.length === 2;
+    return {
+      pointers: pointTo(lookFor, islandHighlights(problem, members, "focus"), "枠で囲んだ島の数字と、その間に橋をかけたときを考えてみましょう。"),
+      reasons: [...labeled("A", islandHighlights(problem, members, "reason")), ...reasonsOf(raw)],
+      guide: `? に橋をかけたとき、A の${pair ? "島" : "島のまとまり"}がほかの島とつながれるか考えてみましょう`,
+      message: pair
+        ? `? に橋をかけると、A の ${clueOf(problem, from)} と ${clueOf(problem, to)} がどちらも満たされて、ほかの島とつながれなくなります`
+        : "? に橋をかけると、A の島の数字がどれも満たされて、ほかの島とつながれなくなります",
+    };
+  },
+);
+
+const countApart = compiled(
+  {
+    id: "hashi.count-apart",
+    name: "孤立を避けた数え合わせ",
+    kind: "pattern",
+    lookFor: "2 本かけると島が孤立してしまう方向を持つ島を探して、橋の数を数え合わせてみましょう。2 と 2 の間が代表例です。",
+    description:
+      "すべての島は、橋でひとつながりにならなければいけません。" +
+      "2 と 2 の間に 2 本の橋をかけると、どちらの数字も満たされて、その 2 つの島が孤立してしまいます。そのため、そこには多くても 1 本しかかけられません。" +
+      "このように孤立を避けて本数が限られる方向も含めて、島の橋を数え合わせます。",
+    example: () => hashiExample(["2.2", "...", "2.2"], []),
+    difficulty: 5,
+  },
+  (problem, raw, lookFor) => {
+    const [[island, , need, others, cap], capped] = raw.facts;
+    const clue = clueOf(problem, island);
+    const why =
+      cap >= 0
+        ? `B に ${cap + 1} 本の橋をかけると、そこでつながる島の数字がどれも満たされて孤立してしまうので、B には多くても ${cap} 本しかかけられません`
+        : "B にはそれぞれ、そこでつながる島の数字がどれも満たされて孤立してしまわない本数までしかかけられません";
+    return {
+      pointers: pointTo(lookFor, islandHighlights(problem, [island], "focus"), "枠で囲んだ島に、どの方向から何本の橋をかけられるか考えてみましょう。"),
+      reasons: [...labeled("A", islandHighlights(problem, [island], "reason")), ...labeled("B", linkHighlights(capped, "reason")), ...reasonsOf(raw)],
+      guide: `B に何本までかけると島が孤立してしまうか考えて、A の ${clue} に ? 以外の方向から何本の橋をかけられるか数えてみましょう`,
+      message: `${why}。そのため ${fromOthers(clue, others)}。? には${needed(need)}`,
+    };
+  },
+);
+
+export const hashiTechniques: HashiTechnique[] = [islandCount, onlyExit, isolating, countApart];

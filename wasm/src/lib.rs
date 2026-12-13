@@ -3,6 +3,7 @@
 
 mod engine;
 mod grid;
+mod hashi;
 mod heyawake;
 mod lightup;
 mod nurikabe;
@@ -223,3 +224,27 @@ impl HeyawakeEngine {
 }
 
 puzzle_engine!(HeyawakeEngine, heyawake::TECHNIQUE_IDS);
+
+#[wasm_bindgen]
+pub struct HashiEngine(hashi::Hashi);
+
+#[wasm_bindgen]
+impl HashiEngine {
+    /// `clues` gives the number of each island, `links` the islands of each link and `crossings`
+    /// the pairs of links crossing each other.
+    #[wasm_bindgen(constructor)]
+    pub fn new(clues: Vec<i32>, links: Vec<i32>, crossings: Vec<i32>) -> HashiEngine {
+        HashiEngine(hashi::Hashi::new(clues, links, crossings))
+    }
+
+    /// The rule the board breaks and the links or islands where, or nothing.
+    #[wasm_bindgen(js_name = brokenBy)]
+    pub fn broken_by(&self, edges: &[u8]) -> Vec<i32> {
+        match self.0.broken_by(edges) {
+            Some((rule, at)) => std::iter::once(rule).chain(at.into_iter().map(|x| x as i32)).collect(),
+            None => vec![],
+        }
+    }
+}
+
+puzzle_engine!(HashiEngine, hashi::TECHNIQUE_IDS);

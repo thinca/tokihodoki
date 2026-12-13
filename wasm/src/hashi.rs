@@ -1,0 +1,362 @@
+//! 橋をかけろ (Hashikake): the techniques of `src/puzzles/hashi/techniques.ts`, finding what they
+//! decide and the numbers their explanations tell, and the rules the board breaks.
+//!
+//! Each link has two elements in the edge layer, its first bridge (`2 * link`) and its second one
+//! (`2 * link + 1`); only the first takes a cross.
+
+use crate::engine::{edge, Candidate, Change, Puzzle, Raw, State, Technique, EDGES};
+
+const UNKNOWN: u8 = 0;
+const BRIDGE: u8 = 1;
+const NONE: u8 = 2;
+const MAX_BRIDGES: i32 = 2;
+/// What an island without a number still takes: more than any link can.
+const FREE: i32 = 1 << 20;
+
+struct Link {
+    from: usize,
+    to: usize,
+}
+
+pub struct Hashi {
+    /// Per island, its number, or -1.
+    clues: Vec<i32>,
+    links: Vec<Link>,
+    links_of: Vec<Vec<usize>>,
+    crossings: Vec<(usize, usize)>,
+    crossings_of: Vec<Vec<usize>>,
+}
+
+/// The rules a board may break at once, numbered as `findContradiction` tells them.
+pub const CROSSING: i32 = 0;
+pub const TOO_MANY: i32 = 1;
+pub const TOO_FEW: i32 = 2;
+pub const APART: i32 = 3;
+
+fn first(link: usize) -> usize {
+    2 * link
+}
+
+fn second(link: usize) -> usize {
+    2 * link + 1
+}
+
+fn ints(items: &[usize]) -> Vec<i32> {
+    items.iter().map(|&x| x as i32).collect()
+}
+
+impl Hashi {
+    /// `links` and `crossings` come as pairs of islands and of links, as `HashiProblem` has them.
+    pub fn new(clues: Vec<i32>, links: Vec<i32>, crossings: Vec<i32>) -> Hashi {
+        let links: Vec<Link> = links.chunks(2).map(|p| Link { from: p[0] as usize, to: p[1] as usize }).collect();
+        let mut links_of = vec![Vec::new(); clues.len()];
+        for (l, link) in links.iter().enumerate() {
+            links_of[link.from].push(l);
+            links_of[link.to].push(l);
+        }
+        let crossings: Vec<(usize, usize)> = crossings.chunks(2).map(|p| (p[0] as usize, p[1] as usize)).collect();
+        let mut crossings_of = vec![Vec::new(); links.len()];
+        for &(a, b) in &crossings {
+            crossings_of[a].push(b);
+            crossings_of[b].push(a);
+        }
+        Hashi { clues, links, links_of, crossings, crossings_of }
+    }
+
+    fn drawn(&self, s: &[u8], link: usize) -> i32 {
+        (s[first(link)] == BRIDGE) as i32 + (s[second(link)] == BRIDGE) as i32
+    }
+
+    fn drawn_at(&self, s: &[u8], island: usize) -> i32 {
+        self.links_of[island].iter().map(|&l| self.drawn(s, l)).sum()
+    }
+
+    fn remaining(&self, s: &[u8], island: usize) -> i32 {
+        if self.clues[island] < 0 { FREE } else { self.clues[island] - self.drawn_at(s, island) }
+    }
+
+    fn other_end(&self, link: usize, island: usize) -> usize {
+        let Link { from, to } = self.links[link];
+        if from == island { to } else { from }
+    }
+
+    fn crossed_by(&self, s: &[u8], link: usize) -> Option<usize> {
+        self.crossings_of[link].iter().copied().find(|&o| s[first(o)] == BRIDGE)
+    }
+
+    /// Whether the link is left to decide: undecided, and not closed by a bridge across it nor by an
+    /// island at its end with its number reached, which the board shows with no mark.
+    fn open(&self, s: &[u8], link: usize) -> bool {
+        let Link { from, to } = self.links[link];
+        s[first(link)] == UNKNOWN && self.crossed_by(s, link).is_none() && self.remaining(s, from) > 0 && self.remaining(s, to) > 0
+    }
+
+    /// `mostOf`: the most bridges the link can have, from what the board shows.
+    fn most(&self, s: &[u8], link: usize) -> i32 {
+        let has = self.drawn(s, link);
+        if s[first(link)] == NONE || (has == 0 && self.crossed_by(s, link).is_some()) {
+            return 0;
+        }
+        let Link { from, to } = self.links[link];
+        has.max(MAX_BRIDGES.min(has + self.remaining(s, from)).min(has + self.remaining(s, to)))
+    }
+
+    /// `groupsOf`: per island, its group of islands joined by the links `joined` takes.
+    fn groups(&self, joined: impl Fn(usize) -> bool) -> Vec<usize> {
+        let mut group = vec![usize::MAX; self.clues.len()];
+        let mut count = 0;
+        for start in 0..group.len() {
+            if group[start] != usize::MAX {
+                continue;
+            }
+            group[start] = count;
+            let mut stack = vec![start];
+            while let Some(island) = stack.pop() {
+                for &l in &self.links_of[island] {
+                    let other = self.other_end(l, island);
+                    if group[other] == usize::MAX && joined(l) {
+                        group[other] = count;
+                        stack.push(other);
+                    }
+                }
+            }
+            count += 1;
+        }
+        group
+    }
+
+    fn drawn_groups(&self, s: &[u8]) -> Vec<usize> {
+        self.groups(|l| self.drawn(s, l) > 0)
+    }
+
+    /// `closingBridges`: how many more bridges on the link would close off the islands it joins.
+    fn closing(&self, s: &[u8], link: usize, group: &[usize]) -> i32 {
+        let Link { from, to } = self.links[link];
+        let add = self.remaining(s, from);
+        if self.clues[from] < 0 || add <= 0 || add != self.remaining(s, to) || self.drawn(s, link) + add > MAX_BRIDGES {
+            return 0;
+        }
+        let joined: Vec<usize> = (0..group.len()).filter(|&i| group[i] == group[from] || group[i] == group[to]).collect();
+        if joined.len() == group.len() {
+            return 0;
+        }
+        if joined.iter().all(|&i| i == from || i == to || self.remaining(s, i) == 0) { add } else { 0 }
+    }
+
+    fn most_apart(&self, s: &[u8], link: usize, group: &[usize]) -> i32 {
+        let most = self.most(s, link);
+        let closing = self.closing(s, link, group);
+        if closing > 0 { most.min(self.drawn(s, link) + closing - 1) } else { most }
+    }
+
+    /// For each link of the island, the bridges it needs when the others take as many as `most`
+    /// allows, where that is more than it has: (link, need, others).
+    fn needs(&self, s: &[u8], island: usize, most: impl Fn(usize) -> i32) -> Vec<(usize, i32, i32)> {
+        let clue = self.clues[island];
+        if clue < 0 || self.remaining(s, island) <= 0 {
+            return vec![];
+        }
+        let links = &self.links_of[island];
+        let total: i32 = links.iter().map(|&l| most(l)).sum();
+        links
+            .iter()
+            .filter_map(|&l| {
+                let others = total - most(l);
+                let need = (clue - others).min(2);
+                (need > self.drawn(s, l)).then_some((l, need, others))
+            })
+            .collect()
+    }
+
+    /// `cappedByNumbers`: the islands at the other ends of the links that their numbers keep from two bridges.
+    fn capped_by_numbers(&self, s: &[u8], island: usize, except: usize) -> Vec<usize> {
+        self.links_of[island]
+            .iter()
+            .copied()
+            .filter(|&l| l != except && s[first(l)] != NONE && !(self.drawn(s, l) == 0 && self.crossed_by(s, l).is_some()))
+            .map(|l| (l, self.other_end(l, island)))
+            .filter(|&(l, other)| self.drawn(s, l) + self.remaining(s, other) < 2)
+            .map(|(_, other)| other)
+            .collect()
+    }
+
+    /// The decided elements of the links, which a deduction from them follows.
+    fn decided(&self, s: &[u8], links: impl IntoIterator<Item = usize>) -> Vec<Change> {
+        links.into_iter().flat_map(|l| [first(l), second(l)]).filter(|&e| s[e] != UNKNOWN).map(|e| edge(e, s[e])).collect()
+    }
+
+    fn links_among(&self, islands: &[usize]) -> Vec<usize> {
+        (0..self.links.len()).filter(|&l| islands.contains(&self.links[l].from) || islands.contains(&self.links[l].to)).collect()
+    }
+
+    fn up_to(&self, s: &[u8], link: usize, count: i32) -> Vec<Change> {
+        let mut changes = Vec::new();
+        if count >= 1 && s[first(link)] != BRIDGE {
+            changes.push(edge(first(link), BRIDGE));
+        }
+        if count >= 2 && s[second(link)] != BRIDGE {
+            changes.push(edge(second(link), BRIDGE));
+        }
+        changes
+    }
+
+    /// The rule the board breaks, as `findContradiction` finds it, with the links or islands where.
+    pub fn broken_by(&self, s: &[u8]) -> Option<(i32, Vec<usize>)> {
+        if let Some(&(a, b)) = self.crossings.iter().find(|&&(a, b)| self.drawn(s, a) > 0 && self.drawn(s, b) > 0) {
+            return Some((CROSSING, vec![a, b]));
+        }
+        let islands = 0..self.clues.len();
+        if let Some(i) = islands.clone().find(|&i| self.remaining(s, i) < 0) {
+            return Some((TOO_MANY, vec![i]));
+        }
+        if let Some(i) = islands.clone().find(|&i| self.clues[i] >= 0 && self.links_of[i].iter().map(|&l| self.most(s, l)).sum::<i32>() < self.clues[i]) {
+            return Some((TOO_FEW, vec![i]));
+        }
+        let group = self.groups(|l| self.most(s, l) > 0);
+        smallest(&group).map(|apart| (APART, apart))
+    }
+
+    /// The spare room of each island: the bridges its links can still take beyond what it needs.
+    fn spare(&self, s: &[u8], island: usize) -> f64 {
+        if self.clues[island] < 0 {
+            return f64::INFINITY;
+        }
+        let room: i32 = self.links_of[island].iter().map(|&l| self.most(s, l) - self.drawn(s, l)).sum();
+        (room - self.remaining(s, island)) as f64
+    }
+}
+
+/// `cutOff`: the islands of the smallest group, the first of equally small ones, or none when all are in one.
+fn smallest(group: &[usize]) -> Option<Vec<usize>> {
+    let count = group.iter().max().map_or(0, |&g| g + 1);
+    if count <= 1 {
+        return None;
+    }
+    let sizes: Vec<usize> = (0..count).map(|g| group.iter().filter(|&&x| x == g).count()).collect();
+    let mut best = 0;
+    for g in 1..count {
+        if sizes[g] < sizes[best] {
+            best = g;
+        }
+    }
+    Some((0..group.len()).filter(|&i| group[i] == best).collect())
+}
+
+fn members(group: &[usize], of: &[usize]) -> Vec<usize> {
+    (0..group.len()).filter(|&i| of.contains(&group[i])).collect()
+}
+
+/// facts: [[island, link, need, others], islands whose numbers cap the other links]
+fn island_count(p: &Hashi, s: &State) -> Vec<Raw> {
+    let e = &s.edges;
+    let mut found = Vec::new();
+    for i in 0..p.clues.len() {
+        for (l, need, others) in p.needs(e, i, |l| p.most(e, l)) {
+            let capped = p.capped_by_numbers(e, i, l);
+            let mut around = vec![i];
+            around.extend(&capped);
+            found.push(Raw {
+                changes: p.up_to(e, l, need),
+                reasons: p.decided(e, p.links_among(&around)),
+                facts: vec![vec![i as i32, l as i32, need, others], ints(&capped)],
+            });
+        }
+    }
+    found
+}
+
+/// facts: [[link], the islands of the group]
+fn only_exit(p: &Hashi, s: &State) -> Vec<Raw> {
+    let e = &s.edges;
+    let group = p.drawn_groups(e);
+    if group.iter().all(|&g| g == 0) {
+        return vec![];
+    }
+    let count = group.iter().max().map_or(0, |&g| g + 1);
+    let mut found = Vec::new();
+    for g in 0..count {
+        let exits: Vec<usize> = (0..p.links.len()).filter(|&l| (group[p.links[l].from] == g) != (group[p.links[l].to] == g) && p.most(e, l) > 0).collect();
+        if exits.len() != 1 || e[first(exits[0])] != UNKNOWN {
+            continue;
+        }
+        let islands = members(&group, &[g]);
+        found.push(Raw {
+            changes: vec![edge(first(exits[0]), BRIDGE)],
+            reasons: p.decided(e, p.links_among(&islands)),
+            facts: vec![vec![exits[0] as i32], ints(&islands)],
+        });
+    }
+    found
+}
+
+/// facts: [[link], the islands it would close off]
+fn isolating(p: &Hashi, s: &State) -> Vec<Raw> {
+    let e = &s.edges;
+    let group = p.drawn_groups(e);
+    let mut found = Vec::new();
+    for l in 0..p.links.len() {
+        if e[first(l)] != UNKNOWN || p.most(e, l) == 0 || p.closing(e, l, &group) != 1 {
+            continue;
+        }
+        let islands = members(&group, &[group[p.links[l].from], group[p.links[l].to]]);
+        found.push(Raw { changes: vec![edge(first(l), NONE)], reasons: p.decided(e, p.links_among(&islands)), facts: vec![vec![l as i32], ints(&islands)] });
+    }
+    found
+}
+
+/// facts: [[island, link, need, others, the most each capped link takes or -1 if they differ], the capped links]
+fn count_apart(p: &Hashi, s: &State) -> Vec<Raw> {
+    let e = &s.edges;
+    let group = p.drawn_groups(e);
+    let mut found = Vec::new();
+    for i in 0..p.clues.len() {
+        let plain = p.needs(e, i, |l| p.most(e, l));
+        for (l, need, others) in p.needs(e, i, |l| p.most_apart(e, l, &group)) {
+            if plain.iter().find(|n| n.0 == l).map_or(0, |n| n.1) >= need {
+                continue;
+            }
+            let capped: Vec<usize> = p.links_of[i].iter().copied().filter(|&m| m != l && p.most_apart(e, m, &group) < p.most(e, m)).collect();
+            let caps: Vec<i32> = capped.iter().map(|&m| p.most_apart(e, m, &group)).collect();
+            let cap = if caps.iter().all(|&c| c == caps[0]) { caps[0] } else { -1 };
+            let mut around = vec![i];
+            around.extend(capped.iter().map(|&m| p.other_end(m, i)));
+            found.push(Raw {
+                changes: p.up_to(e, l, need),
+                reasons: p.decided(e, p.links_among(&around)),
+                facts: vec![vec![i as i32, l as i32, need, others, cap], ints(&capped)],
+            });
+        }
+    }
+    found
+}
+
+/// In the order of `hashiTechniques` sorted by difficulty.
+pub const TECHNIQUE_IDS: [&str; 4] = ["hashi.island-count", "hashi.only-exit", "hashi.isolating", "hashi.count-apart"];
+
+const TECHNIQUES: [Technique<Hashi>; 4] = [
+    Technique { difficulty: 2, merges: false, find: island_count },
+    Technique { difficulty: 3, merges: false, find: only_exit },
+    Technique { difficulty: 4, merges: false, find: isolating },
+    Technique { difficulty: 5, merges: false, find: count_apart },
+];
+
+impl Puzzle for Hashi {
+    fn techniques(&self) -> &[Technique<Self>] {
+        &TECHNIQUES
+    }
+
+    fn broken(&self, s: &State) -> bool {
+        self.broken_by(&s.edges).is_some()
+    }
+
+    /// Links whose first bridge is undecided, those of islands with the least room to spare first.
+    fn candidates(&self, s: &State) -> Vec<Candidate> {
+        let e = &s.edges;
+        let spare: Vec<f64> = (0..self.clues.len()).map(|i| self.spare(e, i)).collect();
+        let keyed: Vec<(usize, Vec<f64>)> = (0..self.links.len())
+            .filter(|&l| self.open(e, l))
+            .map(|l| (l, vec![spare[self.links[l].from].min(spare[self.links[l].to]), l as f64]))
+            .collect();
+        crate::engine::sort_by_key(keyed).into_iter().map(|l| Candidate { layer: EDGES, index: first(l), values: vec![BRIDGE, NONE] }).collect()
+    }
+}

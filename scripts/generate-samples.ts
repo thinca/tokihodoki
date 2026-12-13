@@ -9,7 +9,7 @@
  * it all; clues the tier does without are removed at the end. In Nurikabe, where each island has
  * its one clue, clues are put or changed so that some solution is left, which may be another.
  *
- *   node scripts/generate-samples.ts <slither|nurikabe|sudoku|heyawake> <cols> <rows> <intro|standard|hard> [seed]
+ *   node scripts/generate-samples.ts <slither|nurikabe|sudoku|heyawake|hashikake> <cols> <rows> <intro|standard|hard> [seed]
  *
  * As is customary, clue positions in slither and sudoku are symmetric under a half turn.
  * The tier is judged by the path the hints lead along (see scripts/grade-puzzles.ts):
@@ -22,6 +22,8 @@ import { propagate } from "../src/core/engine.ts";
 import { Grid } from "../src/core/grid.ts";
 import { encode4Cell, encodeNumber16 } from "../src/core/pzpr-url.ts";
 import { statesEqual, type BoardState, type Problem, type PuzzleDefinition } from "../src/core/types.ts";
+import { hashi } from "../src/puzzles/hashi/index.ts";
+import { BRIDGE as HASHI_BRIDGE, createHashiProblem } from "../src/puzzles/hashi/model.ts";
 import { heyawake } from "../src/puzzles/heyawake/index.ts";
 import { BLACK, WHITE, createHeyawakeProblem, encodeHeyawake, whiteRun, whitesConnected } from "../src/puzzles/heyawake/model.ts";
 import { nurikabe } from "../src/puzzles/nurikabe/index.ts";
@@ -624,6 +626,63 @@ function generateHeyawake(cols: number, rows: number): string | null {
   return `heyawake/${cols}/${rows}/${encodeHeyawake(make(result.clues))}`;
 }
 
+/**
+ * Grows islands one by one, each joined to an earlier one by bridges, then joins some islands
+ * that see each other besides. Every island has its number, as is customary.
+ */
+function generateHashi(cols: number, rows: number): string | null {
+  const grid = new Grid(cols, rows);
+  const island = new Set<number>();
+  const bridged = new Set<number>();
+  const bridges: [number, number, number][] = [];
+  const free = (c: number) => c >= 0 && !island.has(c) && !bridged.has(c);
+  const lineTo = (from: number, dr: number, dc: number, length: number) => {
+    const { r, c } = grid.cellPosition(from);
+    return Array.from({ length }, (_, k) => grid.cell(r + dr * (k + 1), c + dc * (k + 1)));
+  };
+  island.add(Math.floor(random() * grid.cellCount));
+  const target = Math.round(grid.cellCount / 4.5);
+  for (let tries = 0; island.size < target && tries < 5000; tries++) {
+    const from = [...island][Math.floor(random() * island.size)];
+    const [dr, dc] = [[-1, 0], [1, 0], [0, -1], [0, 1]][Math.floor(random() * 4)];
+    const cells = lineTo(from, dr, dc, 2 + Math.floor(random() * 3));
+    const to = cells.at(-1)!;
+    if (!cells.every(free) || grid.cellNeighbors[to].some((n) => island.has(n))) continue;
+    island.add(to);
+    for (const c of cells.slice(0, -1)) bridged.add(c);
+    bridges.push([from, to, random() < 0.4 ? 2 : 1]);
+  }
+  const clues = Array.from({ length: grid.cellCount }, (_, c): number => (island.has(c) ? 0 : -1));
+  const base = createHashiProblem(grid, clues);
+  const linkBetween = (a: number, b: number) => base.links.findIndex((link) => [base.islands[link.from], base.islands[link.to]].sort().join() === [a, b].sort().join());
+  const intended: BoardState = hashi.createState(base);
+  const put = (link: number, count: number) => {
+    intended.edges[2 * link] = HASHI_BRIDGE;
+    if (count === 2) intended.edges[2 * link + 1] = HASHI_BRIDGE;
+  };
+  for (const [a, b, count] of bridges) put(linkBetween(a, b), count);
+  for (const l of shuffle(base.links.map((_, l) => l))) {
+    if (intended.edges[2 * l] === HASHI_BRIDGE || random() > 0.3) continue;
+    if (base.crossingsOf[l].some((x) => intended.edges[2 * x] === HASHI_BRIDGE)) continue;
+    put(l, random() < 0.4 ? 2 : 1);
+  }
+  base.islands.forEach((cell, i) => {
+    clues[cell] = base.linksOf[i].reduce((sum, l) => sum + (intended.edges[2 * l] === HASHI_BRIDGE ? 1 : 0) + (intended.edges[2 * l + 1] === HASHI_BRIDGE ? 1 : 0), 0);
+  });
+  const problem = createHashiProblem(grid, clues);
+  if (!unique(hashi, problem)) {
+    console.error("not unique");
+    return null;
+  }
+  const g = gradeForTier(hashi, problem);
+  if (!meetsTier(hashi, g, tier)) {
+    console.error(`not in the tier: ${g.solved ? `hypotheses [${g.hypotheses}]` : "unsolved"}`);
+    return null;
+  }
+  console.error(`hypotheses: [${g.hypotheses}], islands: ${problem.islands.length}`);
+  return `hashikake/${cols}/${rows}/${encodeNumber16(clues)}`;
+}
+
 const [kind, cols, rows] = [process.argv[2], Number(process.argv[3]), Number(process.argv[4])];
 for (;;) {
   const url =
@@ -631,6 +690,8 @@ for (;;) {
       ? generateSlither(cols, rows)
       : kind === "heyawake"
         ? generateHeyawake(cols, rows)
+        : kind === "hashikake"
+          ? generateHashi(cols, rows)
         : kind === "nurikabe" ? generateNurikabe(cols, rows, 7) : generateSudoku(cols);
   if (url) {
     console.log(url);

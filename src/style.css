@@ -1169,6 +1169,30 @@ svg.with-rooms .grid-frame {
   stroke: var(--trial);
 }
 
+/* Hashikake: islands and the bridges between them, over a grid only faint, as islands sit in cells but bridges ignore them. */
+.faint .grid-line {
+  opacity: 0.35;
+}
+
+.island {
+  fill: #fff;
+  stroke: var(--line);
+  stroke-width: 2;
+}
+
+.bridge {
+  stroke: var(--line);
+  stroke-width: 3;
+}
+
+.bridge.trial {
+  stroke: var(--trial);
+}
+
+svg.hypothetical .bridge {
+  stroke: var(--hypo);
+}
+
 /* Joins the centers of two cells in one block, as puzz.link marks them, lighter than borders. */
 .aux-line {
   stroke: #d33;
