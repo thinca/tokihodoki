@@ -63,6 +63,8 @@ export interface ConstraintModel {
   elementCount: number;
   /** The values of the elements; bit i of a mask stands for values[i]. */
   values: number[];
+  /** What is known of the elements from the start (givens); all values otherwise. */
+  initial?: Uint8Array;
   constraints: LocalConstraint[];
   globals: GlobalRule[];
   /**
@@ -678,6 +680,11 @@ export function allowedByOne(model: ConstraintModel, masks: Uint8Array, element:
 /** The values a mask allows, as "{1,2}". */
 export function maskName(model: ConstraintModel, mask: number): string {
   return `{${model.values.filter((_, i) => mask & bit(i)).join(",")}}`;
+}
+
+/** The masks the puzzle starts from. */
+export function initialMasks(model: ConstraintModel): Uint8Array {
+  return model.initial?.slice() ?? fullMasks(model);
 }
 
 /** The masks of the values all allowed. */

@@ -16,8 +16,9 @@ import { readFileSync } from "node:fs";
 import { Grid } from "../src/core/grid.ts";
 import { parsePzprUrl } from "../src/core/pzpr-url.ts";
 import { decodeHashi } from "../src/puzzles/hashi/model.ts";
-import { allowedByOne, bit, countRulesOut, fullMasks, maskName, popcount, rederivable, scopeOf, supported, trace, type ConstraintModel, type Fact, type Step } from "./discovery/engine.ts";
+import { allowedByOne, bit, countRulesOut, fullMasks, initialMasks, maskName, popcount, rederivable, scopeOf, supported, trace, type ConstraintModel, type Fact, type Step } from "./discovery/engine.ts";
 import { aqreModel } from "./discovery/aqre.ts";
+import { decodeEvolmino, evolminoModel } from "./discovery/evolmino.ts";
 import { hashiModel } from "./discovery/hashi.ts";
 import { heyawakeModel } from "./discovery/heyawake.ts";
 import { decodeHeyawake } from "../src/puzzles/heyawake/model.ts";
@@ -28,6 +29,7 @@ function modelOf(url: string): ConstraintModel | null {
   const grid = new Grid(parsed.cols, parsed.rows);
   if (parsed.pid === "hashikake") return hashiModel(decodeHashi(grid, parsed.body));
   if (parsed.pid === "heyawake") return heyawakeModel(decodeHeyawake(grid, parsed.body));
+  if (parsed.pid === "evolmino") return evolminoModel(decodeEvolmino(grid, parsed.body));
   if (parsed.pid === "aqre") return aqreModel(decodeHeyawake(grid, parsed.body));
   return null;
 }
@@ -168,7 +170,7 @@ if (import.meta.main) {
     if (!model) continue;
     total++;
     const start = performance.now();
-    const result = trace(model, fullMasks(model), { maxLevel, maxGlobalLevel, maxScope, maxGlobalScope, maxCountLevel, packing });
+    const result = trace(model, initialMasks(model), { maxLevel, maxGlobalLevel, maxScope, maxGlobalScope, maxCountLevel, packing });
     if (result.solved) solved++;
     const left = [...result.masks].filter((m) => popcount(m) > 1).length;
     const valueOf = (e: number) => model.values[Math.log2(result.masks[e])];
