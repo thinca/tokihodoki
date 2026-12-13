@@ -15,7 +15,7 @@
  * Steps of these rules alone are level 0. Level 1 assumes one cell and follows level 0 to a
  * contradiction, as a player would when the rules alone do not tell more.
  *
- *   node scripts/discovery/evolmino-shapes.ts [--level=1] url... | @file...
+ *   node scripts/discovery/evolmino-shapes.ts [--level=1] [--bounds] url... | @file...
  */
 import { readFileSync } from "node:fs";
 import { Grid } from "../../src/core/grid.ts";
@@ -53,10 +53,19 @@ interface Ways {
   /** Cells every way holds, and cells some way holds, of the first and of the second block. */
   core: [Set<number>, Set<number>];
   reach: [Set<number>, Set<number>];
+  /** With bounds, per placement of the copy: the sizes the first block may take, and what it tells of the cells. */
+  options?: Placement[];
 }
 
-export function shapeTrace(problem: EvolminoProblem, initial: Uint8Array, level: number): ShapeTrace {
-  const solver = new ShapeReasoner(problem);
+interface Placement {
+  least: number;
+  most: number;
+  core: [Set<number>, Set<number>];
+  reach: [Set<number>, Set<number>];
+}
+
+export function shapeTrace(problem: EvolminoProblem, initial: Uint8Array, level: number, bounds = false): ShapeTrace {
+  const solver = new ShapeReasoner(problem, bounds);
   return solver.run(initial, level);
 }
 
@@ -71,7 +80,10 @@ class ShapeReasoner {
   pieces: { cells: number[]; arrows: number[] }[] = [];
   waysCache = new Map<string, Ways | null>();
 
-  constructor(problem: EvolminoProblem) {
+  readonly bounds: boolean;
+
+  constructor(problem: EvolminoProblem, bounds: boolean) {
+    this.bounds = bounds;
     this.grid = problem.grid;
     this.arrows = problem.arrows;
     this.arrowOf = new Array(this.grid.cellCount).fill(-1);
@@ -223,8 +235,149 @@ class ShapeReasoner {
   ways(first: number, second: number): Ways | null {
     const key = `${first},${second}`;
     if (this.waysCache.has(key)) return this.waysCache.get(key)!;
-    const result = this.findWays(first, second);
+    let result = this.findWays(first, second);
+    // Bounds tell less than the ways tried in full, but they tell it whatever the hulls are.
+    if (this.bounds && result && !result.exact) result = this.findBounds(first, second);
     this.waysCache.set(key, result);
+    return result;
+  }
+
+  /**
+   * The ways of two blocks one after the other told by bounds rather than tried one by one: for
+   * each placement of the copy and each square of the second block's core left to be the one
+   * added, the first block holds its own core and the rest of the second's moved back, with the
+   * squares next to either that would join them; it lies within both hulls, apart from the
+   * second, and joins its cells together, which takes at least as many more cells as the farthest
+   * piece of them is from the nearest other.
+   */
+  findBounds(first: number, second: number): Ways | null {
+    const { grid } = this;
+    const coreA = this.core(first);
+    const coreB = this.core(second);
+    if (!coreA || !coreB) return null;
+    const hullA = this.hull(first, coreA);
+    const hullB = this.hull(second, coreB);
+    const options: Placement[] = [];
+    const from = grid.cellPosition(first);
+    for (const target of hullB) {
+      const to = grid.cellPosition(target);
+      const offset: [number, number] = [to.r - from.r, to.c - from.c];
+      const back = (y: number) => this.move(y, [-offset[0], -offset[1]]);
+      const region = new Set<number>();
+      for (const x of hullA) {
+        const y = this.move(x, offset);
+        if (y >= 0 && hullB.has(y)) region.add(x);
+      }
+      if (![...coreA].every((x) => region.has(x))) continue;
+      for (const extra of [-1, ...coreB]) {
+        const seed = new Set(coreA);
+        const take = (x: number) => {
+          if (x < 0 || !region.has(x)) return false;
+          seed.add(x);
+          return true;
+        };
+        let ok = [...coreB].every((y) => y === extra || take(back(y)));
+        for (let changed = true; ok && changed; ) {
+          changed = false;
+          for (const x of [...seed]) {
+            for (const m of grid.cellNeighbors[x]) {
+              if (seed.has(m) || !this.square(m)) continue;
+              if (!take(m)) ok = false;
+              changed = true;
+            }
+            const y = this.move(x, offset);
+            // Unless the square added is known, a square next to the copy may be that one.
+            if (extra < 0) continue;
+            for (const m of grid.cellNeighbors[y]) {
+              if (m === extra || !this.square(m) || seed.has(back(m))) continue;
+              if (!take(back(m))) ok = false;
+              changed = true;
+            }
+          }
+        }
+        if (!ok) continue;
+        const coreOfB = new Set([...seed].map((x) => this.move(x, offset)));
+        for (const y of coreB) coreOfB.add(y);
+        if ([...seed].some((x) => coreOfB.has(x) || grid.cellNeighbors[x].some((m) => coreOfB.has(m)))) continue;
+        const spread = this.spread(seed, region);
+        if (!spread) continue;
+        const reachB = new Set<number>();
+        for (const x of spread.cells) {
+          const y = this.move(x, offset);
+          reachB.add(y);
+          for (const m of grid.cellNeighbors[y]) if (hullB.has(m)) reachB.add(m);
+        }
+        options.push({ least: spread.least, most: spread.cells.size, core: [seed, coreOfB], reach: [spread.cells, reachB] });
+      }
+    }
+    return options.length > 0 ? this.summary(options) : null;
+  }
+
+  /**
+   * The cells within the region the seed may grow over in one piece, and the fewest it grows to:
+   * each piece of it reaches the nearest other through cells between; null when they cannot meet.
+   */
+  spread(seed: Set<number>, region: Set<number>): { cells: Set<number>; least: number } | null {
+    const { grid } = this;
+    const pieceOf = new Map<number, number>();
+    let pieces = 0;
+    for (const s of seed) {
+      if (pieceOf.has(s)) continue;
+      const todo = [s];
+      pieceOf.set(s, pieces);
+      while (todo.length > 0) {
+        for (const m of grid.cellNeighbors[todo.pop()!]) {
+          if (seed.has(m) && !pieceOf.has(m)) {
+            pieceOf.set(m, pieces);
+            todo.push(m);
+          }
+        }
+      }
+      pieces++;
+    }
+    let between = 0;
+    for (let p = 0; p < pieces; p++) {
+      const distance = new Map<number, number>();
+      const queue = [...seed].filter((s) => pieceOf.get(s) === p);
+      for (const s of queue) distance.set(s, 0);
+      let nearest = Infinity;
+      for (let k = 0; k < queue.length; k++) {
+        const c = queue[k];
+        const d = distance.get(c)!;
+        if (pieceOf.has(c) && pieceOf.get(c) !== p) {
+          nearest = Math.min(nearest, d);
+          continue;
+        }
+        for (const m of grid.cellNeighbors[c]) {
+          if (distance.has(m) || !region.has(m)) continue;
+          distance.set(m, d + 1);
+          queue.push(m);
+        }
+      }
+      if (pieces > 1 && nearest === Infinity) return null;
+      if (pieces > 1) between = Math.max(between, nearest - 1);
+    }
+    const cells = new Set(seed);
+    const todo = [...seed];
+    while (todo.length > 0) {
+      for (const m of grid.cellNeighbors[todo.pop()!]) {
+        if (cells.has(m) || !region.has(m)) continue;
+        cells.add(m);
+        todo.push(m);
+      }
+    }
+    return { cells, least: seed.size + between };
+  }
+
+  summary(options: Placement[]): Ways {
+    const result: Ways = { exact: true, sizes: new Set(), core: [new Set(options[0].core[0]), new Set(options[0].core[1])], reach: [new Set(), new Set()], options };
+    for (const option of options) {
+      for (let s = option.least; s <= option.most; s++) result.sizes.add(s);
+      for (const k of [0, 1]) {
+        for (const c of result.core[k]) if (!option.core[k].has(c)) result.core[k].delete(c);
+        for (const c of option.reach[k]) result.reach[k].add(c);
+      }
+    }
     return result;
   }
 
@@ -381,8 +534,14 @@ class ShapeReasoner {
       for (let k = 0; k + 1 < on.length; k++) {
         const [a, b] = [on[k], on[k + 1]];
         if (!cells.slice(this.position[a] + 1, this.position[b]).every((c) => this.masks[c] === EMPTY)) continue;
-        const ways = this.ways(a, b);
+        let ways = this.ways(a, b);
         if (!ways || !ways.exact) continue;
+        if (ways.options) {
+          const sizes = this.chainSizes(on, k, cells);
+          const options = ways.options.filter((o) => sizes === null || [...sizes].some((s) => o.least <= s && s <= o.most));
+          if (options.length === 0) return null;
+          ways = this.summary(options);
+        }
         const decided: ShapeStep["decided"] = [];
         for (const k of [0, 1]) {
           for (const c of ways.core[k]) if (this.masks[c] === OPEN) decided.push({ cell: c, square: true });
@@ -398,6 +557,22 @@ class ShapeReasoner {
       }
     }
     return null;
+  }
+
+  /** The sizes the first block of the k-th pair of squares on the arrow may take, from the pairs next to it when they surely are. */
+  chainSizes(on: number[], k: number, cells: number[]): Set<number> | null {
+    const next = (a: number, b: number) => cells.slice(this.position[a] + 1, this.position[b]).every((c) => this.masks[c] === EMPTY);
+    let sizes = this.ways(on[k], on[k + 1])?.sizes ?? null;
+    if (!sizes) return null;
+    if (k > 0 && next(on[k - 1], on[k])) {
+      const before = this.ways(on[k - 1], on[k]);
+      if (before?.exact) sizes = new Set([...sizes].filter((s) => before.sizes.has(s - 1)));
+    }
+    if (k + 2 < on.length && next(on[k + 1], on[k + 2])) {
+      const after = this.ways(on[k + 1], on[k + 2]);
+      if (after?.exact) sizes = new Set([...sizes].filter((s) => after.sizes.has(s + 1)));
+    }
+    return sizes;
   }
 
   reachedByOther(cell: number, anchor: number): boolean {
@@ -455,6 +630,7 @@ class ShapeReasoner {
 if (import.meta.main) {
   const args = process.argv.slice(2);
   const level = Number(args.find((a) => a.startsWith("--level="))?.slice(8) ?? 1);
+  const bounds = args.includes("--bounds");
   const lines = args
     .filter((a) => !a.startsWith("--"))
     .flatMap((a) => (a.startsWith("@") ? readFileSync(a.slice(1), "utf8").split("\n") : [a]))
@@ -467,7 +643,7 @@ if (import.meta.main) {
     const problem = decodeEvolmino(new Grid(parsed.cols, parsed.rows), parsed.body);
     const model = evolminoModel(problem);
     const start = performance.now();
-    const result = shapeTrace(problem, Uint8Array.from(initialMasks(model)), level);
+    const result = shapeTrace(problem, Uint8Array.from(initialMasks(model)), level, bounds);
     let verdict = result.broken ? "BROKEN" : result.solved ? "solved" : `stuck (${result.masks.filter((m) => m === OPEN).length} left)`;
     if (result.solved) {
       const values = Array.from(result.masks, (m) => (m === SQUARE ? 1 : 0));
