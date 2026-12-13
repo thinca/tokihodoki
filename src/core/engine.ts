@@ -224,7 +224,7 @@ export interface HypothesisOptions {
   maxSteps?: number;
   /**
    * Stops searching once a hypothesis this short is found. Candidates come in the order a
-   * player would try them, so a larger value prefers natural places over the shortest chain.
+   * look-ahead finds promising, so a larger value prefers those over the shortest chain.
    */
   goodEnough?: number;
   timeLimitMs?: number;

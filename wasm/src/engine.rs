@@ -88,7 +88,7 @@ pub trait Puzzle {
         Self: Sized;
     /// Whether the board breaks a rule at once, as `findContradiction`.
     fn broken(&self, s: &State) -> bool;
-    /// In the order a player would try them, as `assumptionCandidates`.
+    /// The elements worth assuming, which `ordered_candidates` orders.
     fn candidates(&self, s: &State) -> Vec<Candidate>;
 }
 
@@ -195,6 +195,48 @@ pub fn try_assumption<P: Puzzle>(p: &P, s: &State, candidate: &Candidate, max_st
         failed: shortest.0,
         conclusion: Change { layer: candidate.layer, index: candidate.index as u32, value: survivors[0] },
     })
+}
+
+/// The hardest techniques followed in looking ahead from a candidate to order them.
+const LOOK_AHEAD_MAX_DIFFICULTY: u32 = 2;
+const LOOK_AHEAD_MAX_STEPS: i64 = 200;
+
+/// What an easy look-ahead from a value tells: whether it breaks, within how many steps, and how
+/// many elements it decides.
+struct LookAhead {
+    broken: bool,
+    steps: usize,
+    decided: usize,
+}
+
+fn look_ahead<P: Puzzle>(p: &P, s: &State, candidate: &Candidate, value: u8) -> LookAhead {
+    let mut assumed = s.clone();
+    assumed.set(candidate.layer, candidate.index, value);
+    let result = propagate(p, &assumed, LOOK_AHEAD_MAX_STEPS, LOOK_AHEAD_MAX_DIFFICULTY);
+    LookAhead { broken: result.contradiction, steps: result.steps.len(), decided: result.steps.iter().map(|c| c.len()).sum() }
+}
+
+/// The candidates in the order to try them, by an easy look-ahead from each value. First come
+/// those where it breaks all values but one, the more the value left decides the earlier, as
+/// what an assumption concludes should lead on: preferring the ones breaking the soonest instead
+/// made the hints need more assumptions. Then come the others, the more their values decide the
+/// earlier. The puzzle's own order is kept among equal ones.
+pub fn ordered_candidates<P: Puzzle>(p: &P, s: &State) -> Vec<Candidate> {
+    let keyed = p
+        .candidates(s)
+        .into_iter()
+        .map(|candidate| {
+            let looks: Vec<LookAhead> = candidate.values.iter().map(|&v| look_ahead(p, s, &candidate, v)).collect();
+            let alive: Vec<&LookAhead> = looks.iter().filter(|l| !l.broken).collect();
+            let soonest_broken = looks.iter().filter(|l| l.broken).map(|l| l.steps).min();
+            let key = match (soonest_broken, alive.as_slice()) {
+                (Some(steps), [left]) => vec![0.0, -(left.decided as f64), steps as f64],
+                _ => vec![1.0, -(looks.iter().map(|l| l.decided).min().unwrap_or(0) as f64)],
+            };
+            (candidate, key)
+        })
+        .collect();
+    sort_by_key(keyed)
 }
 
 /// The easier half of the techniques, which assumptions inside another follow.

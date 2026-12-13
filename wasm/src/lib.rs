@@ -39,9 +39,9 @@ macro_rules! puzzle_engine {
                 to_js(&(self.0.techniques()[technique].find)(&self.0, &s))
             }
 
-            /// The elements worth assuming, in order, as layer and index pairs.
+            /// The elements worth assuming, in the order to try them, as layer and index pairs.
             pub fn candidates(&self, cells: &[u8], edges: &[u8]) -> Vec<u32> {
-                self.0.candidates(&state(cells, edges)).into_iter().flat_map(|c| [c.layer as u32, c.index as u32]).collect()
+                engine::ordered_candidates(&self.0, &state(cells, edges)).into_iter().flat_map(|c| [c.layer as u32, c.index as u32]).collect()
             }
 
             /// `tryAssumption`, telling only what choosing among assumptions needs.
