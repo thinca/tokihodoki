@@ -17,6 +17,7 @@ import { Grid } from "../src/core/grid.ts";
 import { parsePzprUrl } from "../src/core/pzpr-url.ts";
 import { decodeHashi } from "../src/puzzles/hashi/model.ts";
 import { allowedByOne, bit, countRulesOut, fullMasks, maskName, popcount, rederivable, scopeOf, supported, trace, type ConstraintModel, type Fact, type Step } from "./discovery/engine.ts";
+import { aqreModel } from "./discovery/aqre.ts";
 import { hashiModel } from "./discovery/hashi.ts";
 import { heyawakeModel } from "./discovery/heyawake.ts";
 import { decodeHeyawake } from "../src/puzzles/heyawake/model.ts";
@@ -27,6 +28,7 @@ function modelOf(url: string): ConstraintModel | null {
   const grid = new Grid(parsed.cols, parsed.rows);
   if (parsed.pid === "hashikake") return hashiModel(decodeHashi(grid, parsed.body));
   if (parsed.pid === "heyawake") return heyawakeModel(decodeHeyawake(grid, parsed.body));
+  if (parsed.pid === "aqre") return aqreModel(decodeHeyawake(grid, parsed.body));
   return null;
 }
 
