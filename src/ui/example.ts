@@ -1,6 +1,5 @@
-import type { Grid } from "../core/grid.ts";
 import { explainDeduction } from "../core/hint-presenter.ts";
-import { cloneState, type Highlight, type Problem, type PuzzleDefinition, type Technique } from "../core/types.ts";
+import { cloneState, geometryOf, type BoardGeometry, type Highlight, type Problem, type PuzzleDefinition, type Technique } from "../core/types.ts";
 import { drawHighlights } from "./highlights.ts";
 import { SvgBuilder } from "./svg.ts";
 
@@ -17,14 +16,14 @@ interface Box {
   bottom: number;
 }
 
-function extentOf(grid: Grid, h: Highlight): Box {
+function extentOf({ grid, edgeSegment }: BoardGeometry, h: Highlight): Box {
   if (h.kind === "cell") {
     const { r, c } = grid.cellPosition(h.index);
     return { left: c, top: r, right: c + 1, bottom: r + 1 };
   }
   if (h.kind === "edge") {
-    const { r, c, horizontal } = grid.edgePosition(h.index);
-    return horizontal ? { left: c, top: r, right: c + 1, bottom: r } : { left: c, top: r, right: c, bottom: r + 1 };
+    const [x1, y1, x2, y2] = edgeSegment(h.index);
+    return { left: Math.min(x1, x2), top: Math.min(y1, y2), right: Math.max(x1, x2), bottom: Math.max(y1, y2) };
   }
   const { r, c } = grid.vertexPosition(h.index);
   return { left: c, top: r, right: c, bottom: r };
@@ -46,7 +45,8 @@ export function renderExample(def: PuzzleDefinition<Problem>, technique: Techniq
   const svg = new SvgBuilder(grid.cols, grid.rows, 48, MARGIN);
   def.draw(svg, { problem, state: after, cursor: null, hypothetical: false, isTrial: () => false });
   const { paragraphs, highlights } = explainDeduction(def, deduction);
-  drawHighlights(svg, grid, highlights);
+  const geometry = geometryOf(def, problem);
+  drawHighlights(svg, geometry, highlights);
 
   // A frame on a side cut out of a larger board would read as the border of the board.
   svg.root.querySelector(".grid-frame")?.remove();
@@ -58,7 +58,7 @@ export function renderExample(def: PuzzleDefinition<Problem>, technique: Techniq
     if (!open.includes("right")) svg.line(grid.cols, 0, grid.cols, grid.rows, attrs);
   });
 
-  const needed = highlights.map((h) => extentOf(grid, h));
+  const needed = highlights.map((h) => extentOf(geometry, h));
   const view: Box = {
     left: (open.includes("left") ? Math.min(...needed.map((b) => b.left)) : 0) - VIEW_MARGIN,
     top: (open.includes("top") ? Math.min(...needed.map((b) => b.top)) : 0) - VIEW_MARGIN,

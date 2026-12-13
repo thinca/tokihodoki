@@ -1,5 +1,8 @@
 export type ElementKind = "cell" | "edge" | "vertex";
 
+/** A line from (x1, y1) to (x2, y2) in cell units. */
+export type Segment = [x1: number, y1: number, x2: number, y2: number];
+
 /**
  * Rectangular grid geometry.
  *
@@ -119,6 +122,11 @@ export class Grid {
     }
     const i = e - this.hEdgeCount;
     return { r: Math.floor(i / (this.cols + 1)), c: i % (this.cols + 1), horizontal: false };
+  }
+
+  edgeSegment(e: number): Segment {
+    const { r, c, horizontal } = this.edgePosition(e);
+    return horizontal ? [c, r, c + 1, r] : [c, r, c, r + 1];
   }
 
   vertex(r: number, c: number): number {

@@ -4,13 +4,13 @@ import { hintLevels, hintSteps, presentHint, type HintText, type HintView } from
 import { PlayHistory, type Move, type PlayRecord, type SavedProgress } from "../core/play-history.ts";
 import { TIME_PRECISIONS, decodeRecord, encodeRecord, replay, type TimePrecision } from "../core/play-record.ts";
 import { parsePzprUrl, type PzprUrl } from "../core/pzpr-url.ts";
-import { TECHNIQUE_KIND_LABELS, cloneState, statesEqual, type BoardState, type Change, type Highlight, type Layer, type InputAction, type InputContext, type Problem, type PuzzleDefinition, type Technique } from "../core/types.ts";
+import { TECHNIQUE_KIND_LABELS, cloneState, geometryOf, statesEqual, type BoardState, type Change, type Highlight, type Layer, type InputAction, type InputContext, type Problem, type PuzzleDefinition, type Technique } from "../core/types.ts";
 import { findPuzzleByPzprId, puzzles } from "../puzzles/registry.ts";
 import { sudokuQueryFromText } from "../puzzles/sudoku/text.ts";
 import { samples } from "../samples.ts";
 import { renderExample } from "./example.ts";
 import { BoardZoom, type Point } from "./board-zoom.ts";
-import { drawHighlights } from "./highlights.ts";
+import { drawHighlights, extentOf } from "./highlights.ts";
 import { HintSearch } from "./hint-search.ts";
 import { PlayTimer, formatDuration, type SavedTime } from "./play-timer.ts";
 import { STORAGE_PREFIX, forgetAllPuzzles, forgetPuzzle, markMoved, markOpened, savedKey, savedPuzzles, type SavedPuzzle } from "./saved-puzzles.ts";
@@ -1664,20 +1664,9 @@ export class App {
   }
 
   /** Scrolls an enlarged board to the places a hint points at. */
-  private revealHighlights({ svg, problem }: Session, highlights: Highlight[]): void {
-    const { grid } = problem;
-    const boxes = highlights.map((h) => {
-      if (h.kind === "cell") {
-        const { r, c } = grid.cellPosition(h.index);
-        return [c, r, c + 1, r + 1];
-      }
-      if (h.kind === "edge") {
-        const { r, c, horizontal } = grid.edgePosition(h.index);
-        return horizontal ? [c, r, c + 1, r] : [c, r, c, r + 1];
-      }
-      const { r, c } = grid.vertexPosition(h.index);
-      return [c, r, c, r];
-    });
+  private revealHighlights({ svg, def, problem }: Session, highlights: Highlight[]): void {
+    const geometry = geometryOf(def, problem);
+    const boxes = highlights.map((h) => extentOf(geometry, h));
     const rect = svg.root.getBoundingClientRect();
     const viewBox = svg.root.viewBox.baseVal;
     const scale = rect.width / viewBox.width;
@@ -1693,6 +1682,7 @@ export class App {
 
   private drawBoard(session: Session, history: PlayHistory, state: BoardState, highlights: Highlight[], hypothetical: boolean, previewed: Change[] = []): void {
     const { svg, def, problem } = session;
+    const geometry = geometryOf(def, problem);
     const { grid } = problem;
     svg.clear();
     svg.root.classList.toggle("hypothetical", hypothetical);
@@ -1704,19 +1694,19 @@ export class App {
     svg.group("preview-veil", () => {
       for (const ch of previewed) {
         if (ch.layer === "edges") {
-          const [a, b] = grid.edgeVertices[ch.index].map((v) => grid.vertexPosition(v));
-          svg.line(a.c, a.r, b.c, b.r, { stroke: "#fff", "stroke-width": 6, "stroke-linecap": "round", opacity: 0.55 });
+          svg.line(...geometry.edgeSegment(ch.index), { stroke: "#fff", "stroke-width": 6, "stroke-linecap": "round", opacity: 0.55 });
         } else {
           const { r, c } = grid.cellPosition(ch.index);
           svg.rect(c, r, 1, 1, { fill: "#fff", opacity: 0.55 });
         }
       }
     });
-    drawHighlights(svg, grid, highlights);
+    drawHighlights(svg, geometry, highlights);
   }
 
-  private drawTrialMarkers({ svg, problem }: Session, history: PlayHistory): void {
+  private drawTrialMarkers({ svg, def, problem }: Session, history: PlayHistory): void {
     const { grid } = problem;
+    const geometry = geometryOf(def, problem);
     svg.group("trial-markers", () => {
       for (const { start } of history.trials) {
         if (!start) continue;
@@ -1724,9 +1714,10 @@ export class App {
           const { r, c } = grid.cellPosition(start.index);
           svg.rect(c + 0.06, r + 0.06, 0.88, 0.88, { class: "trial-marker" });
         } else {
-          const { r, c, horizontal } = grid.edgePosition(start.index);
-          if (horizontal) svg.rect(c + 0.1, r - 0.18, 0.8, 0.36, { class: "trial-marker" });
-          else svg.rect(c - 0.18, r + 0.1, 0.36, 0.8, { class: "trial-marker" });
+          const [x1, y1, x2, y2] = geometry.edgeSegment(start.index);
+          const [left, right, top, bottom] = [Math.min(x1, x2), Math.max(x1, x2), Math.min(y1, y2), Math.max(y1, y2)];
+          if (y1 === y2) svg.rect(left + 0.1, top - 0.18, right - left - 0.2, 0.36, { class: "trial-marker" });
+          else svg.rect(left - 0.18, top + 0.1, 0.36, bottom - top - 0.2, { class: "trial-marker" });
         }
       }
     });

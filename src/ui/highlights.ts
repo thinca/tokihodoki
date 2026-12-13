@@ -1,18 +1,19 @@
-import type { Grid } from "../core/grid.ts";
-import type { Highlight } from "../core/types.ts";
+import type { Grid, Segment } from "../core/grid.ts";
+import type { BoardGeometry, Highlight } from "../core/types.ts";
 import type { SvgBuilder } from "./svg.ts";
 
 /**
  * Hints mark the board with frames and labels rather than fills, so that they do not mix with
  * the colors of the board itself (shaded, decided or trial cells). Errors keep their fill.
  */
-export function drawHighlights(svg: SvgBuilder, grid: Grid, highlights: Highlight[]): void {
+export function drawHighlights(svg: SvgBuilder, geometry: BoardGeometry, highlights: Highlight[]): void {
+  const { grid } = geometry;
   const errors = highlights.filter((h) => h.role === "error");
   const focus = highlights.filter((h) => h.role === "focus");
   const marks = highlights.filter((h) => h.role !== "error" && h.role !== "focus" && h.role !== "derived" && h.role !== "sweep");
   drawSweeps(svg, grid, highlights.filter((h) => h.role === "sweep"));
-  drawErrors(svg, grid, errors);
-  if (focus.length > 0) drawFocusFrame(svg, grid, focus);
+  drawErrors(svg, geometry, errors);
+  if (focus.length > 0) drawFocusFrame(svg, geometry, focus);
   const labels: [Highlight, string][] = [];
   svg.group("highlight-marks", () => {
     for (const cells of cellGroups(grid, marks)) {
@@ -22,13 +23,11 @@ export function drawHighlights(svg: SvgBuilder, grid: Grid, highlights: Highligh
     }
     // Lines and points that are reasons are already visible on the board; unless the text names
     // them, marking them only adds clutter.
-    const labeledEdges = labelOnce(grid, marks);
+    const labeledEdges = labelOnce(geometry, marks);
     for (const h of marks) {
       if (h.kind === "cell" || (h.role === "reason" && !h.label)) continue;
       if (h.kind === "edge") {
-        const { r, c, horizontal } = grid.edgePosition(h.index);
-        if (horizontal) svg.line(c, r, c + 1, r, { class: "hl-mark-edge" });
-        else svg.line(c, r, c, r + 1, { class: "hl-mark-edge" });
+        svg.line(...geometry.edgeSegment(h.index), { class: "hl-mark-edge" });
       } else if (h.kind === "vertex") {
         const { r, c } = grid.vertexPosition(h.index);
         svg.circle(c, r, 0.14, { class: "hl-mark-vertex" });
@@ -40,7 +39,7 @@ export function drawHighlights(svg: SvgBuilder, grid: Grid, highlights: Highligh
     for (const h of errors) if (h.label) labels.push([h, h.label]);
     const placed: [number, number][] = [];
     for (const [h, label] of labels) {
-      const candidates = labelCandidates(grid, h);
+      const candidates = labelCandidates(geometry, h);
       const free = candidates.find(([x, y]) => placed.every(([px, py]) => Math.hypot(x - px, y - py) >= 0.42)) ?? candidates[0];
       placed.push(free);
       svg.circle(free[0], free[1], 0.2, { class: "hl-label" });
@@ -64,7 +63,7 @@ function drawSweeps(svg: SvgBuilder, grid: Grid, highlights: Highlight[]): void 
  * Of the edges sharing a role and a label, the first of each run joined end to end: one label
  * names them all, where one on each, as around a whole rectangle, would cover the board.
  */
-function labelOnce(grid: Grid, highlights: Highlight[]): Set<Highlight> {
+function labelOnce(geometry: BoardGeometry, highlights: Highlight[]): Set<Highlight> {
   const edges = highlights.filter((h) => h.kind === "edge" && h.label);
   const first = new Set<Highlight>();
   const seen = new Set<Highlight>();
@@ -77,7 +76,7 @@ function labelOnce(grid: Grid, highlights: Highlight[]): Set<Highlight> {
       const at = stack.pop()!;
       for (const other of edges) {
         if (seen.has(other) || other.role !== at.role || other.label !== at.label) continue;
-        if (!grid.edgeVertices[other.index].some((v) => grid.edgeVertices[at.index].includes(v))) continue;
+        if (!touches(geometry.edgeSegment(other.index), geometry.edgeSegment(at.index))) continue;
         seen.add(other);
         stack.push(other);
       }
@@ -86,16 +85,21 @@ function labelOnce(grid: Grid, highlights: Highlight[]): Set<Highlight> {
   return first;
 }
 
-function drawErrors(svg: SvgBuilder, grid: Grid, highlights: Highlight[]): void {
+function touches([ax1, ay1, ax2, ay2]: Segment, [bx1, by1, bx2, by2]: Segment): boolean {
+  return [
+    [ax1, ay1],
+    [ax2, ay2],
+  ].some(([x, y]) => (x === bx1 && y === by1) || (x === bx2 && y === by2));
+}
+
+function drawErrors(svg: SvgBuilder, { grid, edgeSegment }: BoardGeometry, highlights: Highlight[]): void {
   svg.group("highlight-errors", () => {
     for (const h of highlights) {
       if (h.kind === "cell") {
         const { r, c } = grid.cellPosition(h.index);
         svg.rect(c, r, 1, 1, { class: "hl hl-error" });
       } else if (h.kind === "edge") {
-        const { r, c, horizontal } = grid.edgePosition(h.index);
-        if (horizontal) svg.line(c, r, c + 1, r, { class: "hl-edge hl-error" });
-        else svg.line(c, r, c, r + 1, { class: "hl-edge hl-error" });
+        svg.line(...edgeSegment(h.index), { class: "hl-edge hl-error" });
       } else {
         const { r, c } = grid.vertexPosition(h.index);
         svg.circle(c, r, 0.16, { class: "hl-vertex hl-error" });
@@ -105,8 +109,8 @@ function drawErrors(svg: SvgBuilder, grid: Grid, highlights: Highlight[]): void 
 }
 
 /** One frame around everything to look at, without telling which element plays which part. */
-function drawFocusFrame(svg: SvgBuilder, grid: Grid, highlights: Highlight[]): void {
-  const extents = highlights.map((h) => extentOf(grid, h));
+function drawFocusFrame(svg: SvgBuilder, geometry: BoardGeometry, highlights: Highlight[]): void {
+  const extents = highlights.map((h) => extentOf(geometry, h));
   const margin = 0.15;
   const left = Math.min(...extents.map((e) => e[0])) - margin;
   const top = Math.min(...extents.map((e) => e[1])) - margin;
@@ -118,14 +122,14 @@ function drawFocusFrame(svg: SvgBuilder, grid: Grid, highlights: Highlight[]): v
 }
 
 /** [left, top, right, bottom] in cell units. */
-function extentOf(grid: Grid, h: Highlight): [number, number, number, number] {
+export function extentOf({ grid, edgeSegment }: BoardGeometry, h: Highlight): [number, number, number, number] {
   if (h.kind === "cell") {
     const { r, c } = grid.cellPosition(h.index);
     return [c, r, c + 1, r + 1];
   }
   if (h.kind === "edge") {
-    const { r, c, horizontal } = grid.edgePosition(h.index);
-    return horizontal ? [c, r, c + 1, r] : [c, r, c, r + 1];
+    const [x1, y1, x2, y2] = edgeSegment(h.index);
+    return [Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2)];
   }
   // A point alone would get a frame too small to notice.
   const { r, c } = grid.vertexPosition(h.index);
@@ -194,7 +198,7 @@ function drawOutline(svg: SvgBuilder, grid: Grid, cells: number[]): void {
  * Places beside the element rather than on it, so that the mark on the element stays visible,
  * and off the centers of cells, where clues are drawn.
  */
-function labelCandidates(grid: Grid, h: Highlight): [number, number][] {
+function labelCandidates({ grid, edgeSegment }: BoardGeometry, h: Highlight): [number, number][] {
   const d = 0.22;
   if (h.kind === "cell") {
     const { r, c } = grid.cellPosition(h.index);
@@ -206,19 +210,22 @@ function labelCandidates(grid: Grid, h: Highlight): [number, number][] {
     ];
   }
   if (h.kind === "edge") {
-    const { r, c, horizontal } = grid.edgePosition(h.index);
-    return horizontal
+    const [x1, y1, x2, y2] = edgeSegment(h.index);
+    const x = (x1 + x2) / 2;
+    const y = (y1 + y2) / 2;
+    const along = 0.23;
+    return y1 === y2
       ? [
-          [c + 0.27, r - d],
-          [c + 0.73, r - d],
-          [c + 0.27, r + d],
-          [c + 0.73, r + d],
+          [x - along, y - d],
+          [x + along, y - d],
+          [x - along, y + d],
+          [x + along, y + d],
         ]
       : [
-          [c - d, r + 0.27],
-          [c - d, r + 0.73],
-          [c + d, r + 0.27],
-          [c + d, r + 0.73],
+          [x - d, y - along],
+          [x - d, y + along],
+          [x + d, y - along],
+          [x + d, y + along],
         ];
   }
   const { r, c } = grid.vertexPosition(h.index);

@@ -1,4 +1,4 @@
-import type { ElementKind, Grid } from "./grid.ts";
+import type { ElementKind, Grid, Segment } from "./grid.ts";
 import type { PzprUrl } from "./pzpr-url.ts";
 import type { NativeSearch, SolveResult } from "./engine.ts";
 import type { SvgBuilder } from "../ui/svg.ts";
@@ -268,7 +268,23 @@ export interface PuzzleDefinition<P extends Problem = Problem> {
   completeSolution(problem: P, state: BoardState): BoardState;
 
   draw(svg: SvgBuilder, view: ViewContext<P>): void;
+  /**
+   * Where an edge element lies, for puzzles whose edges are not the sides of cells, such as the
+   * bridges between islands. Hints and trial markers are drawn along it.
+   */
+  edgeSegment?(problem: P, index: number): Segment;
   input: InputHandler<P>;
+}
+
+/** Where the elements of a board lie, for drawing hints over it. */
+export interface BoardGeometry {
+  grid: Grid;
+  edgeSegment(index: number): Segment;
+}
+
+export function geometryOf<P extends Problem>(def: PuzzleDefinition<P>, problem: P): BoardGeometry {
+  const { grid } = problem;
+  return { grid, edgeSegment: def.edgeSegment ? (index) => def.edgeSegment!(problem, index) : (index) => grid.edgeSegment(index) };
 }
 
 export function cloneState(state: BoardState): BoardState {
