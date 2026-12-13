@@ -3,7 +3,7 @@
  * the steps are made of: which kinds of rule instances they combine, and what knowledge of the
  * elements they rely on, to find out the techniques of a puzzle and what a player needs to note.
  *
- *   node scripts/discover.ts [--level=3] [--global-level=2] [--rederive=2] [--scope=12] [--global-scope=8] [--steps] [--forms] url... | @file...
+ *   node scripts/discover.ts [--level=3] [--global-level=2] [--count=0] [--packing] [--rederive=2] [--scope=12] [--global-scope=8] [--steps] [--forms] [--families] url... | @file...
  *
  * A file lists puzzles one per line, the first word that is a puzzle URL being taken.
  *
@@ -16,7 +16,7 @@ import { readFileSync } from "node:fs";
 import { Grid } from "../src/core/grid.ts";
 import { parsePzprUrl } from "../src/core/pzpr-url.ts";
 import { decodeHashi } from "../src/puzzles/hashi/model.ts";
-import { allowedByOne, bit, fullMasks, maskName, popcount, rederivable, trace, type ConstraintModel, type Fact, type Step } from "./discovery/engine.ts";
+import { allowedByOne, bit, countRulesOut, fullMasks, maskName, popcount, rederivable, scopeOf, supported, trace, type ConstraintModel, type Fact, type Step } from "./discovery/engine.ts";
 import { hashiModel } from "./discovery/hashi.ts";
 import { heyawakeModel } from "./discovery/heyawake.ts";
 import { decodeHeyawake } from "../src/puzzles/heyawake/model.ts";
@@ -61,9 +61,70 @@ function knowledge(model: ConstraintModel, needs: Fact[]): Map<number, number> {
   return known;
 }
 
+/** What the step is made of: its rule instances, or the sums it counts with, as "+island -island". */
+function partsOf(model: ConstraintModel, step: Step, part: "kind" | "label" | "name"): string[] {
+  if (step.kind === "local") return step.constraints.map((c) => model.constraints[c][part]);
+  return step.sums!.map(({ constraint, sign }) => `${sign > 0 ? "+" : "-"}${model.linear![constraint][part]}`);
+}
+
 function signature(model: ConstraintModel, step: Step): string {
-  const kinds = step.constraints.map((c) => model.constraints[c].kind).sort();
+  const kinds = partsOf(model, step, "kind").sort();
+  if (step.kind !== "local") return `${step.kind} ${kinds.join(" ")}`;
   return [...kinds, ...(step.globals ? model.globals.map((g) => g.kind) : [])].join("+");
+}
+
+/** The board knowing only what the step needs, as the form of the step has it. */
+function formBoard(model: ConstraintModel, needs: Fact[]): Uint8Array {
+  const masks = fullMasks(model);
+  for (const { element, value } of needs) masks[element] &= ~bit(value);
+  return masks;
+}
+
+/**
+ * The numbers of the step's rules for which its form, taken alone, rules the value out the same
+ * way: for local steps each combination of the numbers of its rule instances, as "1,1"; for
+ * counting steps the totals of the sums (added and subtracted), as "=0", which is all their
+ * bounds depend on. Null when its rules have no numbers.
+ */
+function generalize(model: ConstraintModel, step: Step, i: number): string[] | null {
+  const fact = step.ruledOut[i];
+  const masks = formBoard(model, step.needs[i]);
+  if (step.kind !== "local") {
+    const sums = step.sums!;
+    const [first] = sums;
+    const base = sums.reduce((t, { constraint, sign }) => t + sign * model.linear![constraint].least, 0);
+    const own = model.linear![first.constraint].least;
+    const totals: string[] = [];
+    for (let n = 0; n <= 16; n++) {
+      if (countRulesOut(model, masks, sums, step.kind, fact, new Map([[first.constraint, n]])) === true) totals.push(`=${base + first.sign * (n - own)}`);
+    }
+    return totals;
+  }
+  const numbered = step.constraints.filter((c) => model.numbersOf?.(c));
+  if (numbered.length === 0) return null;
+  const choices = numbered.map((c) => model.numbersOf!(c)!);
+  if (choices.reduce((n, c) => n * c.length, 1) > 4000) return null;
+  const found: string[] = [];
+  const walk = (at: number, picked: number[]) => {
+    if (at === numbered.length) {
+      const constraints = model.constraints.slice();
+      numbered.forEach((c, j) => (constraints[c] = model.withNumber!(c, picked[j])!));
+      const varied = { ...model, constraints };
+      const rulesOut = (set: number[], globals: boolean) => {
+        const within = scopeOf(varied, set);
+        if (!within.includes(fact.element)) return false;
+        const support = supported(varied, masks, set, within, globals);
+        return support !== null && !(support[within.indexOf(fact.element)] & bit(fact.value));
+      };
+      // Only where the whole form is needed: less of it would be another, smaller form.
+      const smaller = [...step.constraints.map((c) => [step.constraints.filter((d) => d !== c), step.globals] as const), ...(step.globals ? [[step.constraints, false] as const] : [])];
+      if (rulesOut(step.constraints, step.globals) && !smaller.some(([set, globals]) => (set.length > 0 || globals) && rulesOut(set, globals))) found.push(picked.join(","));
+      return;
+    }
+    for (const n of choices[at]) walk(at + 1, [...picked, n]);
+  };
+  walk(0, []);
+  return found;
 }
 
 function count<K>(map: Map<K, number>, key: K, by = 1) {
@@ -84,6 +145,8 @@ if (import.meta.main) {
   const maxGlobalLevel = Number(option("global-level") ?? 2);
   const maxScope = Number(option("scope") ?? 12);
   const maxGlobalScope = Number(option("global-scope") ?? 8);
+  const maxCountLevel = Number(option("count") ?? 0);
+  const packing = args.includes("--packing");
   const showSteps = args.includes("--steps");
   const signatures = new Map<string, number>();
   const knowledgeKinds = new Map<string, number>();
@@ -92,6 +155,8 @@ if (import.meta.main) {
   const missingAgain = new Map<string, number>();
   const forms = new Map<string, number>();
   const formExample = new Map<string, string>();
+  const families = new Map<string, { forms: number; steps: number; numbers: Set<string>; seen: Set<string> }>();
+  const showFamilies = args.includes("--families");
   const rederive = Number(option("rederive") ?? 2);
   let needed = 0;
   let solved = 0;
@@ -101,7 +166,7 @@ if (import.meta.main) {
     if (!model) continue;
     total++;
     const start = performance.now();
-    const result = trace(model, fullMasks(model), { maxLevel, maxGlobalLevel, maxScope, maxGlobalScope });
+    const result = trace(model, fullMasks(model), { maxLevel, maxGlobalLevel, maxScope, maxGlobalScope, maxCountLevel, packing });
     if (result.solved) solved++;
     const left = [...result.masks].filter((m) => popcount(m) > 1).length;
     const valueOf = (e: number) => model.values[Math.log2(result.masks[e])];
@@ -133,11 +198,25 @@ if (import.meta.main) {
           parts.push(`${model.elementName(element)}∈${maskName(model, mask)}(${how}${how === "hidden" ? ` from ${from.join(" & ")}` : ""})`);
         }
         const known = [...knowledge(model, step.needs[i])].map(([element, mask]) => `${maskName(model, mask)}${popcount(step.before[element]) === 1 ? "" : "*"}`).sort();
-        const form = `${step.constraints.map((c) => model.constraints[c].label).sort().join(" + ")}${step.globals ? " + connectivity" : ""} | knowing ${known.join(" ") || "nothing"} | rules out ${model.values[fact.value]}`;
+        const form = `${step.kind === "local" ? "" : `${step.kind}: `}${partsOf(model, step, "label").sort().join(step.kind === "local" ? " + " : " ")}${step.globals ? " + connectivity" : ""} | knowing ${known.join(" ") || "nothing"} | rules out ${model.values[fact.value]}`;
         count(forms, form);
-        if (!formExample.has(form)) formExample.set(form, `${name}: ${model.elementName(fact.element)} by ${step.constraints.map((c) => model.constraints[c].name).join(", ")}`);
+        if (showFamilies && !formExample.has(form)) {
+          const family = form.replace(/\d+(?=\/| in)/g, "n");
+          const general = generalize(model, step, i);
+          const entry = families.get(family) ?? { forms: 0, steps: 0, numbers: new Set<string>(), seen: new Set<string>() };
+          entry.forms++;
+          for (const n of general ?? []) entry.numbers.add(n);
+          families.set(family, entry);
+        }
+        if (showFamilies) {
+          const family = form.replace(/\d+(?=\/| in)/g, "n");
+          const entry = families.get(family)!;
+          entry.steps++;
+          entry.seen.add(partsOf(model, step, "label").map((l) => l.match(/\d+(?=\/| in)/)?.[0] ?? "").filter(Boolean).join(","));
+        }
+        if (!formExample.has(form)) formExample.set(form, `${name}: ${model.elementName(fact.element)} by ${partsOf(model, step, "name").join(", ")}`);
         if (showSteps) {
-          console.log(`    ${sig}: ${model.elementName(fact.element)}≠${model.values[fact.value]} by ${step.constraints.map((c) => model.constraints[c].name).join(", ")} needs ${parts.join(" ") || "nothing"}`);
+          console.log(`    ${sig}: ${model.elementName(fact.element)}≠${model.values[fact.value]} by ${partsOf(model, step, "name").join(", ")} needs ${parts.join(" ") || "nothing"}`);
         }
       });
       for (const fact of step.ruledOut) origin.set(`${fact.element}:${fact.value}`, sig);
@@ -146,6 +225,12 @@ if (import.meta.main) {
   if (args.includes("--forms")) {
     console.log("\nforms of steps (* marks knowledge of an undecided element):");
     for (const [form, n] of [...forms].sort((a, b) => b[1] - a[1])) console.log(`  ${String(n).padStart(5)}  ${form}\n         e.g. ${formExample.get(form)}`);
+  }
+  if (showFamilies) {
+    console.log("\nfamilies of forms, with the numbers seen and those for which the form alone rules the same out:");
+    for (const [family, { forms: n, steps, numbers, seen }] of [...families].sort((a, b) => b[1].steps - a[1].steps)) {
+      console.log(`  ${String(steps).padStart(5)}  ${family}\n         ${n} forms, seen ${[...seen].join(" ")}; holds for ${[...numbers].join(" ") || "-"}`);
+    }
   }
   console.log(`\n${solved} of ${total} solved\n\nsteps by kind:\n${table(signatures)}\n\nknowledge the steps need, by what is known and how:\n${table(knowledgeKinds)}\n\nhidden knowledge by the steps it comes from:\n${table(hiddenOrigins)}\n\nof ${needed} pieces of knowledge needed, those that each notation neither records nor shows through one rule instance:\n${table(missing)}\n\nof those, the ones steps up to level ${rederive} do not tell again from what the notation records:\n${table(missingAgain)}`);
 }

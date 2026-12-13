@@ -132,5 +132,7 @@ It solves each puzzle in the smallest steps available: a step combines as few ru
 - `steps by kind` tells which combinations of rule instances solving takes: those of one instance are the basic rules, and frequent combinations are candidates for patterns. `--forms` lists them by form, with an example of each.
 - `knowledge the steps need` tells what is known of the elements the steps rely on, while they are still undecided: knowledge that no single rule instance shows from the decided elements is what a player has to note down.
 - Each notation given with the model is a way the board could record what is known (as bridges drawn for "at least" and crosses for none); the count of what each neither records nor shows again within `--rederive` levels tells which marks the puzzle's input needs.
+- `--count=<n>` adds steps that count, for rules stated also as sums (an island's number, a room's): the bounds of up to n sums added or subtracted where they share elements. `--packing` adds splitting a sum into pairs of elements that cannot both take their most. Counting reaches where trying every way of a rule instance is beyond `--scope`.
+- `--families` tries each form again with the numbers of its rule instances changed, keeping those no smaller form already gives, to tell for which numbers a pattern holds.
 
 Raise `--level`, `--global-level` and `--scope` for harder puzzles, at the cost of time; where it stops, the puzzle needs reasoning larger than that, or an assumption.

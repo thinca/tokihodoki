@@ -1,4 +1,4 @@
-import type { ConstraintModel, GlobalRule, LocalConstraint } from "./engine.ts";
+import type { ConstraintModel, GlobalRule, LinearConstraint, LocalConstraint } from "./engine.ts";
 import type { HeyawakeProblem } from "../../src/puzzles/heyawake/model.ts";
 
 const WHITE = 0;
@@ -17,9 +17,8 @@ export function heyawakeModel(problem: HeyawakeProblem): ConstraintModel {
     return `(${r},${c})`;
   };
   const constraints: LocalConstraint[] = [];
-  rooms.forEach((room) => {
-    if (room.clue < 0) return;
-    const { clue, cells } = room;
+  const linear: LinearConstraint[] = [];
+  const roomConstraint = (cells: number[], top: number, clue: number): LocalConstraint => {
     const rows = new Set(cells.map((c) => grid.cellPosition(c).r)).size;
     const cols = new Set(cells.map((c) => grid.cellPosition(c).c)).size;
     // Black cells apart within the room belong to placing them there, as a player places them.
@@ -29,10 +28,10 @@ export function heyawakeModel(problem: HeyawakeProblem): ConstraintModel {
       if (j > i) inside.push([i, j]);
     }));
     const shape = rows * cols === cells.length ? `${Math.min(rows, cols)}x${Math.max(rows, cols)}` : `${cells.length} cells`;
-    constraints.push({
+    return {
       kind: "room",
       scope: cells,
-      name: `room ${at(room.top)}=${clue}`,
+      name: `room ${at(top)}=${clue}`,
       label: `room ${clue} in ${shape}`,
       holds: (values) => values.reduce((a, b) => a + b, 0) === clue && inside.every(([i, j]) => values[i] + values[j] < 2),
       possible: (values) => {
@@ -44,8 +43,14 @@ export function heyawakeModel(problem: HeyawakeProblem): ConstraintModel {
         }
         return blacks <= clue && blacks + open >= clue && inside.every(([i, j]) => values[i] + values[j] < 2 || values[i] < 0 || values[j] < 0);
       },
-    });
-  });
+    };
+  };
+  const numbered = rooms.filter((room) => room.clue >= 0);
+  for (const { clue, cells, top } of numbered) {
+    const constraint = roomConstraint(cells, top, clue);
+    linear.push({ kind: "room", terms: cells.map((element) => ({ element, weights: [0, 1] })), least: clue, most: clue, name: constraint.name, label: constraint.label });
+    constraints.push(constraint);
+  }
   for (let cell = 0; cell < grid.cellCount; cell++) {
     for (const n of grid.cellNeighbors[cell]) {
       if (n < cell) continue;
@@ -75,6 +80,9 @@ export function heyawakeModel(problem: HeyawakeProblem): ConstraintModel {
     values: [WHITE, BLACK],
     constraints,
     globals: [whitesConnected(problem)],
+    linear,
+    withNumber: (c, n) => (c < numbered.length ? roomConstraint(numbered[c].cells, numbered[c].top, n) : null),
+    numbersOf: (c) => (c < numbered.length ? Array.from({ length: Math.ceil(numbered[c].cells.length / 2) + 1 }, (_, n) => n) : null),
     elementName: at,
     notations: {
       "black only": (mask) => (mask === 1 << BLACK ? mask : 3),

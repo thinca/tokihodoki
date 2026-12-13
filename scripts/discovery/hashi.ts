@@ -1,4 +1,4 @@
-import type { ConstraintModel, GlobalRule, LocalConstraint } from "./engine.ts";
+import type { ConstraintModel, GlobalRule, LinearConstraint, LocalConstraint } from "./engine.ts";
 import { MAX_BRIDGES, type HashiProblem } from "../../src/puzzles/hashi/model.ts";
 
 /** Values of a link: its number of bridges. */
@@ -25,16 +25,24 @@ export function hashiModel(problem: HashiProblem): ConstraintModel {
     return `(${r},${c})`;
   };
   const constraints: LocalConstraint[] = [];
-  islands.forEach((cell, island) => {
-    const clue = clues[cell];
+  const linear: LinearConstraint[] = [];
+  const islandConstraint = (island: number, clue: number): LocalConstraint => {
     const scope = linksOf[island];
-    constraints.push({
+    return {
       kind: "island",
       scope,
       name: `island ${at(island)}=${clue === -2 ? "?" : clue}`,
       label: `island ${clue === -2 ? "?" : clue}/${scope.length}`,
       holds: clue === -2 ? (values) => values.some((v) => v > 0) : (values) => values.reduce((a, b) => a + b, 0) === clue,
-    });
+    };
+  };
+  const islandOf: number[] = [];
+  islands.forEach((cell, island) => {
+    const clue = clues[cell];
+    const scope = linksOf[island];
+    if (clue >= 0) linear.push({ kind: "island", terms: scope.map((element) => ({ element, weights: VALUES })), least: clue, most: clue, name: `island ${at(island)}=${clue}`, label: `island ${clue}/${scope.length}` });
+    islandOf.push(island);
+    constraints.push(islandConstraint(island, clue));
   });
   for (const [h, v] of crossings) {
     constraints.push({ kind: "crossing", scope: [h, v], name: `crossing of ${linkName(h)} and ${linkName(v)}`, label: "crossing", holds: ([a, b]) => a === 0 || b === 0 });
@@ -47,6 +55,9 @@ export function hashiModel(problem: HashiProblem): ConstraintModel {
     values: VALUES,
     constraints,
     globals: [connectivity(problem)],
+    linear,
+    withNumber: (c, n) => (c < islandOf.length ? islandConstraint(islandOf[c], n) : null),
+    numbersOf: (c) => (c < islandOf.length && clues[islands[islandOf[c]]] >= 0 ? Array.from({ length: MAX_BRIDGES * linksOf[islandOf[c]].length }, (_, n) => n + 1) : null),
     elementName: linkName,
     notations: {
       // Only what is decided, with a cross for no bridge.
