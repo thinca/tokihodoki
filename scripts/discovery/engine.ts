@@ -94,10 +94,15 @@ export interface Fact {
 }
 
 export interface Step {
-  /** How it reasons: trying the ways of local constraints, or counting with sums. */
-  kind: "local" | "count" | "packing";
-  /** The number of local constraints used, and the global rules if any, or the number of sums. */
+  /**
+   * How it reasons: trying the ways of local constraints, counting with sums, or following each
+   * way of one local constraint with the simplest steps for what holds in all (branching).
+   */
+  kind: "local" | "count" | "packing" | "branch";
+  /** The number of local constraints used, and the global rules if any, the number of sums, or the number of ways branched into. */
   level: number;
+  /** For branching steps, the ways that hold after the simplest steps. */
+  alive?: number;
   /** For counting and packing steps, the sums, each added (1) or subtracted (-1). */
   sums?: { constraint: number; sign: number }[];
   constraints: number[];
@@ -132,6 +137,10 @@ export interface TraceOptions {
   maxCountLevel?: number;
   /** Whether to take packing steps. */
   packing?: boolean;
+  /** The most ways of a local constraint a branching step follows; 0 leaves branching out. */
+  maxBranch?: number;
+  /** Whether a branching step may rule out ways that break a rule, which is close to assuming them. */
+  eliminate?: boolean;
 }
 
 const bit = (i: number) => 1 << i;
@@ -594,9 +603,145 @@ function countingSteps(model: ConstraintModel, masks: Uint8Array, level: number,
   return steps;
 }
 
+/**
+ * The ways the open elements of the constraint may take that it alone allows, as values aligned
+ * with its open elements, or null when there are more than `most`.
+ */
+function waysOf(model: ConstraintModel, masks: Uint8Array, constraint: number, most: number): { open: number[]; ways: number[][] } | null {
+  const c = model.constraints[constraint];
+  const open = [...new Set(c.scope)].filter((e) => popcount(masks[e]) > 1);
+  const position = new Map(open.map((e, i) => [e, i]));
+  const values = new Array<number>(open.length).fill(-1);
+  const valueOf = (e: number) => {
+    const i = position.get(e);
+    return i === undefined ? model.values[Math.log2(masks[e])] : values[i] < 0 ? -1 : model.values[values[i]];
+  };
+  const ways: number[][] = [];
+  const walk = (i: number): boolean => {
+    if (i === open.length) {
+      if (!c.holds(c.scope.map(valueOf))) return true;
+      ways.push(values.slice());
+      return ways.length <= most;
+    }
+    for (let v = 0; v < model.values.length; v++) {
+      if (!(masks[open[i]] & bit(v))) continue;
+      values[i] = v;
+      if (c.possible && !c.possible(c.scope.map(valueOf))) continue;
+      if (!walk(i + 1)) return false;
+    }
+    values[i] = -1;
+    return true;
+  };
+  return walk(0) ? { open, ways } : null;
+}
+
+/**
+ * Takes the simplest steps on the masks until none applies: one local constraint at a time, and
+ * the global rules for one element at a time. False when the board breaks a rule.
+ */
+function propagate(model: ConstraintModel, masks: Uint8Array, of: number[][], changed: number[], maxScope: number): boolean {
+  const queued = new Uint8Array(model.constraints.length);
+  const queue: number[] = [];
+  const touch = (e: number) => {
+    for (const c of of[e]) {
+      if (queued[c]) continue;
+      queued[c] = 1;
+      queue.push(c);
+    }
+  };
+  changed.forEach(touch);
+  for (;;) {
+    while (queue.length > 0) {
+      const c = queue.pop()!;
+      queued[c] = 0;
+      const scope = scopeOf(model, [c]);
+      const open = scope.filter((e) => popcount(masks[e]) > 1).length;
+      if (open > maxScope) continue;
+      const support = supported(model, masks, [c], scope, false);
+      if (!support) return false;
+      scope.forEach((e, k) => {
+        if ((masks[e] & support[k]) === masks[e]) return;
+        masks[e] &= support[k];
+        touch(e);
+      });
+    }
+    if (model.globals.length === 0) return true;
+    for (let e = 0; e < model.elementCount; e++) {
+      if (popcount(masks[e]) < 2) continue;
+      const support = supported(model, masks, [], [e], true);
+      if (!support) return false;
+      if ((masks[e] & support[0]) === masks[e]) continue;
+      masks[e] &= support[0];
+      touch(e);
+    }
+    if (queue.length === 0) return true;
+  }
+}
+
+/**
+ * What holds whichever way the constraint takes, each followed by the simplest steps: the values
+ * ruled out in every way that does not break a rule, and how many ways do. Null when the
+ * constraint has more ways than `most`.
+ */
+function branchOut(model: ConstraintModel, masks: Uint8Array, of: number[][], constraint: number, most: number, maxScope: number): { common: Uint8Array; alive: number; ways: number } | null {
+  const found = waysOf(model, masks, constraint, most);
+  if (!found || found.ways.length < 2) return null;
+  const common = new Uint8Array(model.elementCount);
+  let alive = 0;
+  for (const way of found.ways) {
+    const work = masks.slice();
+    found.open.forEach((e, i) => (work[e] = bit(way[i])));
+    if (!propagate(model, work, of, found.open, maxScope)) continue;
+    alive++;
+    for (let e = 0; e < model.elementCount; e++) common[e] |= work[e];
+  }
+  return { common, alive, ways: found.ways.length };
+}
+
+/**
+ * Branching steps: for each local constraint with exactly `most` ways left, follow each way with
+ * the simplest steps, and rule out what no way that holds leaves.
+ */
+function branchingSteps(model: ConstraintModel, masks: Uint8Array, of: number[][], most: number, maxScope: number, eliminate: boolean): Step[] | "broken" {
+  const steps: Step[] = [];
+  const taken = new Set<string>();
+  const before = masks.slice();
+  for (let c = 0; c < model.constraints.length; c++) {
+    const result = branchOut(model, masks, of, c, most, maxScope);
+    // Constraints with fewer ways were followed on the rungs before.
+    if (!result || result.ways < most) continue;
+    if (result.alive === 0) return "broken";
+    if (result.alive < result.ways && !eliminate) continue;
+    // What follows by the simplest steps from the ways left of the constraint itself is left to
+    // them, so that a way breaking a rule rules out only that way, as a player would note it.
+    const source = model.constraints[c].scope;
+    const narrowed = masks.slice();
+    for (const e of source) narrowed[e] &= result.common[e];
+    propagate(model, narrowed, of, source, maxScope);
+    const ruledOut: Fact[] = [];
+    for (let e = 0; e < model.elementCount; e++) {
+      for (let v = 0; v < model.values.length; v++) {
+        if (!(masks[e] & bit(v)) || result.common[e] & bit(v) || taken.has(`${e}:${v}`)) continue;
+        if (source.includes(e) || narrowed[e] & bit(v)) ruledOut.push({ element: e, value: v });
+      }
+    }
+    if (ruledOut.length === 0) continue;
+    for (const f of ruledOut) taken.add(`${f.element}:${f.value}`);
+    const elements = Array.from({ length: model.elementCount }, (_, e) => e);
+    const needs = ruledOut.map((f) =>
+      minimalFacts(model, masks, elements, f, (m) => {
+        const after = branchOut(model, m, of, c, most, maxScope);
+        return after !== null && (after.alive === 0 || !(after.common[f.element] & bit(f.value)));
+      }),
+    );
+    steps.push({ kind: "branch", level: result.ways, constraints: [c], globals: model.globals.length > 0, ruledOut, needs, before, alive: result.alive });
+  }
+  return steps;
+}
+
 /** Solves the puzzle in the smallest steps available at each point, from `initial` masks. */
 export function trace(model: ConstraintModel, initial: Uint8Array, options: TraceOptions = {}): Trace {
-  const { maxLevel = 3, maxGlobalLevel = 2, maxScope = 12, maxGlobalScope = 8, maxCountLevel = 0, packing = false } = options;
+  const { maxLevel = 3, maxGlobalLevel = 2, maxScope = 12, maxGlobalScope = 8, maxCountLevel = 0, packing = false, maxBranch = 0, eliminate = false } = options;
   const of: number[][] = Array.from({ length: model.elementCount }, () => []);
   model.constraints.forEach((c, i) => c.scope.forEach((e) => of[e].push(i)));
   const setsBySize: number[][][] = [[]];
@@ -605,8 +750,9 @@ export function trace(model: ConstraintModel, initial: Uint8Array, options: Trac
   const sumsBySize: number[][][] = [[]];
   for (let k = 1; k <= counting; k++) sumsBySize.push(joinedSums(model, k));
   // The levels in the order they are tried: each number of local constraints alone, then with the
-  // global rules, which take the whole board in, then counting with as many sums.
-  type Rung = { kind: "local"; level: number; globals: boolean } | { kind: "count" | "packing"; level: number };
+  // global rules, which take the whole board in, then counting with as many sums; branching last,
+  // with fewer ways first, as it follows each way over the whole board.
+  type Rung = { kind: "local"; level: number; globals: boolean } | { kind: "count" | "packing" | "branch"; level: number };
   const ladder: Rung[] = [];
   for (let k = 1; k <= Math.max(maxLevel, counting); k++) {
     if (k <= maxLevel) ladder.push({ kind: "local", level: k, globals: false });
@@ -614,6 +760,7 @@ export function trace(model: ConstraintModel, initial: Uint8Array, options: Trac
     if (k <= counting) ladder.push({ kind: "count", level: k });
     if (k === 2 && packing && counting > 0) ladder.push({ kind: "packing", level: 1 });
   }
+  for (let k = 2; k <= maxBranch; k++) ladder.push({ kind: "branch", level: k });
   const masks = initial.slice();
   const steps: Step[] = [];
   for (;;) {
@@ -622,7 +769,9 @@ export function trace(model: ConstraintModel, initial: Uint8Array, options: Trac
       const found =
         rung.kind === "local"
           ? stepsAt(model, masks, rung.level, rung.globals, setsBySize[rung.level] ?? [], rung.globals ? maxGlobalScope : maxScope)
-          : countingSteps(model, masks, rung.level, rung.kind, sumsBySize[rung.level]);
+          : rung.kind === "branch"
+            ? branchingSteps(model, masks, of, rung.level, maxScope, eliminate)
+            : countingSteps(model, masks, rung.level, rung.kind, sumsBySize[rung.level]);
       if (found === "broken") return { steps, masks, solved: false, broken: true };
       if (found.length === 0) continue;
       for (const step of found) {
