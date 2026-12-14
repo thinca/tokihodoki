@@ -83,6 +83,8 @@ scripts/
   generate-samples.ts  generates uniquely solvable sample puzzles for a difficulty tier
   grade-puzzles.ts     grades puzzles by the techniques and assumptions the hints lead through
   bench.ts             times how long the hints take to lead through puzzles
+  discover.ts          finds how puzzles can be solved from their rules alone
+  rediscover.ts        checks that analysis against the techniques of the hints
 ```
 
 ### Adding a puzzle
@@ -137,3 +139,5 @@ It solves each puzzle in the smallest steps available: a step combines as few ru
 - `--families` tries each form again with the numbers of its rule instances changed, keeping those no smaller form already gives, to tell for which numbers a pattern holds.
 
 Raise `--level`, `--global-level` and `--scope` for harder puzzles, at the cost of time; where it stops, the puzzle needs reasoning larger than that, or an assumption.
+
+`node scripts/rediscover.ts <url...> | @<file>` checks the analysis against the techniques of the hints, for the puzzles that have both: along the hints through each puzzle, it takes the boards where a technique decides something, up to `--per=<n>` of each, and runs the analysis from each until it rules out the same. It tells per technique how often it gets there, how many steps the result rests on, the hardest kind of step among them, and which kinds of rule instances that step combines. It takes the options of `discover.ts`, and `--misses` lists the boards it does not get there from.

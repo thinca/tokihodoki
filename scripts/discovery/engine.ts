@@ -141,6 +141,8 @@ export interface TraceOptions {
   maxBranch?: number;
   /** Whether a branching step may rule out ways that break a rule, which is close to assuming them. */
   eliminate?: boolean;
+  /** Stops once the masks satisfy it, as when the facts sought are found. */
+  until?: (masks: Uint8Array) => boolean;
 }
 
 const bit = (i: number) => 1 << i;
@@ -741,7 +743,7 @@ function branchingSteps(model: ConstraintModel, masks: Uint8Array, of: number[][
 
 /** Solves the puzzle in the smallest steps available at each point, from `initial` masks. */
 export function trace(model: ConstraintModel, initial: Uint8Array, options: TraceOptions = {}): Trace {
-  const { maxLevel = 3, maxGlobalLevel = 2, maxScope = 12, maxGlobalScope = 8, maxCountLevel = 0, packing = false, maxBranch = 0, eliminate = false } = options;
+  const { maxLevel = 3, maxGlobalLevel = 2, maxScope = 12, maxGlobalScope = 8, maxCountLevel = 0, packing = false, maxBranch = 0, eliminate = false, until } = options;
   const of: number[][] = Array.from({ length: model.elementCount }, () => []);
   model.constraints.forEach((c, i) => c.scope.forEach((e) => of[e].push(i)));
   const setsBySize: number[][][] = [[]];
@@ -763,7 +765,7 @@ export function trace(model: ConstraintModel, initial: Uint8Array, options: Trac
   for (let k = 2; k <= maxBranch; k++) ladder.push({ kind: "branch", level: k });
   const masks = initial.slice();
   const steps: Step[] = [];
-  for (;;) {
+  while (!until?.(masks)) {
     let progressed = false;
     for (const rung of ladder) {
       const found =
