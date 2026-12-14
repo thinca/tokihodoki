@@ -90,7 +90,9 @@ export function formOf(model: ConstraintModel, step: Step, i: number): string {
       return constraint.labelOn(board, target);
     });
   }
-  const known = [...knowledge(model, step.needs[i])].filter(([element]) => !told.has(element)).map(([element, mask]) => `${maskName(model, mask)}${popcount(step.before[element]) === 1 ? "" : "*"}`).sort();
+  const listed = [...knowledge(model, step.needs[i])].filter(([element]) => !told.has(element)).map(([element, mask]) => `${maskName(model, mask)}${popcount(step.before[element]) === 1 ? "" : "*"}`).sort();
+  // What the global rules need lies along a wall or a path, whose length does not change the form.
+  const known = step.globals ? [...new Set(listed)] : listed;
   const outcome = tied ? `ties ${tied.label}` : `rules out ${model.values[step.ruledOut[i].value]}`;
   return `${step.kind === "local" ? "" : `${step.kind}: `}${labels.sort().join(step.kind === "local" || step.kind === "relate" ? " + " : " ")}${step.globals ? " + connectivity" : ""} | knowing ${known.join(" ") || "nothing"} | ${outcome}`;
 }

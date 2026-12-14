@@ -494,7 +494,7 @@ function chain(model: ConstraintModel, members: number[], parity: number[]): Loc
     kind: CHAIN,
     scope: members,
     name: `chain ${members.map((e) => model.elementName(e)).join(" ")}`,
-    label: `chain of ${members.length}`,
+    label: "chain",
     holds: consistent,
     possible: consistent,
   };
