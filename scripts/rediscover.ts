@@ -4,7 +4,7 @@
  * something are collected, and the analysis is run from each until it rules out the same values.
  * Told per technique: how often it gets there, in one step or more, and by what kind of step.
  *
- *   node scripts/rediscover.ts [--per=30] [--level=3] [--global-level=2] [--count=0] [--packing] [--branch=0] [--eliminate] [--scope=12] [--global-scope=8] [--only=<id,...>] [--misses] [--details] url... | @file...
+ *   node scripts/rediscover.ts [--per=30] [--level=3] [--global-level=2] [--count=0] [--packing] [--branch=0] [--eliminate] [--relate=0] [--scope=12] [--global-scope=8] [--only=<id,...>] [--misses] [--details] url... | @file...
  */
 import "../src/core/native-node.ts";
 import { findHypothesis, propagate } from "../src/core/engine.ts";
@@ -122,7 +122,7 @@ interface Outcome {
 
 const kindOf = (step: Step) => (step.kind === "local" ? `local ${step.level}${step.globals ? "+global" : ""}` : `${step.kind} ${step.level}`);
 /** Harder kinds of steps rank higher, in the order the analysis tries them. */
-const rankOf = (step: Step) => (step.kind === "branch" ? 100 + step.level : step.kind === "local" ? step.level * 2 + (step.globals ? 1.5 : 0) : step.level * 2 + 1);
+const rankOf = (step: Step) => (step.kind === "branch" ? 100 + step.level : step.kind === "local" ? step.level * 2 + (step.globals ? 1.5 : 0) : step.kind === "relate" ? step.level * 2 + 0.5 : step.level * 2 + 1);
 
 export function rediscover(reading: Reading, inst: Instance, options: TraceOptions): Outcome {
   const masks = reading.masks(inst.state);
@@ -141,12 +141,19 @@ export function rediscover(reading: Reading, inst: Instance, options: TraceOptio
     const by = ruledBy.get(key);
     if (seen.has(key) || !by) continue;
     seen.add(key);
-    used.add(by.step);
+    const rest = [by.step];
+    while (rest.length > 0) {
+      const step = rest.pop()!;
+      if (used.has(step) && step !== by.step) continue;
+      used.add(step);
+      if (step.kind === "relate") queue.push(...step.needs[0]);
+      for (const c of step.constraints) for (const origin of result.origins.get(c) ?? []) if (!used.has(origin)) rest.push(origin);
+    }
     queue.push(...by.needs);
   }
   const hardest = [...used].reduce<Step | null>((a, b) => (!a || rankOf(b) > rankOf(a) ? b : a), null);
-  const form = hardest && [...hardest.constraints.map((c) => reading.model.constraints[c].kind).sort(), ...(hardest.globals ? ["global"] : [])].join("+");
-  const detail = hardest && [...new Set(hardest.ruledOut.flatMap((f, i) => (seen.has(`${f.element}:${f.value}`) ? [formOf(reading.model, hardest, i)] : [])))];
+  const form = hardest && [...hardest.constraints.map((c) => result.model.constraints[c].kind).sort(), ...(hardest.globals ? ["global"] : [])].join("+");
+  const detail = hardest && [...new Set(hardest.ruledOut.flatMap((f, i) => (seen.has(`${f.element}:${f.value}`) ? [formOf(result.model, hardest, i)] : [])))];
   return { found: true, used: used.size, by: hardest ? kindOf(hardest) : "none", form: form ?? undefined, detail: detail ?? undefined };
 }
 
@@ -163,6 +170,7 @@ if (import.meta.main) {
     packing: args.includes("--packing"),
     maxBranch: Number(option("branch") ?? 0),
     eliminate: args.includes("--eliminate"),
+    maxRelateLevel: Number(option("relate") ?? 0),
   };
   const instances: Instance[] = [];
   const readings = new Map<string, { reading: Reading; def: PuzzleDefinition<Problem> }>();

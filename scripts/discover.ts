@@ -3,7 +3,7 @@
  * the steps are made of: which kinds of rule instances they combine, and what knowledge of the
  * elements they rely on, to find out the techniques of a puzzle and what a player needs to note.
  *
- *   node scripts/discover.ts [--level=3] [--global-level=2] [--count=0] [--packing] [--branch=0] [--eliminate] [--rederive=2] [--scope=12] [--global-scope=8] [--steps] [--forms] [--families] url... | @file...
+ *   node scripts/discover.ts [--level=3] [--global-level=2] [--count=0] [--packing] [--branch=0] [--eliminate] [--relate=0] [--rederive=2] [--scope=12] [--global-scope=8] [--steps] [--forms] [--families] url... | @file...
  *
  * A file lists puzzles one per line, the first word that is a puzzle URL being taken.
  *
@@ -67,7 +67,7 @@ function knowledge(model: ConstraintModel, needs: Fact[]): Map<number, number> {
 
 /** What the step is made of: its rule instances, or the sums it counts with, as "+island -island". */
 function partsOf(model: ConstraintModel, step: Step, part: "kind" | "label" | "name"): string[] {
-  if (step.kind === "local" || step.kind === "branch") return step.constraints.map((c) => model.constraints[c][part]);
+  if (step.kind === "local" || step.kind === "branch" || step.kind === "relate") return step.constraints.map((c) => model.constraints[c][part]);
   return step.sums!.map(({ constraint, sign }) => `${sign > 0 ? "+" : "-"}${model.linear![constraint][part]}`);
 }
 
@@ -115,7 +115,7 @@ function formBoard(model: ConstraintModel, needs: Fact[]): Uint8Array {
 function generalize(model: ConstraintModel, step: Step, i: number): string[] | null {
   const fact = step.ruledOut[i];
   const masks = formBoard(model, step.needs[i]);
-  if (step.kind === "branch") return null;
+  if (step.kind === "branch" || step.kind === "relate") return null;
   if (step.kind !== "local") {
     const sums = step.sums!;
     const [first] = sums;
@@ -176,6 +176,7 @@ if (import.meta.main) {
   const packing = args.includes("--packing");
   const maxBranch = Number(option("branch") ?? 0);
   const eliminate = args.includes("--eliminate");
+  const maxRelateLevel = Number(option("relate") ?? 0);
   const showSteps = args.includes("--steps");
   const signatures = new Map<string, number>();
   const knowledgeKinds = new Map<string, number>();
@@ -191,11 +192,12 @@ if (import.meta.main) {
   let solved = 0;
   let total = 0;
   for (const { name, url } of targetsOf(args.filter((a) => !a.startsWith("--")))) {
-    const model = modelOf(url);
-    if (!model) continue;
+    const given = modelOf(url);
+    if (!given) continue;
     total++;
     const start = performance.now();
-    const result = trace(model, initialMasks(model), { maxLevel, maxGlobalLevel, maxScope, maxGlobalScope, maxCountLevel, packing, maxBranch, eliminate });
+    const result = trace(given, initialMasks(given), { maxLevel, maxGlobalLevel, maxScope, maxGlobalScope, maxCountLevel, packing, maxBranch, eliminate, maxRelateLevel });
+    const { model } = result;
     if (result.solved) solved++;
     const left = [...result.masks].filter((m) => popcount(m) > 1).length;
     const valueOf = (e: number) => model.values[Math.log2(result.masks[e])];
