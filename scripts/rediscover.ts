@@ -4,7 +4,7 @@
  * something are collected, and the analysis is run from each until it rules out the same values.
  * Told per technique: how often it gets there, in one step or more, and by what kind of step.
  *
- *   node scripts/rediscover.ts [--per=30] [--level=3] [--global-level=2] [--count=0] [--packing] [--branch=0] [--eliminate] [--scope=12] [--global-scope=8] [--only=<id,...>] [--misses] url... | @file...
+ *   node scripts/rediscover.ts [--per=30] [--level=3] [--global-level=2] [--count=0] [--packing] [--branch=0] [--eliminate] [--scope=12] [--global-scope=8] [--only=<id,...>] [--misses] [--details] url... | @file...
  */
 import "../src/core/native-node.ts";
 import { findHypothesis, propagate } from "../src/core/engine.ts";
@@ -14,6 +14,7 @@ import { findPuzzleByPzprId } from "../src/puzzles/registry.ts";
 import { BRIDGE, NONE, firstOf, secondOf, type HashiProblem } from "../src/puzzles/hashi/model.ts";
 import type { HeyawakeProblem } from "../src/puzzles/heyawake/model.ts";
 import { bit, trace, type ConstraintModel, type Fact, type Step, type TraceOptions } from "./discovery/engine.ts";
+import { formOf } from "./discover.ts";
 import { hashiModel } from "./discovery/hashi.ts";
 import { heyawakeModel } from "./discovery/heyawake.ts";
 import { targetsOf } from "./grade-puzzles.ts";
@@ -115,6 +116,8 @@ interface Outcome {
   by: string;
   /** What rule instances the hardest step combines, by kind, as "room+span+global". */
   form?: string;
+  /** The forms of the hardest step for the values used of it (`discover.ts --forms`). */
+  detail?: string[];
 }
 
 const kindOf = (step: Step) => (step.kind === "local" ? `local ${step.level}${step.globals ? "+global" : ""}` : `${step.kind} ${step.level}`);
@@ -143,7 +146,8 @@ export function rediscover(reading: Reading, inst: Instance, options: TraceOptio
   }
   const hardest = [...used].reduce<Step | null>((a, b) => (!a || rankOf(b) > rankOf(a) ? b : a), null);
   const form = hardest && [...hardest.constraints.map((c) => reading.model.constraints[c].kind).sort(), ...(hardest.globals ? ["global"] : [])].join("+");
-  return { found: true, used: used.size, by: hardest ? kindOf(hardest) : "none", form: form ?? undefined };
+  const detail = hardest && [...new Set(hardest.ruledOut.flatMap((f, i) => (seen.has(`${f.element}:${f.value}`) ? [formOf(reading.model, hardest, i)] : [])))];
+  return { found: true, used: used.size, by: hardest ? kindOf(hardest) : "none", form: form ?? undefined, detail: detail ?? undefined };
 }
 
 if (import.meta.main) {
@@ -173,6 +177,7 @@ if (import.meta.main) {
     instances.push(...instancesOf(def, problem, name, 20000));
   }
   const tally = new Map<string, { total: number; found: number; used: number; by: Map<string, number>; forms: Map<string, number> }>();
+  const details = new Map<string, Map<string, number>>();
   const only = option("only")?.split(",");
   for (const inst of sample(instances, per).filter((i) => !only || only.includes(i.technique))) {
     const { reading } = readings.get(inst.puzzle)!;
@@ -184,6 +189,11 @@ if (import.meta.main) {
     t.by.set(outcome.by, (t.by.get(outcome.by) ?? 0) + 1);
     if (outcome.form !== undefined) t.forms.set(outcome.form, (t.forms.get(outcome.form) ?? 0) + 1);
     tally.set(inst.technique, t);
+    for (const form of outcome.detail ?? []) {
+      const byTechnique = details.get(form) ?? new Map<string, number>();
+      byTechnique.set(inst.technique, (byTechnique.get(inst.technique) ?? 0) + 1);
+      details.set(form, byTechnique);
+    }
     if (args.includes("--misses") && !outcome.found) console.log(`miss ${inst.technique} ${inst.puzzle} ${JSON.stringify(inst.changes)}`);
   }
   const counts = new Map<string, number>();
@@ -195,5 +205,13 @@ if (import.meta.main) {
     const by = [...t.by].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(", ");
     const forms = [...t.forms].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, n]) => `${k || "global"} ${n}`).join(", ");
     console.log(`${name} (${difficulty(id)}): ${t.found}/${t.total} found, ${(t.used / Math.max(1, t.found)).toFixed(1)} steps each, of ${counts.get(id)} seen | ${by} | forms: ${forms}`);
+  }
+  if (args.includes("--details")) {
+    const nameOf = (id: string) => anyDef?.techniques.find((x) => x.id === id)?.name ?? id;
+    const total = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0);
+    console.log("\nforms of the hardest steps, with the techniques they stand for:");
+    for (const [form, byTechnique] of [...details].sort((a, b) => total(b[1]) - total(a[1]))) {
+      console.log(`  ${String(total(byTechnique)).padStart(4)}  ${form}\n        ${[...byTechnique].sort((a, b) => b[1] - a[1]).map(([id, n]) => `${nameOf(id)} ${n}`).join(", ")}`);
+    }
   }
 }

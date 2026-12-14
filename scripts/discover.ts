@@ -71,6 +71,15 @@ function partsOf(model: ConstraintModel, step: Step, part: "kind" | "label" | "n
   return step.sums!.map(({ constraint, sign }) => `${sign > 0 ? "+" : "-"}${model.linear![constraint][part]}`);
 }
 
+/**
+ * The form of the step for its i-th value ruled out: the labels of its rule instances, what it
+ * needs to know (* where the element is undecided), and the value.
+ */
+export function formOf(model: ConstraintModel, step: Step, i: number): string {
+  const known = [...knowledge(model, step.needs[i])].map(([element, mask]) => `${maskName(model, mask)}${popcount(step.before[element]) === 1 ? "" : "*"}`).sort();
+  return `${step.kind === "local" ? "" : `${step.kind}: `}${partsOf(model, step, "label").sort().join(step.kind === "local" ? " + " : " ")}${step.globals ? " + connectivity" : ""} | knowing ${known.join(" ") || "nothing"} | rules out ${model.values[step.ruledOut[i].value]}`;
+}
+
 function signature(model: ConstraintModel, step: Step): string {
   const kinds = partsOf(model, step, "kind").sort();
   if (step.kind === "branch") return `branch ${kinds.join(" ")} ${step.alive}/${step.level}`;
@@ -205,8 +214,7 @@ if (import.meta.main) {
           if (how === "hidden") count(hiddenOrigins, `${maskName(model, mask)} from ${[...new Set(from)].join(" & ")}`);
           parts.push(`${model.elementName(element)}∈${maskName(model, mask)}(${how}${how === "hidden" ? ` from ${from.join(" & ")}` : ""})`);
         }
-        const known = [...knowledge(model, step.needs[i])].map(([element, mask]) => `${maskName(model, mask)}${popcount(step.before[element]) === 1 ? "" : "*"}`).sort();
-        const form = `${step.kind === "local" ? "" : `${step.kind}: `}${partsOf(model, step, "label").sort().join(step.kind === "local" ? " + " : " ")}${step.globals ? " + connectivity" : ""} | knowing ${known.join(" ") || "nothing"} | rules out ${model.values[fact.value]}`;
+        const form = formOf(model, step, i);
         count(forms, form);
         if (showFamilies && !formExample.has(form)) {
           const family = form.replace(/\d+(?=\/| in)/g, "n");
