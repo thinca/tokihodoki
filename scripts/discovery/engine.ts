@@ -40,6 +40,12 @@ export interface LocalConstraint {
   name: string;
   /** What it is regardless of where, to group steps of the same form, as "island 3/2" for a 3 with two links. */
   label: string;
+  /**
+   * The label as a step's form knows the board (`masks`), told by what is left of the rule rather
+   * than all of it, so that forms differing only in what is decided read the same; `target` is the
+   * element the step decides.
+   */
+  labelOn?(masks: Uint8Array, target: number): string;
 }
 
 /** A rule that a sum of the values of elements, each weighted, lies between bounds. */

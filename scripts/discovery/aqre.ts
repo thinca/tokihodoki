@@ -1,4 +1,5 @@
 import type { ConstraintModel, GlobalRule, LinearConstraint, LocalConstraint } from "./engine.ts";
+import { roomLabelOn } from "./rooms.ts";
 import type { HeyawakeProblem } from "../../src/puzzles/heyawake/model.ts";
 
 const WHITE = 0;
@@ -27,6 +28,7 @@ export function aqreModel(problem: HeyawakeProblem): ConstraintModel {
       scope: cells,
       name: `room ${at(top)}=${clue}`,
       label: `room ${clue} in ${shape}`,
+      labelOn: (masks, target) => roomLabelOn(grid, cells, clue, masks, target),
       holds: (values) => values.reduce((a, b) => a + b, 0) === clue,
       possible: (values) => {
         let blacks = 0;

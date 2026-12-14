@@ -76,8 +76,20 @@ function partsOf(model: ConstraintModel, step: Step, part: "kind" | "label" | "n
  * needs to know (* where the element is undecided), and the value.
  */
 export function formOf(model: ConstraintModel, step: Step, i: number): string {
-  const known = [...knowledge(model, step.needs[i])].map(([element, mask]) => `${maskName(model, mask)}${popcount(step.before[element]) === 1 ? "" : "*"}`).sort();
-  return `${step.kind === "local" ? "" : `${step.kind}: `}${partsOf(model, step, "label").sort().join(step.kind === "local" ? " + " : " ")}${step.globals ? " + connectivity" : ""} | knowing ${known.join(" ") || "nothing"} | rules out ${model.values[step.ruledOut[i].value]}`;
+  const board = formBoard(model, step.needs[i]);
+  const target = step.ruledOut[i].element;
+  const told = new Set<number>();
+  let labels = partsOf(model, step, "label");
+  if (step.kind === "local" || step.kind === "branch") {
+    labels = step.constraints.map((c) => {
+      const constraint = model.constraints[c];
+      if (!constraint.labelOn) return constraint.label;
+      for (const e of constraint.scope) told.add(e);
+      return constraint.labelOn(board, target);
+    });
+  }
+  const known = [...knowledge(model, step.needs[i])].filter(([element]) => !told.has(element)).map(([element, mask]) => `${maskName(model, mask)}${popcount(step.before[element]) === 1 ? "" : "*"}`).sort();
+  return `${step.kind === "local" ? "" : `${step.kind}: `}${labels.sort().join(step.kind === "local" ? " + " : " ")}${step.globals ? " + connectivity" : ""} | knowing ${known.join(" ") || "nothing"} | rules out ${model.values[step.ruledOut[i].value]}`;
 }
 
 function signature(model: ConstraintModel, step: Step): string {
