@@ -153,7 +153,7 @@ export function rediscover(reading: Reading, inst: Instance, options: TraceOptio
   }
   const hardest = [...used].reduce<Step | null>((a, b) => (!a || rankOf(b) > rankOf(a) ? b : a), null);
   const form = hardest && [...hardest.constraints.map((c) => result.model.constraints[c].kind).sort(), ...(hardest.globals ? ["global"] : [])].join("+");
-  const detail = hardest && [...new Set(hardest.ruledOut.flatMap((f, i) => (seen.has(`${f.element}:${f.value}`) ? [formOf(result.model, hardest, i)] : [])))];
+  const detail = hardest && (hardest.kind === "relate" ? [formOf(result.model, hardest, 0)] : [...new Set(hardest.ruledOut.flatMap((f, i) => (seen.has(`${f.element}:${f.value}`) ? [formOf(result.model, hardest, i)] : [])))]);
   return { found: true, used: used.size, by: hardest ? kindOf(hardest) : "none", form: form ?? undefined, detail: detail ?? undefined };
 }
 

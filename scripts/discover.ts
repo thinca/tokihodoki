@@ -72,15 +72,17 @@ function partsOf(model: ConstraintModel, step: Step, part: "kind" | "label" | "n
 }
 
 /**
- * The form of the step for its i-th value ruled out: the labels of its rule instances, what it
- * needs to know (* where the element is undecided), and the value.
+ * The form of the step for its i-th value ruled out, or for a relating step the relation: the
+ * labels of its rule instances, what it needs to know (* where the element is undecided), and the
+ * value or the relation.
  */
 export function formOf(model: ConstraintModel, step: Step, i: number): string {
   const board = formBoard(model, step.needs[i]);
-  const target = step.ruledOut[i].element;
+  const tied = step.derived === undefined ? undefined : model.constraints[step.derived];
+  const target = tied ? tied.scope[0] : step.ruledOut[i].element;
   const told = new Set<number>();
   let labels = partsOf(model, step, "label");
-  if (step.kind === "local" || step.kind === "branch") {
+  if (step.kind === "local" || step.kind === "branch" || step.kind === "relate") {
     labels = step.constraints.map((c) => {
       const constraint = model.constraints[c];
       if (!constraint.labelOn) return constraint.label;
@@ -89,7 +91,8 @@ export function formOf(model: ConstraintModel, step: Step, i: number): string {
     });
   }
   const known = [...knowledge(model, step.needs[i])].filter(([element]) => !told.has(element)).map(([element, mask]) => `${maskName(model, mask)}${popcount(step.before[element]) === 1 ? "" : "*"}`).sort();
-  return `${step.kind === "local" ? "" : `${step.kind}: `}${labels.sort().join(step.kind === "local" ? " + " : " ")}${step.globals ? " + connectivity" : ""} | knowing ${known.join(" ") || "nothing"} | rules out ${model.values[step.ruledOut[i].value]}`;
+  const outcome = tied ? `ties ${tied.label}` : `rules out ${model.values[step.ruledOut[i].value]}`;
+  return `${step.kind === "local" ? "" : `${step.kind}: `}${labels.sort().join(step.kind === "local" || step.kind === "relate" ? " + " : " ")}${step.globals ? " + connectivity" : ""} | knowing ${known.join(" ") || "nothing"} | ${outcome}`;
 }
 
 function signature(model: ConstraintModel, step: Step): string {
