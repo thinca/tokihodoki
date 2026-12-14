@@ -30,9 +30,9 @@
  * combine as any other. Pairs tied as alike or opposite, of two-valued elements, join into chains,
  * each a local constraint over all its elements with two ways, as a player follows a chain of
  * alternating cells as one thing; a chain counts as one element against the limits of a step.
- * With the global rules, a relation or chain is also taken with a constraint it shares no element
- * with, as what a player has noted is kept in mind wherever it lies, while the global rule ties
- * them across the board.
+ * With the global rules, a relation or chain is also taken with another it shares no element with,
+ * as what a player has noted is kept in mind wherever it lies, while the global rule ties them
+ * across the board; and with a rule instance around it it shares no element with.
  */
 
 export interface LocalConstraint {
@@ -192,60 +192,76 @@ export function scopeOf(model: ConstraintModel, constraints: number[]): number[]
  */
 export function supported(model: ConstraintModel, masks: Uint8Array, constraints: number[], scope: number[], globals: boolean): number[] | null {
   const support = new Array<number>(scope.length).fill(0);
+  let unseen = scope.reduce((n, e) => n + popcount(masks[e]), 0);
   const any = assignments(model, masks, constraints, scope, globals, (values) => {
-    for (let k = 0; k < scope.length; k++) support[k] |= bit(values[k]);
+    for (let k = 0; k < scope.length; k++) {
+      if (support[k] & bit(values[k])) continue;
+      support[k] |= bit(values[k]);
+      unseen--;
+    }
+    return unseen === 0;
   });
   return any ? support : null;
 }
 
-/** Visits each assignment of the scope `supported` takes, as value indices aligned with the scope; false when there is none. */
-function assignments(model: ConstraintModel, masks: Uint8Array, constraints: number[], scope: number[], globals: boolean, visit: (values: number[]) => void): boolean {
+/**
+ * Visits each assignment of the scope `supported` takes, as value indices aligned with the scope,
+ * until `visit` tells it has seen enough; false when there is none.
+ */
+function assignments(model: ConstraintModel, masks: Uint8Array, constraints: number[], scope: number[], globals: boolean, visit: (values: number[]) => boolean): boolean {
   const position = new Map(scope.map((e, i) => [e, i]));
-  // Each constraint is checked once its last element is assigned, and before as far as it can be.
-  const due: number[][] = scope.map(() => []);
-  const early: number[][] = scope.map(() => []);
+  const values = scope.map((e) => (popcount(masks[e]) === 1 ? 31 - Math.clz32(masks[e]) : -1));
+  const open = scope.flatMap((_, i) => (values[i] < 0 ? [i] : []));
+  const valuesOf = (c: number) => model.constraints[c].scope.map((e) => {
+    const v = values[position.get(e)!];
+    return v < 0 ? -1 : model.values[v];
+  });
+  // Each constraint is checked once its last undecided element is assigned, and before as far as it can be.
+  const due: number[][] = open.map(() => []);
+  const early: number[][] = open.map(() => []);
   for (const c of constraints) {
-    const at = model.constraints[c].scope.map((e) => position.get(e)!);
+    const at = [...new Set(model.constraints[c].scope.map((e) => open.indexOf(position.get(e)!)).filter((i) => i >= 0))];
+    if (at.length === 0) {
+      if (!model.constraints[c].holds(valuesOf(c))) return false;
+      continue;
+    }
     const last = Math.max(...at);
     due[last].push(c);
-    if (model.constraints[c].possible) for (const i of new Set(at)) if (i < last) early[i].push(c);
+    if (model.constraints[c].possible) for (const i of at) if (i < last) early[i].push(c);
   }
-  const values = new Array<number>(scope.length).fill(-1);
   const work = globals ? masks.slice() : masks;
   let any = false;
+  let enough = false;
   const walk = (i: number) => {
-    if (i === scope.length) {
+    if (i === open.length) {
       if (globals) {
-        for (let k = 0; k < scope.length; k++) work[scope[k]] = bit(values[k]);
+        for (const k of open) work[scope[k]] = bit(values[k]);
         if (model.globals.some((g) => g.broken(work))) return;
       }
       any = true;
-      visit(values);
+      enough = visit(values);
       return;
     }
-    const mask = masks[scope[i]];
+    const at = open[i];
+    const mask = masks[scope[at]];
     for (let v = 0; v < model.values.length; v++) {
       if (!(mask & bit(v))) continue;
-      values[i] = v;
+      values[at] = v;
       let ok = true;
       for (const c of due[i]) {
-        const constraint = model.constraints[c];
-        if (!constraint.holds(constraint.scope.map((e) => model.values[values[position.get(e)!]]))) {
+        if (!model.constraints[c].holds(valuesOf(c))) {
           ok = false;
           break;
         }
       }
       for (const c of early[i]) {
         if (!ok) break;
-        const constraint = model.constraints[c];
-        ok = constraint.possible!(constraint.scope.map((e) => {
-          const v = values[position.get(e)!];
-          return v < 0 ? -1 : model.values[v];
-        }));
+        ok = model.constraints[c].possible!(valuesOf(c));
       }
       if (ok) walk(i + 1);
+      if (enough) break;
     }
-    values[i] = -1;
+    values[at] = -1;
   };
   walk(0);
   return any;
@@ -318,20 +334,27 @@ function openCount(model: ConstraintModel, masks: Uint8Array, constraints: numbe
 
 /** The sets of `size` local constraints joined through shared elements, each sorted, among those `of` lists. */
 function joinedSets(model: ConstraintModel, size: number, of: number[][]): number[][] {
-  if (size === 1) return [...new Set(of.flat())].sort((a, b) => a - b).map((c) => [c]);
-  const smaller = joinedSets(model, size - 1, of);
-  const seen = new Set<string>();
-  const sets: number[][] = [];
-  for (const set of smaller) {
-    const near = new Set<number>();
-    for (const c of set) for (const e of model.constraints[c].scope) for (const d of of[e]) if (!set.includes(d)) near.add(d);
-    for (const d of near) {
-      const grown = [...set, d].sort((a, b) => a - b);
-      const key = grown.join(",");
-      if (seen.has(key)) continue;
-      seen.add(key);
-      sets.push(grown);
+  return grown(model, size, of, [...new Set(of.flat())].sort((a, b) => a - b).map((c) => [c]));
+}
+
+/** The sets of `size` joined constraints that hold one of the `seeds`, grown from them through shared elements. */
+function grown(model: ConstraintModel, size: number, of: number[][], seeds: number[][]): number[][] {
+  let sets = seeds;
+  for (let k = 1; k < size; k++) {
+    const seen = new Set<string>();
+    const next: number[][] = [];
+    for (const set of sets) {
+      const near = new Set<number>();
+      for (const c of set) for (const e of model.constraints[c].scope) for (const d of of[e]) if (!set.includes(d)) near.add(d);
+      for (const d of near) {
+        const more = [...set, d].sort((a, b) => a - b);
+        const key = more.join(",");
+        if (seen.has(key)) continue;
+        seen.add(key);
+        next.push(more);
+      }
     }
+    sets = next;
   }
   return sets;
 }
@@ -366,6 +389,8 @@ function stepsAt(model: ConstraintModel, masks: Uint8Array, level: number, globa
     const scope = scopeOf(model, set);
     const open = openCount(model, masks, set, scope);
     if (open === 0 || open > maxScope) continue;
+    // A constraint with nothing undecided adds nothing to the others, which a lower level took.
+    if (set.length > 1 && set.some((c) => model.constraints[c].scope.every((e) => popcount(masks[e]) === 1))) continue;
     if (consider(set, scope) === "broken") return "broken";
   }
   return steps;
@@ -383,13 +408,20 @@ function pairsOf(model: ConstraintModel, masks: Uint8Array, constraints: number[
   const n = model.values.length;
   const pairs = new Map<string, Pairs>();
   for (let x = 0; x < open.length; x++) for (let y = x + 1; y < open.length; y++) pairs.set(`${open[x]},${open[y]}`, 0);
+  let unseen = 0;
+  for (let x = 0; x < open.length; x++) for (let y = x + 1; y < open.length; y++) unseen += popcount(masks[scope[open[x]]]) * popcount(masks[scope[open[y]]]);
   const any = assignments(model, masks, constraints, scope, false, (values) => {
     for (let x = 0; x < open.length; x++) {
       for (let y = x + 1; y < open.length; y++) {
         const key = `${open[x]},${open[y]}`;
-        pairs.set(key, pairs.get(key)! | bit(values[open[x]] * n + values[open[y]]));
+        const was = pairs.get(key)!;
+        const pair = bit(values[open[x]] * n + values[open[y]]);
+        if (was & pair) continue;
+        pairs.set(key, was | pair);
+        unseen--;
       }
     }
+    return unseen === 0;
   });
   return any ? pairs : null;
 }
@@ -934,28 +966,48 @@ export function trace(model: ConstraintModel, initial: Uint8Array, options: Trac
   const work: ConstraintModel = { ...model, constraints };
   const retired = new Set<number>();
   const origins = new Map<number, Step[]>();
-  let of: number[][] = [];
-  const setsBySize: number[][][] = [];
+  const of: number[][] = Array.from({ length: model.elementCount }, () => []);
+  constraints.forEach((c, i) => c.scope.forEach((e) => of[e].push(i)));
+  const maxSetSize = Math.max(maxLevel, maxGlobalLevel, maxRelateLevel);
+  const setsBySize: number[][][] = [[]];
+  for (let k = 1; k <= maxSetSize; k++) setsBySize.push(joinedSets(work, k, of));
+  // What was noted is taken with what else was noted anywhere, but with rule instances as given
+  // only around it, within two elements through the given ones, as there are that many of them.
   let farPairs: number[][] = [];
-  const index = () => {
-    of = Array.from({ length: model.elementCount }, () => []);
-    constraints.forEach((c, i) => {
-      if (!retired.has(i)) c.scope.forEach((e) => of[e].push(i));
-    });
-    setsBySize.length = 1;
-    setsBySize[0] = [];
-    for (let k = 1; k <= Math.max(maxLevel, maxGlobalLevel, maxRelateLevel); k++) setsBySize.push(joinedSets(work, k, of));
-    const active = [...new Set(of.flat())];
-    farPairs = [];
-    for (const d of origins.keys()) {
-      if (retired.has(d)) continue;
-      for (const c of active) {
-        if (c === d || (origins.has(c) && c < d) || constraints[c].scope.some((e) => constraints[d].scope.includes(e))) continue;
-        farPairs.push([Math.min(c, d), Math.max(c, d)]);
-      }
+  const near = model.constraints.map((c) => c.scope);
+  const step = (elements: Set<number>) => new Set([...elements].flatMap((e) => of[e].filter((c) => c < near.length).flatMap((c) => near[c])));
+  const around = (scope: number[]) => new Set([...step(step(new Set(scope)))].flatMap((e) => of[e].filter((c) => c < near.length)));
+  const add = (d: number) => {
+    for (const e of constraints[d].scope) of[e].push(d);
+    for (let k = 1; k <= maxSetSize; k++) setsBySize[k].push(...grown(work, k, of, [[d]]));
+    const given = around(constraints[d].scope);
+    for (let c = 0; c < constraints.length; c++) {
+      if (c === d || retired.has(c) || !(origins.has(c) || given.has(c)) || constraints[c].scope.some((e) => constraints[d].scope.includes(e))) continue;
+      farPairs.push([Math.min(c, d), Math.max(c, d)]);
     }
   };
-  index();
+  const retire = (c: number) => {
+    retired.add(c);
+    for (const e of constraints[c].scope) of[e] = of[e].filter((d) => d !== c);
+  };
+  const dropRetired = () => {
+    for (let k = 1; k <= maxSetSize; k++) setsBySize[k] = setsBySize[k].filter((set) => !set.some((c) => retired.has(c)));
+    farPairs = farPairs.filter((set) => !set.some((c) => retired.has(c)));
+  };
+  // When each element was last narrowed and each constraint added, against when each rung last
+  // looked, so that a rung looks again only at sets something has changed in or next to.
+  let clock = 0;
+  const changedAt = new Int32Array(model.elementCount);
+  const bornAt: number[] = constraints.map(() => 0);
+  const lastLooked = new Map<string, number>();
+  const changedSets = (key: string, sets: number[][], near: boolean) => {
+    const last = lastLooked.get(key) ?? -1;
+    lastLooked.set(key, clock);
+    if (last < 0) return sets;
+    const changed = constraints.map((c, i) => bornAt[i] > last || c.scope.some((e) => changedAt[e] > last));
+    const touched = near ? constraints.map((c, i) => changed[i] || c.scope.some((e) => of[e].some((d) => changed[d]))) : changed;
+    return sets.filter((set) => set.some((c) => touched[c]));
+  };
   // Chains by union-find: each element's parent, and its parity to the parent.
   const parent = new Map<number, number>();
   const parityTo = new Map<number, number>();
@@ -972,10 +1024,12 @@ export function trace(model: ConstraintModel, initial: Uint8Array, options: Trac
     const parity = parityOf(work, pairs);
     const rests = (c: number | undefined) => (c === undefined ? [] : origins.get(c)!);
     if (parity === null) {
-      for (const c of of[a]) if (constraints[c].kind === RELATION && of[b].includes(c)) retired.add(c);
+      for (const c of of[a]) if (constraints[c].kind === RELATION && of[b].includes(c)) retire(c);
       step.derived = constraints.length;
       constraints.push(relation(work, a, b, pairs));
+      bornAt.push(clock);
       origins.set(step.derived, [step]);
+      add(step.derived);
       return;
     }
     const [ra, pa] = find(a);
@@ -985,23 +1039,28 @@ export function trace(model: ConstraintModel, initial: Uint8Array, options: Trac
     parent.set(rb, ra);
     parityTo.set(rb, pa ^ pb ^ parity);
     const members = [...new Set([a, b, ...old.flatMap((c) => (c === undefined ? [] : constraints[c].scope))])].sort((x, y) => x - y);
-    for (const c of old) if (c !== undefined) retired.add(c);
+    for (const c of old) if (c !== undefined) retire(c);
     step.derived = constraints.length;
     chainOf.set(ra, step.derived);
     constraints.push(chain(work, members, members.map((e) => find(e)[1])));
+    bornAt.push(clock);
     origins.set(step.derived, [...new Set([...rests(old[0]), ...rests(old[1]), step])]);
+    add(step.derived);
   };
   const counting = model.linear?.length ? maxCountLevel : 0;
   const sumsBySize: number[][][] = [[]];
   for (let k = 1; k <= counting; k++) sumsBySize.push(joinedSums(model, k));
   // The levels in the order they are tried: each number of local constraints alone, then with the
   // global rules, which take the whole board in, then relating as many, then counting with as many
-  // sums; branching last, with fewer ways first, as it follows each way over the whole board.
-  type Rung = { kind: "local"; level: number; globals: boolean } | { kind: "count" | "packing" | "branch" | "relate"; level: number };
+  // sums; what was noted taken with what lies apart from it after what touches it, as a player
+  // looks there first; branching last, with fewer ways first, as it follows each way over the
+  // whole board.
+  type Rung = { kind: "local"; level: number; globals: boolean; far?: boolean } | { kind: "count" | "packing" | "branch" | "relate"; level: number };
   const ladder: Rung[] = [];
   for (let k = 1; k <= Math.max(maxLevel, counting, maxRelateLevel); k++) {
     if (k <= maxLevel) ladder.push({ kind: "local", level: k, globals: false });
     if (k <= maxLevel && model.globals.length > 0 && k - 1 <= maxGlobalLevel) ladder.push({ kind: "local", level: k - 1, globals: true });
+    if (k === 3 && maxRelateLevel > 0 && model.globals.length > 0 && maxGlobalLevel >= 2) ladder.push({ kind: "local", level: 2, globals: true, far: true });
     if (k >= 2 && k <= maxRelateLevel) ladder.push({ kind: "relate", level: k });
     if (k <= counting) ladder.push({ kind: "count", level: k });
     if (k === 2 && packing && counting > 0) ladder.push({ kind: "packing", level: 1 });
@@ -1014,27 +1073,36 @@ export function trace(model: ConstraintModel, initial: Uint8Array, options: Trac
     let progressed = false;
     for (const rung of ladder) {
       if (rung.kind === "relate") {
-        const related = relatingSteps(work, masks, rung.level, setsBySize[rung.level] ?? [], of, maxScope, (a, b) => find(a)[0] === find(b)[0]);
+        const sets = changedSets(`relate ${rung.level}`, setsBySize[rung.level] ?? [], true);
+        const related = relatingSteps(work, masks, rung.level, sets, of, maxScope, (a, b) => find(a)[0] === find(b)[0]);
+        if (related.length === 0) continue;
+        clock++;
         for (const r of related) {
           relate(r);
           if (r.step.derived !== undefined) steps.push(r.step);
         }
+        dropRetired();
         if (!related.some((r) => r.step.derived !== undefined)) continue;
-        index();
         progressed = true;
         break;
       }
+      // The global rules take the whole board in, so a change anywhere may open a step of them.
+      const localSets = (level: number) => changedSets(`local ${level}`, setsBySize[level] ?? [], false);
       const found =
         rung.kind === "local"
-          ? stepsAt(work, masks, rung.level, rung.globals, rung.globals && rung.level === 2 ? [...(setsBySize[2] ?? []), ...farPairs] : (setsBySize[rung.level] ?? []), rung.globals ? maxGlobalScope : maxScope)
+          ? stepsAt(work, masks, rung.level, rung.globals, rung.far ? farPairs : rung.globals ? (setsBySize[rung.level] ?? []) : localSets(rung.level), rung.globals ? maxGlobalScope : maxScope)
           : rung.kind === "branch"
             ? branchingSteps(work, masks, of, rung.level, maxScope, eliminate)
             : countingSteps(work, masks, rung.level, rung.kind, sumsBySize[rung.level]);
       if (found === "broken") return end(true);
       if (found.length === 0) continue;
+      clock++;
       for (const step of found) {
         steps.push(step);
-        for (const f of step.ruledOut) masks[f.element] &= ~bit(f.value);
+        for (const f of step.ruledOut) {
+          masks[f.element] &= ~bit(f.value);
+          changedAt[f.element] = clock;
+        }
       }
       progressed = true;
       break;
