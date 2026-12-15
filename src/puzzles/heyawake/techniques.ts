@@ -756,15 +756,12 @@ const besideFoot = compiled(
       return { changes: setAll(way, BLACK), message, highlights: [] };
     });
     const why = [besides.some((b) => b.length > 0) ? "黒マスの隣になる" : null, besides.some((b) => b.length < targets.length) ? shutIn : null].filter((w) => w !== null).join("か、");
-    const ways2 = ways.length === 2;
     return {
       pointers: pointTo(lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋の形と、盤面の端との位置を見てみましょう。"),
       reasons: labeled("A", cellHighlights(room.cells, "reason")),
       cases,
-      guide: `A の部屋の黒マスは互い違いに入るしかなく、置き方は${ways2 ? " 2 通りです" : " 2 通りのうち、盤面に合うのは 1 通りだけです"}。${ways2 ? "それぞれの置き方" : "その置き方"}で、? を黒マスにできるか考えてみましょう`,
-      message:
-        `A は短い辺が盤面の端に接する 2×${room.clue} の部屋の ${room.clue} なので、黒マスは互い違いに入るしかなく、置き方は${ways2 ? " 2 通りです" : " 2 通りのうち、盤面に合うのは 1 通りだけです"}。` +
-        `${ways2 ? "どちらの置き方でも" : "その置き方では"}、? は${why}ので、白マスです`,
+      guide: "A の部屋の黒マスは互い違いに入るしかなく、置き方は 2 通りです。それぞれの置き方で、? を黒マスにできるか考えてみましょう",
+      message: `A は短い辺が盤面の端に接する 2×${room.clue} の部屋の ${room.clue} なので、黒マスは互い違いに入るしかなく、置き方は 2 通りです。どちらの置き方でも、? は${why}ので、白マスです`,
     };
   },
 );

@@ -95,10 +95,10 @@ describe("heyawake patterns", () => {
   it("whitens beside a 2xn room with n standing on the border but at its far end", () => {
     expect(deduce("heyawake.beside-foot", ["bbaabb", "bbaabb", "bbaabb", "bbbbbb"], [-1, 3])).toEqual([".o..o.", ".o..o.", "......", "......"]);
     expect(deduce("heyawake.beside-foot", ["bbbbb", "aaaab", "aaaab", "bbbbb"], [-1, 4], [".....", "#....", ".....", "....."])).toEqual([
-      "ooo..",
       ".....",
       ".....",
-      "ooo..",
+      ".....",
+      ".....",
     ]);
   });
 

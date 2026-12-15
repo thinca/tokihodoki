@@ -1491,7 +1491,8 @@ fn beside_foot(h: &Heyawake, s: &State) -> Vec<Raw> {
         }
         let ways: Vec<Vec<usize>> = (0..2).map(|k| across.iter().enumerate().map(|(r, row)| row[(r + k) % 2]).collect()).collect();
         let ways: Vec<&Vec<usize>> = ways.iter().filter(|w| fixed_placement(s, w, &[]).is_some() && room.cells.iter().all(|c| w.contains(c) || s[*c] != BLACK)).collect();
-        if ways.is_empty() {
+        // With one way left, the cells beside follow from that way by the rules alone, which simpler techniques tell.
+        if ways.len() < 2 {
             continue;
         }
         // Beside each row but the far end, a black cell would touch the black cell of the row in
