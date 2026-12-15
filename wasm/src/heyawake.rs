@@ -1563,7 +1563,7 @@ fn one_theorem(h: &Heyawake, s: &State) -> Vec<Raw> {
 
 /// facts, by the first number:
 /// - [0, room, ways], then each way: within the room alone, shown one by one;
-/// - [1, room, cell, value tried, black cells left]: a cell whose other value leaves no way;
+/// - [1, room, value tried, black cells left], the cells: cells whose other value leaves no way;
 /// - [2, room, ways, ways left], then for each way breaking a rule beyond the room, [rule, ...its
 ///   black cells] and the cells where (`Broken`).
 fn room_placement(h: &Heyawake, s: &State) -> Vec<Raw> {
@@ -1601,18 +1601,29 @@ fn room_placement(h: &Heyawake, s: &State) -> Vec<Raw> {
                 found.push(raw(changes, facts));
                 continue;
             }
-            for (c, value) in blacks.iter().map(|&c| (c, WHITE)).chain(whites.iter().map(|&c| (c, BLACK))) {
-                if value == BLACK && h.neighbors(c).iter().any(|&n| s[n] == BLACK) {
+            // The cells that leave no way with the same value tried come in one, as trying any of them shows the same.
+            for (value, cells) in [(WHITE, &blacks), (BLACK, &whites)] {
+                let mut failing = Vec::new();
+                let mut need = 0;
+                for &c in cells {
+                    if value == BLACK && h.neighbors(c).iter().any(|&n| s[n] == BLACK) {
+                        continue;
+                    }
+                    let mut tried = s.to_vec();
+                    tried[c] = value;
+                    if !h.placement_ways(&tried, i, 0).is_some_and(|w| w.is_empty()) {
+                        continue;
+                    }
+                    need = h.need(&tried, i);
+                    failing.push(c);
+                }
+                if failing.is_empty() {
                     continue;
                 }
-                let mut tried = s.to_vec();
-                tried[c] = value;
-                if !h.placement_ways(&tried, i, 0).is_some_and(|w| w.is_empty()) {
-                    continue;
-                }
-                let need = h.need(&tried, i);
                 let opposite = if value == BLACK { WHITE } else { BLACK };
-                found.push(raw(vec![(c, opposite)], vec![vec![1, i as i32, c as i32, value as i32, need]]));
+                let mut facts = vec![vec![1, i as i32, value as i32, need]];
+                facts.push(ints(&failing));
+                found.push(raw(failing.iter().map(|&c| (c, opposite)).collect(), facts));
             }
             continue;
         }

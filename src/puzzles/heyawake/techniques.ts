@@ -294,14 +294,20 @@ const roomPlacement = compiled(
       };
     }
     if (kind === 1) {
-      const [cell, value, need] = numbers;
+      const [value, need] = numbers;
+      const [cells] = rest;
       const other = value === BLACK ? "黒マス" : "白マス";
+      const several = cells.length > 1;
       return {
         pointers,
         reasons,
-        cases: [{ changes: [{ layer: "cells", index: cell, value }], message: `? を${other}にすると、残りの黒マス ${need} 個を隣り合わせずに置く場所が足りません`, highlights: [] }],
-        guide: `? を${other}にしたとき、A の部屋に残りの黒マスを隣り合わせずに置けるか考えてみましょう`,
-        message: `? を${other}にすると、A の部屋に残りの黒マス ${need} 個を隣り合わせずに置く場所が足りなくなります`,
+        cases: cells.map((cell) => ({
+          changes: [{ layer: "cells", index: cell, value }],
+          message: `${several ? "? のひとつ" : "?"}を${other}にすると、残りの黒マス ${need} 個を隣り合わせずに置く場所が足りません`,
+          highlights: [],
+        })),
+        guide: `${several ? "? のどれかを" : "? を"}${other}にしたとき、A の部屋に残りの黒マスを隣り合わせずに置けるか考えてみましょう`,
+        message: `${several ? "? のどれを" : "? を"}${other}に${several ? "しても" : "すると"}、A の部屋に残りの黒マス ${need} 個を隣り合わせずに置く場所が足りなくなります`,
       };
     }
     const [ways, valid] = numbers;

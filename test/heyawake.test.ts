@@ -62,6 +62,10 @@ describe("heyawake patterns", () => {
     expect(deduce("heyawake.corner-2x2", ["abbb", "abbb", "cccc"], [2, -1, -1])).toEqual(["....", "....", "...."]);
   });
 
+  it("tells the cells of a room whose black would leave no room for the rest in one hint", () => {
+    expect(deduce("heyawake.room-placement", ["aaa", "aaa", "aaa"], [4], ["...", "..o", "..."])).toEqual([".o.", "o..", ".o."]);
+  });
+
   it("keeps black cells of a room from shutting in a white cell", () => {
     expect(deduce("heyawake.room-placement", ["baa", "ccc"], [-1, 1, -1], ["o..", "#.."])).toEqual([".o#", "..."]);
   });
