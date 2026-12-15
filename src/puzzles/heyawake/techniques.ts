@@ -447,27 +447,39 @@ const twoWays = compiled(
       "例えば、隣り合う 2 マスを両方白マスにすると 3 つの部屋にまたがるなら、ちょうど一方が黒マスです。" +
       "こうした結び付きをたどると、あるマスの並び A と B について、A がすべて黒マスで B がすべて白マスか、その逆かの 2 通りに絞られることがあります。" +
       "そのそばのマスを黒マスにすると、どちらの場合も黒マスが隣り合うか白マスが分断されるなら、そのマスは白マスです。" +
+      "部屋の残りの黒マスの置き方から、どちらの場合も同じになるマスも、そのとおりに決まります。" +
       "足下の白やどちらかの黒の壁も、この考え方で説明できます。",
     example: () => heyawakeExample(["abcd", "abcd", "abcd", "eeee"], {}, ["bottom", "right"], ["...o", "...o", "...o"]),
     source: WIKI_HEYAWAKE,
     difficulty: 6,
   },
-  (_problem, { facts: [[by], a, b, ...flags] }, lookFor) => {
+  (_problem, { facts: [[by, kind], a, b, ...flags] }, lookFor) => {
     const rules = [
       by & BY_ADJACENT ? "黒マスが隣り合わないこと" : null,
       by & BY_RUN ? "白マスが 3 つの部屋にまたがらないこと" : null,
       by & BY_NUMBER ? "部屋の数字の数だけ黒マスが入ること" : null,
       by & BY_ROOM_WAYS ? "部屋の黒マスの置き方が 2 通りしかないこと" : null,
-    ].filter((r) => r !== null);
-    const tied = `A のどれかを黒マスにすると、${rules.join("と、")}から、残りの A はすべて黒マス、B はすべて白マスに決まります。B のどれかを黒マスにしても同じように決まるので、A と B は一方がすべて黒マス、もう一方がすべて白マスです`;
+    ].filter((rule) => rule !== null);
+    const tied = `${rules.join("と、")}から、A と B は一方がすべて黒マス、もう一方がすべて白マスです`;
+    const follow = `A のどれかを黒マスにすると、${rules.join("と、")}から、残りの A はすべて黒マス、B はすべて白マスに決まります。B のどれかを黒マスにしても同じです`;
+    const pointers = pointTo(lookFor, cellHighlights([...a, ...b], "focus"), "枠で囲んだマスの、黒マスの入り方を考えてみましょう。");
+    const reasons = [...labeled("A", cellHighlights(a, "reason")), ...labeled("B", cellHighlights(b, "reason"))];
+    if (kind === 1) {
+      return {
+        pointers,
+        reasons,
+        guide: `${follow}。A と B のどちらが黒マスのときも、? のある部屋に残りの黒マスをどう置けるか考えてみましょう`,
+        message: `${tied}。どちらが黒マスでも、? のある部屋に残りの黒マスをルールに反しないように置くと、? は同じになります`,
+      };
+    }
     return {
-      pointers: pointTo(lookFor, cellHighlights([...a, ...b], "focus"), "枠で囲んだマスの、黒マスの入り方を考えてみましょう。"),
-      reasons: [...labeled("A", cellHighlights(a, "reason")), ...labeled("B", cellHighlights(b, "reason"))],
+      pointers,
+      reasons,
       cases: [
         { changes: [...setAll(a, BLACK), ...setAll(b, WHITE)], message: `A が黒マスのとき、? を黒マスにすると${brokenBy(flags[0], "終止")}ので、? は白マスです`, highlights: [] },
         { changes: [...setAll(b, BLACK), ...setAll(a, WHITE)], message: `B が黒マスのとき、? を黒マスにすると${brokenBy(flags[1], "終止")}ので、? は白マスです`, highlights: [] },
       ],
-      guide: `${tied}。A が黒マスの場合と B が黒マスの場合のそれぞれで、? を黒マスにできるか考えてみましょう`,
+      guide: `${follow}。A が黒マスの場合と B が黒マスの場合のそれぞれで、? を黒マスにできるか考えてみましょう`,
       message: `${tied}。? を黒マスにすると、A が黒マスなら${brokenBy(flags[0], "連用")}、B が黒マスなら${brokenBy(flags[1], "終止")}ので、? は白マスです`,
     };
   },

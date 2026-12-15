@@ -146,6 +146,15 @@ describe("heyawake patterns", () => {
     ]);
   });
 
+  it("whitens the rest of a room that cells tied in two ways fill either way", () => {
+    expect(deduce("heyawake.two-ways", ["abcd", "abcd", "abcd", "efcg"], [-1, 1, -1, -1, -1, -1, 1], ["..o.", "o...", "...o", "o..o"])).toEqual([
+      ".o..",
+      "...o",
+      "o...",
+      "....",
+    ]);
+  });
+
   it("whitens a cell that would close a wall of pairs one of which is black", () => {
     const rows = ["aaaaaaa", "aaaaaaa", "bbbbbbb", "ccccccc", "ccccccc"];
     expect(deduce("heyawake.pair-wall", rows, [-1, -1, -1], ["...o...", "o.o.o..", "#o#o#o.", "o.o.o..", "...o..."])).toEqual([

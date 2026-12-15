@@ -1713,6 +1713,9 @@ fn number_either_way(h: &Heyawake, s: &State) -> Vec<Raw> {
         .collect()
 }
 
+/// Ways to place the rest of the black cells of a room that `two_ways` checks against the rules, at most.
+const MAX_TIED_PLACEMENTS: usize = 200;
+
 /// What a link between two cells follows from, as bits of `two_ways` facts.
 const BY_ADJACENT: i32 = 1;
 const BY_RUN: i32 = 2;
@@ -1787,9 +1790,10 @@ impl Implications {
     }
 }
 
-/// facts: [[what the links follow from, as `BY_` bits], the cells black in one way, those black in
-/// the other, then for each way [whether a cell decided would touch a black cell, whether it
-/// would cut the white cells apart]]
+/// facts: [[what the links follow from, as `BY_` bits, 0], the cells black in one way, those black
+/// in the other, then for each way [whether a cell decided would touch a black cell, whether it
+/// would cut the white cells apart]], or [[the bits, 1], the cells black in each way] for the
+/// cells of their rooms that the black cells left to place there decide the same in either way]
 fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
     let s = &s.cells;
     let n = h.grid.cell_count;
@@ -1876,6 +1880,46 @@ fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
             continue;
         }
         let chain: Vec<usize> = blacks.iter().chain(&whites).copied().collect();
+        // In each way, the rooms the cells lie in may take the rest of their black cells in a few
+        // ways only; what comes out the same in all of them in both ways holds.
+        let mut settled: Vec<(usize, u8)> = Vec::new();
+        let mut rooms: Vec<usize> = chain.iter().map(|&c| h.room_of[c]).collect();
+        rooms.sort();
+        rooms.dedup();
+        for &r in &rooms {
+            if h.rooms[r].clue < 0 {
+                continue;
+            }
+            let mut agreed: Option<Vec<(usize, u8)>> = None;
+            for w in &ways {
+                let open: Vec<usize> = h.rooms[r].cells.iter().copied().filter(|&c| w[c] == UNKNOWN).collect();
+                // A way leaving the room no placement breaks a rule by itself, which assuming tells.
+                let reach = OnceCell::new();
+                let Some(placements) = h
+                    .placement_ways(w, r, MAX_TIED_PLACEMENTS)
+                    .map(|all| all.into_iter().filter(|p| h.broken_rule(w, &reach, r, p).is_none()).collect::<Vec<_>>())
+                    .filter(|p| !p.is_empty())
+                else {
+                    agreed = Some(vec![]);
+                    break;
+                };
+                let same: Vec<(usize, u8)> = open
+                    .iter()
+                    .filter_map(|&c| {
+                        let black = placements.iter().filter(|p| p.contains(&c)).count();
+                        (black == placements.len()).then_some((c, BLACK)).or((black == 0).then_some((c, WHITE)))
+                    })
+                    .collect();
+                agreed = Some(match agreed {
+                    None => same,
+                    Some(before) => before.into_iter().filter(|x| same.contains(x)).collect(),
+                });
+            }
+            settled.extend(agreed.unwrap_or_default().into_iter().filter(|&(c, _)| s[c] == UNKNOWN && !chain.contains(&c)));
+        }
+        if !settled.is_empty() {
+            found.push(raw(settled, vec![vec![by, 1], ints(&blacks), ints(&whites)]));
+        }
         let mut decided = Vec::new();
         let mut flags = [[false; 2]; 2];
         for x in 0..n {
@@ -1902,7 +1946,7 @@ fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
         if decided.is_empty() {
             continue;
         }
-        let mut facts = vec![vec![by], ints(&blacks), ints(&whites)];
+        let mut facts = vec![vec![by, 0], ints(&blacks), ints(&whites)];
         facts.extend(flags.iter().map(|f| vec![i32::from(f[0]), i32::from(f[1])]));
         found.push(raw(set_all(&decided, WHITE), facts));
     }
