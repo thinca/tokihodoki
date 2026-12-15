@@ -125,12 +125,14 @@ const onlyLighter = compiled(
 const numberDiagonal = compiled(
   {
     id: "lightup.number-diagonal",
+    principle: "lightup.number-placements",
     name: "数字のナナメ",
     kind: "pattern",
     lookFor: "3 などの、まわりに電球を置く場所の余裕が少ない数字の、ナナメのマスを見てみましょう。",
     description:
       "数字のナナメのマスに電球を置くと、数字のまわりの 2 マスを照らして、電球を置けなくしてしまいます。" +
-      "そのせいで数字のまわりの電球が足りなくなるなら、そのマスには電球を置けません。3 のナナメのマスが代表例です。",
+      "そのせいで数字のまわりの電球が足りなくなるなら、そのマスには電球を置けません。3 のナナメのマスが代表例です。" +
+      "数字のまわりの置き方のうち、ルールに反するものを除く考え方の特別な場合です。",
     example: () => lightUpExample(["...", ".3.", "..."], ["top", "bottom", "left", "right"]),
     difficulty: 4,
   },
