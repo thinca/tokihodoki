@@ -141,7 +141,9 @@ const countApart = compiled(
     const [[island, , need, others, cap], capped] = raw.facts;
     const clue = clueOf(problem, island);
     const why =
-      cap >= 0
+      cap === 0
+        ? "B に 1 本でも橋をかけると、そこでつながる島の数字がどれも満たされて孤立してしまうので、B には橋をかけられません"
+        : cap > 0
         ? `B に ${cap + 1} 本の橋をかけると、そこでつながる島の数字がどれも満たされて孤立してしまうので、B には多くても ${cap} 本しかかけられません`
         : "B にはそれぞれ、そこでつながる島の数字がどれも満たされて孤立してしまわない本数までしかかけられません";
     return {

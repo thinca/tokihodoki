@@ -331,8 +331,13 @@ fn count_apart(p: &Hashi, s: &State) -> Vec<Raw> {
             let cap = if caps.iter().all(|&c| c == caps[0]) { caps[0] } else { -1 };
             let mut around = vec![i];
             around.extend(capped.iter().map(|&m| p.other_end(m, i)));
+            // A link that would close off its islands with any bridge takes none, which the count tells as well.
+            let mut changes = p.up_to(e, l, need);
+            if cap == 0 {
+                changes.extend(capped.iter().filter(|&&m| e[first(m)] == UNKNOWN).map(|&m| edge(first(m), NONE)));
+            }
             found.push(Raw {
-                changes: p.up_to(e, l, need),
+                changes,
                 reasons: p.decided(e, p.links_among(&around)),
                 facts: vec![vec![i as i32, l as i32, need, others, cap], ints(&capped)],
             });
