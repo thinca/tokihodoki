@@ -1794,7 +1794,9 @@ impl Implications {
 /// facts: [[what the links follow from, as `BY_` bits, 0], the cells black in one way, those black
 /// in the other, then for each way [whether a cell decided would touch a black cell, whether it
 /// would cut the white cells apart]], or [[the bits, 1], the cells black in each way] for the
-/// cells of their rooms that the black cells left to place there decide the same in either way]
+/// cells of their rooms that the black cells left to place there decide the same in either way,
+/// or [[the bits, 2, what the way breaks, the way], the cells black in each way] for the cells
+/// decided as one way breaks a rule by itself]
 fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
     let s = &s.cells;
     let n = h.grid.cell_count;
@@ -1876,39 +1878,88 @@ fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
                 placed
             })
             .collect();
-        // A way that breaks a rule by itself decides the cells, which assuming tells.
-        if ways.iter().any(|w| h.adjacent_blacks(w).is_some() || !h.whites_connected(w) || h.long_run(w).is_some()) {
-            continue;
-        }
         let chain: Vec<usize> = blacks.iter().chain(&whites).copied().collect();
-        // In each way, the rooms the cells lie in may take the rest of their black cells in a few
-        // ways only; what comes out the same in all of them in both ways holds.
-        let mut settled: Vec<(usize, u8)> = Vec::new();
         let mut rooms: Vec<usize> = chain.iter().map(|&c| h.room_of[c]).collect();
         rooms.sort();
         rooms.dedup();
-        for &r in &rooms {
-            if h.rooms[r].clue < 0 {
-                continue;
-            }
-            let mut agreed: Option<Vec<(usize, u8)>> = None;
-            for w in &ways {
-                let open: Vec<usize> = h.rooms[r].cells.iter().copied().filter(|&c| w[c] == UNKNOWN).collect();
-                // A way leaving the room no placement breaks a rule by itself, which assuming tells.
+        // The ways to place the rest of the black cells of each room the cells lie in, keeping
+        // the rules, per way; None for a room with too many to go through.
+        let placements: Vec<Vec<Option<Vec<Vec<usize>>>>> = ways
+            .iter()
+            .map(|w| {
                 let reach = OnceCell::new();
-                let Some(placements) = h
-                    .placement_ways(w, r, MAX_TIED_PLACEMENTS)
-                    .map(|all| all.into_iter().filter(|p| h.broken_rule(w, &reach, r, p).is_none()).collect::<Vec<_>>())
-                    .filter(|p| !p.is_empty())
-                else {
+                rooms
+                    .iter()
+                    .map(|&r| {
+                        if h.rooms[r].clue < 0 {
+                            return None;
+                        }
+                        if h.need(w, r) < 0 {
+                            return Some(vec![]);
+                        }
+                        h.placement_ways(w, r, MAX_TIED_PLACEMENTS).map(|all| all.into_iter().filter(|p| h.broken_rule(w, &reach, r, p).is_none()).collect())
+                    })
+                    .collect()
+            })
+            .collect();
+        // What a way breaks by itself: 1 black cells side by side, 2 white cells cut apart, 3 white
+        // cells through three rooms, 4 a room left without a way to place its black cells.
+        let broken: Vec<i32> = ways
+            .iter()
+            .zip(&placements)
+            .map(|(w, p)| {
+                if h.adjacent_blacks(w).is_some() {
+                    1
+                } else if !h.whites_connected(w) {
+                    2
+                } else if h.long_run(w).is_some() {
+                    3
+                } else if p.iter().any(|q| q.as_ref().is_some_and(|q| q.is_empty())) {
+                    4
+                } else {
+                    0
+                }
+            })
+            .collect();
+        if broken.iter().all(|&b| b > 0) {
+            continue;
+        }
+        if let Some(k) = broken.iter().position(|&b| b > 0) {
+            // One way breaking a rule leaves the other, and what the rooms take in it.
+            let (on, off) = if k == 0 { (&whites, &blacks) } else { (&blacks, &whites) };
+            let mut changes = set_all(on, BLACK);
+            changes.extend(set_all(off, WHITE));
+            let left = &ways[1 - k];
+            for (j, &r) in rooms.iter().enumerate() {
+                let Some(ways_here) = &placements[1 - k][j] else { continue };
+                for &c in h.rooms[r].cells.iter().filter(|&&c| left[c] == UNKNOWN) {
+                    let black = ways_here.iter().filter(|q| q.contains(&c)).count();
+                    if black == ways_here.len() {
+                        changes.push((c, BLACK));
+                    } else if black == 0 {
+                        changes.push((c, WHITE));
+                    }
+                }
+            }
+            found.push(raw(changes, vec![vec![by, 2, broken[k], k as i32], ints(&blacks), ints(&whites)]));
+            continue;
+        }
+        // In each way, the rooms the cells lie in may take the rest of their black cells in a few
+        // ways only; what comes out the same in all of them in both ways holds.
+        let mut settled: Vec<(usize, u8)> = Vec::new();
+        for (j, &r) in rooms.iter().enumerate() {
+            let mut agreed: Option<Vec<(usize, u8)>> = None;
+            for (w, p) in ways.iter().zip(&placements) {
+                let Some(ways_here) = &p[j] else {
                     agreed = Some(vec![]);
                     break;
                 };
+                let open: Vec<usize> = h.rooms[r].cells.iter().copied().filter(|&c| w[c] == UNKNOWN).collect();
                 let same: Vec<(usize, u8)> = open
                     .iter()
                     .filter_map(|&c| {
-                        let black = placements.iter().filter(|p| p.contains(&c)).count();
-                        (black == placements.len()).then_some((c, BLACK)).or((black == 0).then_some((c, WHITE)))
+                        let black = ways_here.iter().filter(|q| q.contains(&c)).count();
+                        (black == ways_here.len()).then_some((c, BLACK)).or((black == 0).then_some((c, WHITE)))
                     })
                     .collect();
                 agreed = Some(match agreed {

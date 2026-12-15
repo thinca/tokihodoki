@@ -155,6 +155,15 @@ describe("heyawake patterns", () => {
     ]);
   });
 
+  it("decides cells tied in two ways when one way breaks a rule", () => {
+    expect(deduce("heyawake.two-ways", ["abcd", "abcd", "abcd", "ebfg"], [-1, -1, -1, 1, -1, 2, -1], ["....", "..oo", "....", "..oo"])).toEqual([
+      "....",
+      "o#..",
+      "....",
+      "o#..",
+    ]);
+  });
+
   it("whitens a cell that would close a wall of pairs one of which is black", () => {
     const rows = ["aaaaaaa", "aaaaaaa", "bbbbbbb", "ccccccc", "ccccccc"];
     expect(deduce("heyawake.pair-wall", rows, [-1, -1, -1], ["...o...", "o.o.o..", "#o#o#o.", "o.o.o..", "...o..."])).toEqual([
