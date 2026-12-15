@@ -459,7 +459,7 @@ const twoWays = compiled(
     source: WIKI_HEYAWAKE,
     difficulty: 6,
   },
-  (_problem, { facts: [[by, kind, broken, failing, leaving], a, b, ...flags] }, lookFor) => {
+  (_problem, { changes, facts: [[by, kind, broken, failing, leaving], a, b, ...flags] }, lookFor) => {
     const rules = [
       by & BY_ADJACENT ? "黒マスが隣り合わないこと" : null,
       by & BY_RUN ? "白マスが 3 つの部屋にまたがらないこと" : null,
@@ -474,13 +474,14 @@ const twoWays = compiled(
     const placing = (around: number | undefined) => `部屋に残りの黒マスを${around ? "、ルールに反せず、まわりの部屋にも黒マスを置けるように" : "ルールに反しないように"}置`;
     if (kind === 2) {
       const [bad, good] = failing === 0 ? ["A", "B"] : ["B", "A"];
-      const breaks = ["", "黒マスが隣り合ってしまいます", "白マスが分断されてしまいます", "白マスが 3 つの部屋にまたがってしまいます", "部屋に残りの黒マスをルールに反しないように置けなくなります"][broken];
+      const beyond = changes.some((ch) => !a.includes(ch.index) && !b.includes(ch.index));
+      const breaks = ["", "黒マスが隣り合ってしまう", "白マスが分断されてしまう", "白マスが 3 つの部屋にまたがってしまう", "部屋に残りの黒マスをルールに反しないように置けなくなる"][broken];
       return {
         pointers,
         reasons,
-        cases: [{ changes: [...setAll(failing === 0 ? a : b, BLACK), ...setAll(failing === 0 ? b : a, WHITE)], message: `${bad} が黒マスだと、${breaks}`, highlights: [] }],
+        cases: [{ changes: [...setAll(failing === 0 ? a : b, BLACK), ...setAll(failing === 0 ? b : a, WHITE)], message: `${bad} が黒マスだと${breaks}ので、成り立ちません`, highlights: [] }],
         guide: `${follow}。${bad} を黒マスにしたときルールに反しないか確かめて、そこから ? がどうなるか考えてみましょう`,
-        message: `${tied}。${bad} が黒マスだと、${breaks}。そのため ${good} が黒マス、${bad} が白マスです。? は、そのうえで${placing(leaving)}いたときのとおりに決まります`,
+        message: `${tied}。${bad} が黒マスだと${breaks}ので、${good} が黒マス、${bad} が白マスです${beyond ? `。? は、そのうえで${placing(leaving)}いたときのとおりに決まります` : ""}`,
       };
     }
     if (kind === 1) {

@@ -177,11 +177,17 @@ describe("heyawake patterns", () => {
     ]);
   });
 
+  it("tells nothing of the rest of the room when a way breaking decides only the cells tied", () => {
+    const deductions = twoWaysOn(problemOf(["abcd", "abcd", "abcd", "ebfg"], [-1, -1, -1, 1, -1, 2, -1]), ["....", "..oo", "....", "..oo"]);
+    expect(deductions.length).toBeGreaterThan(0);
+    for (const d of deductions) expect(d.message).toMatch(/(A が黒マス、B|B が黒マス、A) が白マスです$/);
+  });
+
   it("decides cells tied in two ways when one way leaves a room around without a way", () => {
     const problem = heyawake.decode(parsePzprUrl("?heyawake/8/8/j4p69082gk500007vs0fu00002g0g4h00")!);
     const rows = ["o....ooo", "o....ooo", "o....ooo", "o.......", "........", ".....ooo", "oooo..oo", "oooo..oo"];
     const deduction = twoWaysOn(problem, rows).find((d) => d.changes.some((ch) => ch.index === problem.grid.cell(2, 2)))!;
-    expect(deduction.message).toContain("B が黒マスだと、部屋に残りの黒マスをルールに反しないように置けなくなります");
+    expect(deduction.message).toContain("B が黒マスだと部屋に残りの黒マスをルールに反しないように置けなくなるので、A が黒マス、B が白マスです");
     expect(deduction.changes.map((ch) => [ch.index, ch.value]).sort((a, b) => a[0] - b[0])).toEqual([
       [1, WHITE], [2, WHITE], [3, BLACK], [4, WHITE], [9, WHITE], [10, WHITE], [11, WHITE], [12, BLACK], [17, WHITE], [18, WHITE], [19, BLACK], [20, WHITE],
     ]);
