@@ -482,15 +482,20 @@ function explainCascade(cell: number, flat: number[]) {
     name(white);
     name(black);
   }
-  const reasons = causes.map(({ white, black, run }) => {
-    const why = run ? "両方を白マスにすると 3 つの部屋にまたがる" : "部屋の残りの黒マスが入るのがそこだけな";
-    return `${name(white)} と ${name(black)} は、${why}ので、どちらかが黒マスです`;
+  const whyOf = (run: boolean) => (run ? "両方を白マスにすると 3 つの部屋にまたがる" : "部屋の残りの黒マスが入るのがそこだけな");
+  const reasons = [...new Set(causes.map((c) => c.run))].map((run) => {
+    const pairs = causes.filter((c) => c.run === run).map(({ white, black }) => `${name(white)} と ${name(black)}`);
+    return pairs.length === 1 ? `${pairs[0]} は、${whyOf(run)}ので、どちらかが黒マスです` : `${pairs.join("、")} は、それぞれ${whyOf(run)}ので、どちらかが黒マスです`;
   });
   const steps: string[] = [];
-  for (const [i, { by, white }] of causes.entries()) {
-    if (i > 0 && causes[i - 1].by === by && causes[i - 1].white === white) continue;
-    const blacks = causes.filter((c) => c.by === by && c.white === white).map((c) => name(c.black));
-    steps.push(`${name(by)} を黒マスにすると、${name(white)} が白マスになるので、${blacks.join(" と ")} が黒マスになります`);
+  for (const by of [...new Set(causes.map((c) => c.by))]) {
+    const whites = [...new Set(causes.filter((c) => c.by === by).map((c) => c.white))];
+    const madeBlack = (white: number) => causes.filter((c) => c.by === by && c.white === white).map((c) => name(c.black)).join(" と ");
+    steps.push(
+      whites.length === 1
+        ? `${name(by)} を黒マスにすると、${name(whites[0])} が白マスになるので、${madeBlack(whites[0])} が黒マスになります`
+        : `${name(by)} を黒マスにすると、${whites.map((w) => `${name(w)} が白マスになるので ${madeBlack(w)} が`).join("、")}黒マスになります`,
+    );
   }
   const named = [...names.keys()].filter((c) => c !== cell);
   return {
