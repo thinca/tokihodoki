@@ -458,7 +458,7 @@ const twoWays = compiled(
     source: WIKI_HEYAWAKE,
     difficulty: 6,
   },
-  (_problem, { facts: [[by, kind, broken, failing], a, b, ...flags] }, lookFor) => {
+  (_problem, { facts: [[by, kind, broken, failing, leaving], a, b, ...flags] }, lookFor) => {
     const rules = [
       by & BY_ADJACENT ? "黒マスが隣り合わないこと" : null,
       by & BY_RUN ? "白マスが 3 つの部屋にまたがらないこと" : null,
@@ -469,6 +469,8 @@ const twoWays = compiled(
     const follow = `A のどれかを黒マスにすると、${rules.join("と、")}から、残りの A はすべて黒マス、B はすべて白マスに決まります。B のどれかを黒マスにしても同じです`;
     const pointers = pointTo(lookFor, cellHighlights([...a, ...b], "focus"), "枠で囲んだマスの、黒マスの入り方を考えてみましょう。");
     const reasons = [...labeled("A", cellHighlights(a, "reason")), ...labeled("B", cellHighlights(b, "reason"))];
+    // Leaving a room around without a way rules out a placement too, which the hint has to tell.
+    const placing = (around: number | undefined) => `部屋に残りの黒マスを${around ? "、ルールに反せず、まわりの部屋にも黒マスを置けるように" : "ルールに反しないように"}置`;
     if (kind === 2) {
       const [bad, good] = failing === 0 ? ["A", "B"] : ["B", "A"];
       const breaks = ["", "黒マスが隣り合ってしまいます", "白マスが分断されてしまいます", "白マスが 3 つの部屋にまたがってしまいます", "部屋に残りの黒マスをルールに反しないように置けなくなります"][broken];
@@ -477,15 +479,15 @@ const twoWays = compiled(
         reasons,
         cases: [{ changes: [...setAll(failing === 0 ? a : b, BLACK), ...setAll(failing === 0 ? b : a, WHITE)], message: `${bad} が黒マスだと、${breaks}`, highlights: [] }],
         guide: `${follow}。${bad} を黒マスにしたときルールに反しないか確かめて、そこから ? がどうなるか考えてみましょう`,
-        message: `${tied}。${bad} が黒マスだと、${breaks}。そのため ${good} が黒マス、${bad} が白マスです。? は、そのうえで部屋に残りの黒マスをルールに反しないように置いたときのとおりに決まります`,
+        message: `${tied}。${bad} が黒マスだと、${breaks}。そのため ${good} が黒マス、${bad} が白マスです。? は、そのうえで${placing(leaving)}いたときのとおりに決まります`,
       };
     }
     if (kind === 1) {
       return {
         pointers,
         reasons,
-        guide: `${follow}。A と B のどちらが黒マスのときも、? のある部屋に残りの黒マスをどう置けるか考えてみましょう`,
-        message: `${tied}。どちらが黒マスでも、? のある部屋に残りの黒マスをルールに反しないように置くと、? は同じになります`,
+        guide: `${follow}。A と B のどちらが黒マスのときも、? のある部屋に残りの黒マスをどう置けるか${leaving ? "（まわりの部屋に黒マスを置けなくならないかも含めて）" : ""}考えてみましょう`,
+        message: `${tied}。どちらが黒マスでも、? のある${placing(leaving)}くと、? は同じになります`,
       };
     }
     return {

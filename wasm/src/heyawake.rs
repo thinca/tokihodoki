@@ -449,6 +449,20 @@ impl Heyawake {
         }
     }
 
+    /// Whether placing `blacks` in the room, its other undecided cells white, leaves one of the
+    /// rooms `around` without a way to place the rest of its black cells keeping the rules. A room
+    /// with too many ways to go through is taken to have one.
+    fn leaves_room(&self, s: &[u8], room: usize, blacks: &[usize], around: &[usize]) -> bool {
+        let placed = self.with_placement(s, room, blacks);
+        let reach = OnceCell::new();
+        around.iter().any(|&r| {
+            r != room
+                && self.rooms[r].clue > 0
+                && self.need(&placed, r) > 0
+                && self.placement_ways(&placed, r, MAX_TIED_PLACEMENTS).is_some_and(|all| all.iter().all(|q| self.broken_rule(&placed, &reach, r, q).is_some()))
+        })
+    }
+
     /// `brokenRule`.
     fn broken_rule(&self, s: &[u8], reach: &OnceCell<Reach>, room: usize, blacks: &[usize]) -> Option<Broken> {
         if let Some(run) = self.three_room_run(s, room, blacks) {
@@ -1793,10 +1807,11 @@ impl Implications {
 
 /// facts: [[what the links follow from, as `BY_` bits, 0], the cells black in one way, those black
 /// in the other, then for each way [whether a cell decided would touch a black cell, whether it
-/// would cut the white cells apart]], or [[the bits, 1], the cells black in each way] for the
-/// cells of their rooms that the black cells left to place there decide the same in either way,
-/// or [[the bits, 2, what the way breaks, the way], the cells black in each way] for the cells
-/// decided as one way breaks a rule by itself]
+/// would cut the white cells apart]], or [[the bits, 1, 0, 0, whether a placement left a room around
+/// without a way], the cells black in each way] for the cells of their rooms that the black cells
+/// left to place there decide the same in either way, or [[the bits, 2, what the way breaks, the
+/// way, whether a placement left a room around without a way], the cells black in each way] for the
+/// cells decided as one way breaks a rule by itself]
 fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
     let s = &s.cells;
     let n = h.grid.cell_count;
@@ -1882,11 +1897,18 @@ fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
         let mut rooms: Vec<usize> = chain.iter().map(|&c| h.room_of[c]).collect();
         rooms.sort();
         rooms.dedup();
+        // The rooms around the cells, which a placement next to them may leave without a way.
+        let mut around: Vec<usize> = chain.iter().flat_map(|&c| h.neighbors(c).iter().map(|&m| h.room_of[m])).chain(rooms.iter().copied()).collect();
+        around.sort();
+        around.dedup();
         // The ways to place the rest of the black cells of each room the cells lie in, keeping
-        // the rules, per way; None for a room with too many to go through.
+        // the rules and leaving the rooms around a way each, per way; None for a room with too many
+        // to go through.
+        let mut leaving = [false; 2];
         let placements: Vec<Vec<Option<Vec<Vec<usize>>>>> = ways
             .iter()
-            .map(|w| {
+            .zip(leaving.iter_mut())
+            .map(|(w, leaving)| {
                 let reach = OnceCell::new();
                 rooms
                     .iter()
@@ -1897,7 +1919,11 @@ fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
                         if h.need(w, r) < 0 {
                             return Some(vec![]);
                         }
-                        h.placement_ways(w, r, MAX_TIED_PLACEMENTS).map(|all| all.into_iter().filter(|p| h.broken_rule(w, &reach, r, p).is_none()).collect())
+                        let all = h.placement_ways(w, r, MAX_TIED_PLACEMENTS)?;
+                        let kept: Vec<Vec<usize>> = all.into_iter().filter(|p| h.broken_rule(w, &reach, r, p).is_none()).collect();
+                        let left: Vec<Vec<usize>> = kept.iter().filter(|p| !h.leaves_room(w, r, p, &around)).cloned().collect();
+                        *leaving |= left.len() < kept.len();
+                        Some(left)
                     })
                     .collect()
             })
@@ -1941,7 +1967,7 @@ fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
                     }
                 }
             }
-            found.push(raw(changes, vec![vec![by, 2, broken[k], k as i32], ints(&blacks), ints(&whites)]));
+            found.push(raw(changes, vec![vec![by, 2, broken[k], k as i32, i32::from(leaving[1 - k])], ints(&blacks), ints(&whites)]));
             continue;
         }
         // In each way, the rooms the cells lie in may take the rest of their black cells in a few
@@ -1970,7 +1996,7 @@ fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
             settled.extend(agreed.unwrap_or_default().into_iter().filter(|&(c, _)| s[c] == UNKNOWN && !chain.contains(&c)));
         }
         if !settled.is_empty() {
-            found.push(raw(settled, vec![vec![by, 1], ints(&blacks), ints(&whites)]));
+            found.push(raw(settled, vec![vec![by, 1, 0, 0, i32::from(leaving[0] || leaving[1])], ints(&blacks), ints(&whites)]));
         }
         let mut decided = Vec::new();
         let mut flags = [[false; 2]; 2];
