@@ -125,10 +125,10 @@ export interface Technique<P extends Problem> {
   /** Where the name and the idea of the technique are taken from. */
   source?: TechniqueSource;
   /**
-   * The technique whose description tells the general principle this one is a case of, so that
+   * The techniques whose descriptions tell the general principles this one is a case of, so that
    * one principle explains them together and the analysis knows them as told (`rediscover.ts --advice`).
    */
-  principle?: string;
+  principles?: string[];
   /** Smaller is easier. Techniques are tried in ascending order. */
   difficulty: number;
   /**

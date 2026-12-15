@@ -125,7 +125,7 @@ const onlyLighter = compiled(
 const numberDiagonal = compiled(
   {
     id: "lightup.number-diagonal",
-    principle: "lightup.number-placements",
+    principles: ["lightup.number-placements"],
     name: "数字のナナメ",
     kind: "pattern",
     lookFor: "3 などの、まわりに電球を置く場所の余裕が少ない数字の、ナナメのマスを見てみましょう。",

@@ -46,7 +46,7 @@ function compiled(
 const zero = compiled(
   {
     id: "heyawake.zero",
-    principle: "heyawake.room-full",
+    principles: ["heyawake.room-full"],
     name: "0 の部屋",
     kind: "pattern",
     lookFor: "0 が書かれた部屋を探してみましょう。",
@@ -107,7 +107,7 @@ const roomFull = compiled(
 const roomNeedsAll = compiled(
   {
     id: "heyawake.room-needs-all",
-    principle: "heyawake.divided-room",
+    principles: ["heyawake.divided-room"],
     name: "残りのマスすべてが黒",
     kind: "rule",
     lookFor: "未確定のマスが少なく、黒マスがまだ足りない部屋を探してみましょう。",
@@ -275,7 +275,8 @@ const roomPlacement = compiled(
     description:
       "部屋に黒マスを隣り合わせずに置く方法は限られます。考えられる置き方をすべて比べて、どの置き方でも黒マス（または白マス）になるマスを決めましょう。" +
       "置き方が少なければ、白マスが 3 つの部屋にまたがったり分断されたりする置き方を除いて比べることもできます。" +
-      "例えば 3×3 の部屋の 5 は、四隅と中央が黒マスになります。",
+      "例えば 3×3 の部屋の 5 は、四隅と中央が黒マスになります。" +
+      "盤面の端に立てた 2×n の部屋の n で、互い違いの 2 通りの置き方のどちらでも部屋の両脇が白マスになる「足下の白」もこの考え方です。",
     example: () => heyawakeExample(["bbbbb", "baaab", "baaab", "baaab", "bbbbb"], { a: 5 }, ["top", "bottom", "left", "right"]),
     difficulty: 5,
   },
@@ -336,7 +337,7 @@ const roomPlacement = compiled(
 const eitherWay = compiled(
   {
     id: "heyawake.either-way",
-    principle: "heyawake.two-ways",
+    principles: ["heyawake.two-ways"],
     name: "どっちにしても",
     kind: "pattern",
     lookFor: "黒マスの置き方が 2、3 通りに限られる部屋を探して、部屋のまわりのマスがどの置き方でも同じになるところを見てみましょう。",
@@ -379,7 +380,7 @@ const eitherWay = compiled(
 const crossingCorridor = compiled(
   {
     id: "heyawake.crossing-corridor",
-    principle: "heyawake.two-ways",
+    principles: ["heyawake.two-ways"],
     name: "渡り廊下",
     kind: "pattern",
     lookFor: "両方を白マスにすると白マスが 3 つの部屋にまたがってしまう 2 マスを探して、そのどちらとも斜めに黒マスでつながりそうなマスを見てみましょう。",
@@ -403,7 +404,7 @@ const crossingCorridor = compiled(
 const numberEitherWay = compiled(
   {
     id: "heyawake.number-either-way",
-    principle: "heyawake.two-ways",
+    principles: ["heyawake.two-ways"],
     name: "数字系どっちにしても",
     kind: "pattern",
     lookFor: "黒マスがあと 1 つで、置ける場所が 2 マスに絞られた部屋を探して、その 2 マスのどちらとも斜めに黒マスでつながりそうなマスを見てみましょう。",
@@ -611,7 +612,7 @@ export function wallContradiction(flat: number[], split: number[]): { message: s
 const pairWall = compiled(
   {
     id: "heyawake.pair-wall",
-    principle: "heyawake.two-ways",
+    principles: ["heyawake.two-ways"],
     name: "どちらかの黒の壁",
     kind: "pattern",
     lookFor: "どちらかが黒マスになる 2 マスの組が、黒マスと斜めにつながって並んでいるところを探してみましょう。",
@@ -694,7 +695,7 @@ const edge23 = compiled(
 const steppingStones = compiled(
   {
     id: "heyawake.stepping-stones",
-    principle: "heyawake.divided-room",
+    principles: ["heyawake.divided-room"],
     name: "飛び石定理",
     kind: "pattern",
     lookFor: "1 列に並んだ細長い部屋で、数字がマスの数の半分より大きいものを探してみましょう。",
@@ -748,7 +749,7 @@ const whiteCross = compiled(
 const besideFoot = compiled(
   {
     id: "heyawake.beside-foot",
-    principle: "heyawake.two-ways",
+    principles: ["heyawake.two-ways", "heyawake.room-placement"],
     name: "足下の白",
     kind: "pattern",
     lookFor: "幅 2 の細長い部屋で、数字が長さと同じで、短い辺が盤面の端に接しているものを探してみましょう。",

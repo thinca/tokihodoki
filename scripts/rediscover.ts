@@ -332,7 +332,7 @@ export function adviceOf(
   sequence: Instance[],
   elementsOf: (puzzle: string, change: Change) => number[],
   nameOf: (id: string) => string,
-  principleOf: (id: string) => string,
+  principlesOf: (id: string) => string[],
 ): string[] {
   const lines: string[] = [];
   const totals = new Map<string, number>();
@@ -354,9 +354,12 @@ export function adviceOf(
     }
   }
   const shared = [...byForm].filter(([, byTechnique]) => byTechnique.size > 1);
-  // Techniques told as cases of one principle (`Technique.principle`) need no telling again,
+  // Techniques told as cases of one principle (`Technique.principles`) need no telling again,
   // but are listed short, as what the analysis found them to share.
-  const told = (byTechnique: Map<string, unknown>) => new Set([...byTechnique.keys()].map(principleOf)).size === 1;
+  const told = (byTechnique: Map<string, unknown>) => {
+    const [first, ...rest] = [...byTechnique.keys()].map(principlesOf);
+    return first.some((p) => rest.every((others) => others.includes(p)));
+  };
   lines.push("", "the same reasoning told by several techniques, already told as one principle:");
   for (const [form, byTechnique] of shared.filter(([, byTechnique]) => told(byTechnique))) {
     lines.push(`  ${[...byTechnique.keys()].map(nameOf).join(", ")}: ${form}`);
@@ -456,7 +459,7 @@ if (import.meta.main) {
   if (args.includes("--advice")) {
     const nameOf = (id: string) => anyDef?.techniques.find((x) => x.id === id)?.name ?? id;
     const elementsOf = (puzzle: string, change: Change) => readings.get(puzzle)!.reading.facts(change).map((f) => f.element);
-    const principleOf = (id: string) => anyDef?.techniques.find((x) => x.id === id)?.principle ?? id;
-    for (const line of adviceOf(records, instances, elementsOf, nameOf, principleOf)) console.log(line);
+    const principlesOf = (id: string) => [id, ...(anyDef?.techniques.find((x) => x.id === id)?.principles ?? [])];
+    for (const line of adviceOf(records, instances, elementsOf, nameOf, principlesOf)) console.log(line);
   }
 }
