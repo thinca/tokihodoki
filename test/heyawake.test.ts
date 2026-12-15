@@ -88,6 +88,16 @@ describe("heyawake patterns", () => {
     expect(deduce("heyawake.either-way", ["bbbbbb", "bbbbbb", "bbbbbb", "bbaabb", "bbaabb"], [-1, 2])).toEqual(["......", "......", "......", "......", ".o..o."]);
   });
 
+  it("whitens beside a 2xn room with n standing on the border but at its far end", () => {
+    expect(deduce("heyawake.beside-foot", ["bbaabb", "bbaabb", "bbaabb", "bbbbbb"], [-1, 3])).toEqual([".o..o.", ".o..o.", "......", "......"]);
+    expect(deduce("heyawake.beside-foot", ["bbbbb", "aaaab", "aaaab", "bbbbb"], [-1, 4], [".....", "#....", ".....", "....."])).toEqual([
+      "ooo..",
+      ".....",
+      ".....",
+      "ooo..",
+    ]);
+  });
+
   it("whitens a cell that would cut the white cells apart whichever of two cells is black", () => {
     const rows = ["aabccc", "aabccc", "aabccc", "aabccc", "aabccc", "aabccc"];
     expect(deduce("heyawake.crossing-corridor", rows, [-1, -1, -1], [".o#o..", "..o...", ".o#o..", "o.o...", "#o....", "......"])).toEqual([

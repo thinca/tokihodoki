@@ -1470,7 +1470,7 @@ fn white_cross(h: &Heyawake, s: &State) -> Vec<Raw> {
     found
 }
 
-/// facts: [[room]]
+/// facts: [[room]], then the black cells of each way to place them that the board allows
 fn beside_foot(h: &Heyawake, s: &State) -> Vec<Raw> {
     let s = &s.cells;
     let mut found = Vec::new();
@@ -1483,17 +1483,31 @@ fn beside_foot(h: &Heyawake, s: &State) -> Vec<Raw> {
         if across[0].len() != 2 {
             continue;
         }
+        let ways: Vec<Vec<usize>> = (0..2).map(|k| across.iter().enumerate().map(|(r, row)| row[(r + k) % 2]).collect()).collect();
+        let ways: Vec<&Vec<usize>> = ways.iter().filter(|w| fixed_placement(s, w, &[]).is_some() && room.cells.iter().all(|c| w.contains(c) || s[*c] != BLACK)).collect();
+        if ways.is_empty() {
+            continue;
+        }
+        // Beside each row but the far end, a black cell would touch the black cell of the row in
+        // one way, and in the other shut in its white cell between the black cells above and
+        // below, or the border.
         let last = across.len() - 1;
-        for (end, next) in [(&across[0], &across[1]), (&across[last], &across[last - 1])] {
-            if h.beyond(end[0], next[0]).is_some() {
+        for from_last in [false, true] {
+            let mut ordered = across.clone();
+            if from_last {
+                ordered.reverse();
+            }
+            if h.beyond(ordered[0][0], ordered[1][0]).is_some() {
                 continue;
             }
-            let beside: Vec<usize> = [h.beyond(end[0], end[1]), h.beyond(end[1], end[0])].into_iter().flatten().collect();
+            let beside: Vec<usize> = ordered[..last].iter().flat_map(|row| [h.beyond(row[0], row[1]), h.beyond(row[1], row[0])]).flatten().collect();
             let Some(changes) = fixed_placement(s, &[], &beside) else { continue };
             if changes.is_empty() {
                 continue;
             }
-            found.push(raw(changes, vec![vec![i as i32]]));
+            let mut facts = vec![vec![i as i32]];
+            facts.extend(ways.iter().map(|w| ints(w)));
+            found.push(raw(changes, facts));
         }
     }
     found

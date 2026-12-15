@@ -639,8 +639,9 @@ const whiteCross = compiled(
 );
 
 /**
- * In a 2×n room with n, each row across the room takes one black cell, alternating sides. Where the
- * short side lies on the border, a black cell beside the room on the border would shut in a white cell.
+ * In a 2×n room with n, each row across the room takes one black cell, alternating sides, in two
+ * ways. Where the short side lies on the border, a black cell beside the room, but at the far end,
+ * would in one way touch a black cell and in the other shut in a white cell of the room.
  */
 const besideFoot = compiled(
   {
@@ -649,19 +650,39 @@ const besideFoot = compiled(
     kind: "pattern",
     lookFor: "幅 2 の細長い部屋で、数字が長さと同じで、短い辺が盤面の端に接しているものを探してみましょう。",
     description:
-      "2×n の部屋に n が書かれ、短い辺が盤面の端に接していると、盤面の端に沿って部屋の両隣にあるマスは白マスです。" +
-      "そこを黒マスにすると、部屋の端の白マスが黒マスと盤面の端に閉じ込められてしまうためです。",
+      "2×n の部屋に n が書かれていると、黒マスは互い違いに入るしかなく、置き方は 2 通りです。" +
+      "短い辺が盤面の端に接していれば、部屋の両脇のマスは、盤面の端から n−1 マスまで白マスです。" +
+      "そこを黒マスにすると、一方の置き方では部屋の黒マスと隣り合い、もう一方では部屋の白マスが黒マスと盤面の端に閉じ込められてしまうためです。" +
+      "盤面の端に接するマスを「足下の白」、残りを「腹の白」と呼びます。",
     example: () => heyawakeExample(["bbaabb", "bbaabb", "bbaabb", "bbbbbb"], { a: 3 }, ["bottom", "left", "right"]),
     source: WIKI_HEYAWAKE,
     difficulty: 4,
   },
-  (problem, { facts: [[r]] }, lookFor) => {
+  (problem, { changes, facts: [[r], ...ways] }, lookFor) => {
     const room = problem.rooms[r];
+    const targets = changes.map((ch) => ch.index);
+    const shutIn = "黒マスにすると部屋の白マスが黒マスや盤面の端に閉じ込められる";
+    const besides = ways.map((way) => targets.filter((c) => problem.grid.cellNeighbors[c].some((n) => way.includes(n))));
+    const cases = ways.map((way, i) => {
+      const beside = besides[i].length;
+      const message =
+        beside === targets.length
+          ? "この置き方では、? は黒マスの隣なので白マスになります"
+          : beside === 0
+            ? `この置き方では、? は${shutIn}ので白マスになります`
+            : `この置き方では、? のうち、黒マスの隣のマスは白マスです。残りのマスも、${shutIn}ので白マスになります`;
+      return { changes: setAll(way, BLACK), message, highlights: [] };
+    });
+    const why = [besides.some((b) => b.length > 0) ? "黒マスの隣になる" : null, besides.some((b) => b.length < targets.length) ? shutIn : null].filter((w) => w !== null).join("か、");
+    const ways2 = ways.length === 2;
     return {
       pointers: pointTo(lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋の形と、盤面の端との位置を見てみましょう。"),
       reasons: labeled("A", cellHighlights(room.cells, "reason")),
-      guide: "? を黒マスにすると、A の部屋の盤面の端のマスがどうなるか考えてみましょう",
-      message: `A は短い辺が盤面の端に接する 2×${room.clue} の部屋の ${room.clue} です。? を黒マスにすると、部屋の端の白マスが閉じ込められてしまいます`,
+      cases,
+      guide: `A の部屋の黒マスは互い違いに入るしかなく、置き方は${ways2 ? " 2 通りです" : " 2 通りのうち、盤面に合うのは 1 通りだけです"}。${ways2 ? "それぞれの置き方" : "その置き方"}で、? を黒マスにできるか考えてみましょう`,
+      message:
+        `A は短い辺が盤面の端に接する 2×${room.clue} の部屋の ${room.clue} なので、黒マスは互い違いに入るしかなく、置き方は${ways2 ? " 2 通りです" : " 2 通りのうち、盤面に合うのは 1 通りだけです"}。` +
+        `${ways2 ? "どちらの置き方でも" : "その置き方では"}、? は${why}ので、白マスです`,
     };
   },
 );
