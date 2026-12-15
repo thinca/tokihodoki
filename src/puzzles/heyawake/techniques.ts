@@ -413,6 +413,59 @@ const numberEitherWay = compiled(
   },
 );
 
+const BY_ADJACENT = 1;
+const BY_RUN = 2;
+const BY_NUMBER = 4;
+const BY_ROOM_WAYS = 8;
+
+/** What breaks when `?` is black, from whether it touches a black cell and whether it cuts the white cells apart, ending to go on with the sentence. */
+function brokenBy([beside, cutting]: number[], ending: "終止" | "連用"): string {
+  const breaks = [beside ? "黒マスが隣り合う" : null, cutting ? "白マスが分断される" : null].filter((w) => w !== null).join("か");
+  return ending === "終止" ? breaks : breaks.replace(/隣り合う$/, "隣り合い").replace(/分断される$/, "分断され");
+}
+
+/**
+ * Cells tied by the rules so that either the ones of A are all black and those of B all white, or
+ * the other way around, as found from implications between cells black or white. A cell that
+ * would break a rule as black in both ways is white: the どっちにしても作戦 at its most general.
+ */
+const twoWays = compiled(
+  {
+    id: "heyawake.two-ways",
+    name: "どっちにしても作戦",
+    kind: "pattern",
+    lookFor: "黒マスが互い違いに入るしかないマスの並びを探して、その並びのそばのマスを見てみましょう。",
+    description:
+      "黒マスが隣り合わないことや、白マスが 3 つの部屋にまたがらないことから、マスどうしが結び付くことがあります。" +
+      "例えば、隣り合う 2 マスを両方白マスにすると 3 つの部屋にまたがるなら、ちょうど一方が黒マスです。" +
+      "こうした結び付きをたどると、あるマスの並び A と B について、A がすべて黒マスで B がすべて白マスか、その逆かの 2 通りに絞られることがあります。" +
+      "そのそばのマスを黒マスにすると、どちらの場合も黒マスが隣り合うか白マスが分断されるなら、そのマスは白マスです。" +
+      "足下の白やどちらかの黒の壁も、この考え方で説明できます。",
+    example: () => heyawakeExample(["abcd", "abcd", "abcd", "eeee"], {}, ["bottom", "right"], ["...o", "...o", "...o"]),
+    source: WIKI_HEYAWAKE,
+    difficulty: 6,
+  },
+  (_problem, { facts: [[by], a, b, ...flags] }, lookFor) => {
+    const rules = [
+      by & BY_ADJACENT ? "黒マスが隣り合わないこと" : null,
+      by & BY_RUN ? "白マスが 3 つの部屋にまたがらないこと" : null,
+      by & BY_NUMBER ? "部屋の数字の数だけ黒マスが入ること" : null,
+      by & BY_ROOM_WAYS ? "部屋の黒マスの置き方が 2 通りしかないこと" : null,
+    ].filter((r) => r !== null);
+    const tied = `A のどれかを黒マスにすると、${rules.join("と、")}から、残りの A はすべて黒マス、B はすべて白マスに決まります。B のどれかを黒マスにしても同じように決まるので、A と B は一方がすべて黒マス、もう一方がすべて白マスです`;
+    return {
+      pointers: pointTo(lookFor, cellHighlights([...a, ...b], "focus"), "枠で囲んだマスの、黒マスの入り方を考えてみましょう。"),
+      reasons: [...labeled("A", cellHighlights(a, "reason")), ...labeled("B", cellHighlights(b, "reason"))],
+      cases: [
+        { changes: [...setAll(a, BLACK), ...setAll(b, WHITE)], message: `A が黒マスのとき、? を黒マスにすると${brokenBy(flags[0], "終止")}ので、? は白マスです`, highlights: [] },
+        { changes: [...setAll(b, BLACK), ...setAll(a, WHITE)], message: `B が黒マスのとき、? を黒マスにすると${brokenBy(flags[1], "終止")}ので、? は白マスです`, highlights: [] },
+      ],
+      guide: `${tied}。A が黒マスの場合と B が黒マスの場合のそれぞれで、? を黒マスにできるか考えてみましょう`,
+      message: `${tied}。? を黒マスにすると、A が黒マスなら${brokenBy(flags[0], "連用")}、B が黒マスなら${brokenBy(flags[1], "終止")}ので、? は白マスです`,
+    };
+  },
+);
+
 function letter(i: number): string {
   return i < 26 ? String.fromCharCode(65 + i) : `Z${i - 25}`;
 }
@@ -715,5 +768,6 @@ export const heyawakeTechniques: HeyawakeTechnique[] = [
   eitherWay,
   crossingCorridor,
   numberEitherWay,
+  twoWays,
   pairWall,
 ];

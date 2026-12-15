@@ -207,6 +207,12 @@ impl Heyawake {
         r == 0 || col == 0 || r + 1 == self.grid.rows || col + 1 == self.grid.cols
     }
 
+    /// Whether `b` lies within `reach` cells of `a` along rows, columns and diagonals.
+    fn within(&self, a: usize, b: usize, reach: usize) -> bool {
+        let (p, q) = (self.grid.position(a), self.grid.position(b));
+        p.0.abs_diff(q.0) <= reach && p.1.abs_diff(q.1) <= reach
+    }
+
     fn king_adjacent(&self, a: usize, b: usize) -> bool {
         let (p, q) = (self.grid.position(a), self.grid.position(b));
         a != b && p.0.abs_diff(q.0) <= 1 && p.1.abs_diff(q.1) <= 1
@@ -1696,6 +1702,202 @@ fn number_either_way(h: &Heyawake, s: &State) -> Vec<Raw> {
         .collect()
 }
 
+/// What a link between two cells follows from, as bits of `two_ways` facts.
+const BY_ADJACENT: i32 = 1;
+const BY_RUN: i32 = 2;
+const BY_NUMBER: i32 = 4;
+const BY_ROOM_WAYS: i32 = 8;
+
+/// The literals of `cell` black and white, the white one being the black one with the last bit set.
+fn black_of(cell: usize) -> usize {
+    2 * cell
+}
+
+/// Implications between cells black or white, from clauses of two literals each.
+struct Implications {
+    next: Vec<Vec<(usize, i32)>>,
+}
+
+impl Implications {
+    fn either(&mut self, a: usize, b: usize, by: i32) {
+        self.next[a ^ 1].push((b, by));
+        self.next[b ^ 1].push((a, by));
+    }
+
+    /// The strongly connected component of each literal, numbered in reverse topological order.
+    fn components(&self) -> Vec<usize> {
+        let n = self.next.len();
+        let mut index = vec![usize::MAX; n];
+        let mut low = vec![0; n];
+        let mut component = vec![usize::MAX; n];
+        let mut stack = Vec::new();
+        let mut counter = 0;
+        let mut count = 0;
+        for root in 0..n {
+            if index[root] != usize::MAX {
+                continue;
+            }
+            // Iterative Tarjan, as the chains of implications can be longer than the call stack allows.
+            let mut work = vec![(root, 0)];
+            index[root] = counter;
+            low[root] = counter;
+            counter += 1;
+            stack.push(root);
+            while let Some(&mut (v, ref mut i)) = work.last_mut() {
+                if let Some(&(w, _)) = self.next[v].get(*i) {
+                    *i += 1;
+                    if index[w] == usize::MAX {
+                        index[w] = counter;
+                        low[w] = counter;
+                        counter += 1;
+                        stack.push(w);
+                        work.push((w, 0));
+                    } else if component[w] == usize::MAX {
+                        low[v] = low[v].min(index[w]);
+                    }
+                    continue;
+                }
+                work.pop();
+                if let Some(&(u, _)) = work.last() {
+                    low[u] = low[u].min(low[v]);
+                }
+                if low[v] == index[v] {
+                    while let Some(w) = stack.pop() {
+                        component[w] = count;
+                        if w == v {
+                            break;
+                        }
+                    }
+                    count += 1;
+                }
+            }
+        }
+        component
+    }
+}
+
+/// facts: [[what the links follow from, as `BY_` bits], the cells black in one way, those black in
+/// the other, then for each way [whether a cell decided would touch a black cell, whether it
+/// would cut the white cells apart]]
+fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
+    let s = &s.cells;
+    let n = h.grid.cell_count;
+    let mut links = Implications { next: vec![vec![]; 2 * n] };
+    for c in 0..n {
+        if s[c] != UNKNOWN {
+            continue;
+        }
+        for &m in h.neighbors(c) {
+            if m > c && s[m] == UNKNOWN {
+                links.either(black_of(c) ^ 1, black_of(m) ^ 1, BY_ADJACENT);
+            }
+        }
+    }
+    for (a, b) in h.run_pairs(s) {
+        links.either(black_of(a), black_of(b), BY_RUN);
+    }
+    for ((a, b), _) in h.number_pairs(s) {
+        links.either(black_of(a), black_of(b), BY_NUMBER);
+        links.either(black_of(a) ^ 1, black_of(b) ^ 1, BY_NUMBER);
+    }
+    let reach = OnceCell::new();
+    for (i, room) in h.rooms.iter().enumerate() {
+        // A room taking its last black cell in either of two cells is linked as a number pair.
+        if room.clue <= 0 || h.need(s, i) <= 0 || h.number_pair(s, i).is_some() {
+            continue;
+        }
+        let Some(ways) = h.placement_ways(s, i, MAX_CHECKED_WAYS) else { continue };
+        let valid: Vec<&Vec<usize>> = ways.iter().filter(|w| h.broken_rule(s, &reach, i, w).is_none()).collect();
+        let [first, second] = valid[..] else { continue };
+        let only: Vec<usize> = first.iter().copied().filter(|c| !second.contains(c)).collect();
+        let other: Vec<usize> = second.iter().copied().filter(|c| !first.contains(c)).collect();
+        let Some(&r) = only.first() else { continue };
+        for &c in &only[1..] {
+            links.either(black_of(r) ^ 1, black_of(c), BY_ROOM_WAYS);
+            links.either(black_of(r), black_of(c) ^ 1, BY_ROOM_WAYS);
+        }
+        for &c in &other {
+            links.either(black_of(r), black_of(c), BY_ROOM_WAYS);
+            links.either(black_of(r) ^ 1, black_of(c) ^ 1, BY_ROOM_WAYS);
+        }
+    }
+    let component = links.components();
+    let mut members: Vec<Vec<usize>> = vec![vec![]; 2 * n];
+    for (literal, &k) in component.iter().enumerate() {
+        if s[literal / 2] == UNKNOWN {
+            members[k].push(literal);
+        }
+    }
+    let mut found = Vec::new();
+    for literals in &members {
+        let Some(&first) = literals.first() else { continue };
+        let opposite = component[first ^ 1];
+        // Each pair of components is taken once, from the one holding the lower literal; one
+        // holding both values of a cell is a contradiction, told by other techniques.
+        if literals.len() < 2 || opposite == component[first] || members[opposite][0] < first {
+            continue;
+        }
+        let blacks: Vec<usize> = literals.iter().filter(|&&l| l % 2 == 0).map(|&l| l / 2).collect();
+        let whites: Vec<usize> = literals.iter().filter(|&&l| l % 2 == 1).map(|&l| l / 2).collect();
+        let mut by = 0;
+        for &l in literals.iter().chain(&members[opposite]) {
+            for &(w, kind) in &links.next[l] {
+                if component[w] == component[l] {
+                    by |= kind;
+                }
+            }
+        }
+        let ways: Vec<Vec<u8>> = [(&blacks, &whites), (&whites, &blacks)]
+            .iter()
+            .map(|(b, w)| {
+                let mut placed = s.to_vec();
+                for &c in b.iter() {
+                    placed[c] = BLACK;
+                }
+                for &c in w.iter() {
+                    placed[c] = WHITE;
+                }
+                placed
+            })
+            .collect();
+        // A way that breaks a rule by itself decides the cells, which assuming tells.
+        if ways.iter().any(|w| h.adjacent_blacks(w).is_some() || !h.whites_connected(w) || h.long_run(w).is_some()) {
+            continue;
+        }
+        let chain: Vec<usize> = blacks.iter().chain(&whites).copied().collect();
+        let mut decided = Vec::new();
+        let mut flags = [[false; 2]; 2];
+        for x in 0..n {
+            if s[x] != UNKNOWN || chain.contains(&x) || !chain.iter().any(|&c| h.within(c, x, 2)) {
+                continue;
+            }
+            let broken: Vec<[bool; 2]> = ways
+                .iter()
+                .map(|w| {
+                    let beside = h.neighbors(x).iter().any(|&m| w[m] == BLACK);
+                    let mut tried = w.clone();
+                    tried[x] = BLACK;
+                    [beside, !beside && !h.whites_connected(&tried)]
+                })
+                .collect();
+            if broken.iter().all(|b| b[0] || b[1]) {
+                decided.push(x);
+                for (f, b) in flags.iter_mut().zip(&broken) {
+                    f[0] |= b[0];
+                    f[1] |= b[1];
+                }
+            }
+        }
+        if decided.is_empty() {
+            continue;
+        }
+        let mut facts = vec![vec![by], ints(&blacks), ints(&whites)];
+        facts.extend(flags.iter().map(|f| vec![i32::from(f[0]), i32::from(f[1])]));
+        found.push(raw(set_all(&decided, WHITE), facts));
+    }
+    found
+}
+
 /// facts: [[cell], the cascade as (black cell, white cell it made, cell made black, whether that
 /// pair is of a run) each, the pairs of the wall as (cell, cell, whether of a run) each, the two
 /// white cells split apart]
@@ -1770,7 +1972,7 @@ fn pair_wall(h: &Heyawake, s: &State) -> Vec<Raw> {
     found
 }
 
-pub const TECHNIQUE_IDS: [&str; 18] = [
+pub const TECHNIQUE_IDS: [&str; 19] = [
     "heyawake.zero",
     "heyawake.adjacent",
     "heyawake.room-full",
@@ -1788,10 +1990,11 @@ pub const TECHNIQUE_IDS: [&str; 18] = [
     "heyawake.either-way",
     "heyawake.crossing-corridor",
     "heyawake.number-either-way",
+    "heyawake.two-ways",
     "heyawake.pair-wall",
 ];
 
-const TECHNIQUES: [Technique<Heyawake>; 18] = [
+const TECHNIQUES: [Technique<Heyawake>; 19] = [
     Technique { difficulty: 1, merges: false, find: zero },
     Technique { difficulty: 1, merges: true, find: adjacent },
     Technique { difficulty: 2, merges: false, find: room_full },
@@ -1809,6 +2012,7 @@ const TECHNIQUES: [Technique<Heyawake>; 18] = [
     Technique { difficulty: 5, merges: false, find: either_way },
     Technique { difficulty: 5, merges: false, find: crossing_corridor },
     Technique { difficulty: 5, merges: false, find: number_either_way },
+    Technique { difficulty: 6, merges: false, find: two_ways },
     Technique { difficulty: 6, merges: false, find: pair_wall },
 ];
 

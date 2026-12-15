@@ -133,6 +133,15 @@ describe("heyawake patterns", () => {
     ]);
   });
 
+  it("whitens beside cells tied to be black in either of two ways", () => {
+    expect(deduce("heyawake.two-ways", ["abcd", "abcd", "abcd", "eeee"], [-1, -1, -1, -1, -1], ["...o", "...o", "...o", "...."])).toEqual([
+      "o...",
+      "o...",
+      "o...",
+      ".oo.",
+    ]);
+  });
+
   it("whitens a cell that would close a wall of pairs one of which is black", () => {
     const rows = ["aaaaaaa", "aaaaaaa", "bbbbbbb", "ccccccc", "ccccccc"];
     expect(deduce("heyawake.pair-wall", rows, [-1, -1, -1], ["...o...", "o.o.o..", "#o#o#o.", "o.o.o..", "...o..."])).toEqual([
