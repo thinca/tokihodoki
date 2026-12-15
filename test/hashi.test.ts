@@ -5,6 +5,15 @@ import { BRIDGE, NONE, createHashiProblem, drawn, firstOf, secondOf, type HashiP
 import { Grid } from "../src/core/grid.ts";
 import type { Change, InputAction, InputContext } from "../src/core/types.ts";
 
+it("tells every link of an island that counting gives bridges to in one hint", () => {
+  const def = findPuzzleByPzprId("hashikake")!;
+  const problem = def.decode(parsePzprUrl("hashikake/7/7/i2h1m4h6g3h2n2i2m3g3g2g")!);
+  const technique = def.techniques.find((t) => t.id === "hashi.island-count")!;
+  const four = [...technique.find(problem, def.createState(problem))].find((d) => d.message.startsWith("A の 4"))!;
+  expect(four.changes).toHaveLength(4);
+  expect(four.message).toBe("A の 4 に、どの ? についても、それ以外の方向からかけられる橋は多くても 2 本です。そのため ? にはそれぞれ 2 本の橋が必要です");
+});
+
 it("crosses out only links without bridges on a right click", () => {
   const def = findPuzzleByPzprId("hashikake")!;
   const problem = def.decode(parsePzprUrl("hashikake/7/7/i2h1m4h6g3h2n2i2m3g3g2g")!) as HashiProblem;

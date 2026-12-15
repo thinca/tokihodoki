@@ -55,13 +55,19 @@ const islandCount = compiled(
     difficulty: 2,
   },
   (problem, raw, lookFor) => {
-    const [[island, , need, others], capped] = raw.facts;
+    const [[island, , need, others, links, alike], capped] = raw.facts;
     const clue = clueOf(problem, island);
+    const each = links > 1;
+    const limited = capped.length > 0 ? "B の数字で本数が限られるため、" : "";
     return {
       pointers: pointTo(lookFor, islandHighlights(problem, [island], "focus"), "枠で囲んだ島に、どの方向から何本の橋をかけられるか考えてみましょう。"),
       reasons: [...labeled("A", islandHighlights(problem, [island], "reason")), ...labeled("B", islandHighlights(problem, capped, "reason")), ...reasonsOf(raw)],
-      guide: `A の ${clue} に、? 以外の方向から${capped.length > 0 ? "（B の数字も考えて）" : ""}何本の橋をかけられるか数えてみましょう`,
-      message: `${capped.length > 0 ? "B の数字で本数が限られるため、" : ""}${fromOthers(clue, others)}。そのため ? には${needed(need)}`,
+      guide: `A の ${clue} に、${each ? "それぞれの " : ""}? 以外の方向から${capped.length > 0 ? "（B の数字も考えて）" : ""}何本の橋をかけられるか数えてみましょう`,
+      message: !each
+        ? `${limited}${fromOthers(clue, others)}。そのため ? には${needed(need)}`
+        : alike
+          ? `${limited}A の ${clue} に、どの ? についても、それ以外の方向からかけられる橋は多くても ${others} 本です。そのため ? にはそれぞれ${needed(need)}`
+          : `${limited}A の ${clue} に、それぞれの ? 以外の方向からかけられる橋を数えると、数字に足りない分を ? にかけるしかありません。? には盤面に示した本数の橋が必要です`,
     };
   },
 );

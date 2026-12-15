@@ -246,19 +246,30 @@ fn members(group: &[usize], of: &[usize]) -> Vec<usize> {
     (0..group.len()).filter(|&i| of.contains(&group[i])).collect()
 }
 
-/// facts: [[island, link, need, others], islands whose numbers cap the other links]
+/// facts: [[island, link, need, others, links, whether they all need as many], islands whose
+/// numbers cap the other links]; the links of an island that need bridges come in one, as counting
+/// the island tells them at once.
 fn island_count(p: &Hashi, s: &State) -> Vec<Raw> {
     let e = &s.edges;
     let mut found = Vec::new();
     for i in 0..p.clues.len() {
-        for (l, need, others) in p.needs(e, i, |l| p.most(e, l)) {
-            let capped = p.capped_by_numbers(e, i, l);
+        let group = p.needs(e, i, |l| p.most(e, l));
+        if !group.is_empty() {
+            let (l, need, others) = group[0];
+            let mut capped: Vec<usize> = Vec::new();
+            for &(m, _, _) in &group {
+                for c in p.capped_by_numbers(e, i, m) {
+                    if !capped.contains(&c) {
+                        capped.push(c);
+                    }
+                }
+            }
             let mut around = vec![i];
             around.extend(&capped);
             found.push(Raw {
-                changes: p.up_to(e, l, need),
+                changes: group.iter().flat_map(|&(m, need, _)| p.up_to(e, m, need)).collect(),
                 reasons: p.decided(e, p.links_among(&around)),
-                facts: vec![vec![i as i32, l as i32, need, others], ints(&capped)],
+                facts: vec![vec![i as i32, l as i32, need, others, group.len() as i32, i32::from(group.iter().all(|g| g.1 == need && g.2 == others))], ints(&capped)],
             });
         }
     }
