@@ -98,6 +98,21 @@ describe("heyawake patterns", () => {
     ]);
   });
 
+  it("tells why the cells beside a room come out the same in each way", () => {
+    const messageOf = (id: string, rows: string[], clues: number[]) => {
+      const technique = heyawakeTechniques.find((t) => t.id === id)!;
+      const problem = problemOf(rows, clues);
+      return [...technique.find(problem, heyawake.createState(problem))][0].message;
+    };
+    expect(messageOf("heyawake.either-way", ["bbbbbb", "baaaab", "baaaab", "bbbbbb"], [-1, 4])).toBe(
+      "A の部屋に黒マスを置く方法は 2 通りありますが、どちらの置き方でも、? は黒マスの隣になるか、黒マスにすると白マスが分断されるので、白マスになります",
+    );
+    expect(messageOf("heyawake.beside-foot", ["bbaabb", "bbaabb", "bbaabb", "bbbbbb"], [-1, 3])).toBe(
+      "A は短い辺が盤面の端に接する 2×3 の部屋の 3 なので、黒マスは互い違いに入るしかなく、置き方は 2 通りです。" +
+        "どちらの置き方でも、? は黒マスの隣になるか、黒マスにすると部屋の白マスが黒マスや盤面の端に閉じ込められるので、白マスです",
+    );
+  });
+
   it("whitens a cell that would cut the white cells apart whichever of two cells is black", () => {
     const rows = ["aabccc", "aabccc", "aabccc", "aabccc", "aabccc", "aabccc"];
     expect(deduce("heyawake.crossing-corridor", rows, [-1, -1, -1], [".o#o..", "..o...", ".o#o..", "o.o...", "#o....", "......"])).toEqual([

@@ -290,7 +290,7 @@ const roomPlacement = compiled(
         message:
           ways === 1
             ? "A の部屋に黒マスを隣り合わせずに置く方法は 1 通りしかなく、? はその置き方のとおりになります"
-            : `A の部屋に黒マスを隣り合わせずに置く方法は ${ways} 通りあり、${ways === 2 ? "どちら" : "どの"}の置き方でも ? は同じになります`,
+            : `A の部屋に黒マスを隣り合わせずに置く方法は ${ways} 通りあり、${ways === 2 ? "どちらの" : "どの"}置き方でも ? は同じになります`,
       };
     }
     if (kind === 1) {
@@ -351,12 +351,17 @@ const eitherWay = compiled(
             : `この置き方では、? のうち、${whiteReason}マスは白マス、${blackReason}マスは黒マスになります`;
       return { changes: setAll(way, BLACK), message, highlights: [] };
     });
+    const whyWhite = [ways.some(([beside]) => beside) ? "黒マスの隣になる" : null, ways.some(([, cutting]) => cutting) ? "黒マスにすると白マスが分断される" : null]
+      .filter((reason) => reason !== null)
+      .join("か、");
     return {
       pointers: pointTo(lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋の黒マスの置き方ごとに、部屋のまわりのマスがどうなるか考えてみましょう。"),
       reasons: labeled("A", cellHighlights(room.cells, "reason")),
       cases,
       guide: `A の部屋に黒マスを置く方法は ${valid} 通りです。それぞれの置き方で ? がどうなるか比べてみましょう`,
-      message: `A の部屋に黒マスを置く方法は ${valid} 通りありますが、${valid === 2 ? "どちら" : "どの"}の置き方でも ? は${blacks === 0 ? "白マス" : whites === 0 ? "黒マス" : "同じ"}になります`,
+      message: `A の部屋に黒マスを置く方法は ${valid} 通りありますが、${valid === 2 ? "どちらの" : "どの"}置き方でも${
+        blacks === 0 ? `、? は${whyWhite}ので、白マスになります` : whites === 0 ? "、? は白マスにすると 3 つの部屋にまたがるので、黒マスになります" : " ? は同じになります"
+      }`,
     };
   },
 );
