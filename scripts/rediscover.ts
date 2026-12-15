@@ -4,16 +4,16 @@
  * something are collected, and the analysis is run from each until it rules out the same values.
  * Told per technique: how often it gets there, in one step or more, and by what kind of step.
  *
- *   node scripts/rediscover.ts [--per=30] [--level=3] [--global-level=2] [--count=0] [--packing] [--branch=0] [--eliminate] [--relate=0] [--scope=12] [--global-scope=8] [--only=<id,...>] [--misses] [--details] url... | @file...
+ *   node scripts/rediscover.ts [--per=30] [--level=3] [--global-level=2] [--count=0] [--packing] [--branch=0] [--eliminate] [--relate=0] [--scope=12] [--global-scope=8] [--only=<id,...>] [--misses] [--details] [--advice] url... | @file...
  */
 import "../src/core/native-node.ts";
 import { findHypothesis, propagate } from "../src/core/engine.ts";
 import { parsePzprUrl } from "../src/core/pzpr-url.ts";
 import { cloneState, type BoardState, type Change, type Problem, type PuzzleDefinition } from "../src/core/types.ts";
 import { findPuzzleByPzprId } from "../src/puzzles/registry.ts";
-import { BRIDGE, NONE, firstOf, secondOf, type HashiProblem } from "../src/puzzles/hashi/model.ts";
+import { BRIDGE, NONE, clueOf, drawnAt, firstOf, secondOf, type HashiProblem } from "../src/puzzles/hashi/model.ts";
 import type { HeyawakeProblem } from "../src/puzzles/heyawake/model.ts";
-import { bit, trace, type ConstraintModel, type Fact, type Step, type TraceOptions } from "./discovery/engine.ts";
+import { bit, supported, trace, type ConstraintModel, type Fact, type Step, type TraceOptions } from "./discovery/engine.ts";
 import { formOf } from "./discover.ts";
 import { hashiModel } from "./discovery/hashi.ts";
 import { heyawakeModel } from "./discovery/heyawake.ts";
@@ -24,6 +24,8 @@ interface Reading {
   model: ConstraintModel;
   masks(state: BoardState): Uint8Array;
   facts(change: Change): Fact[];
+  /** Whether the board can show what is left of an element, so that a hint can decide it; always when not given. */
+  shows?(mask: number): boolean;
 }
 
 export function readingOf(pid: string, problem: Problem): Reading | null {
@@ -44,7 +46,10 @@ export function readingOf(pid: string, problem: Problem): Reading | null {
       masks: (state) =>
         Uint8Array.from(hashi.links, (_, l) => {
           const first = state.edges[firstOf(l)];
-          if (first === NONE) return bit(0);
+          // A link a bridge crosses, or one to an island with its number reached, shows itself closed, with no mark on it.
+          const full = (island: number) => clueOf(hashi, island) >= 0 && drawnAt(hashi, state, island) === clueOf(hashi, island);
+          const closed = hashi.crossingsOf[l].some((x) => state.edges[firstOf(x)] === BRIDGE) || full(hashi.links[l].from) || full(hashi.links[l].to);
+          if (first === NONE || (first !== BRIDGE && closed)) return bit(0);
           if (first !== BRIDGE) return 7;
           return state.edges[secondOf(l)] === BRIDGE ? bit(2) : bit(1) | bit(2);
         }),
@@ -56,16 +61,20 @@ export function readingOf(pid: string, problem: Problem): Reading | null {
         if (ch.value !== BRIDGE) return [];
         return second ? [{ element: link, value: 0 }, { element: link, value: 1 }] : [{ element: link, value: 0 }];
       },
+      shows: (mask) => [bit(0), bit(2), bit(1) | bit(2), 7].includes(mask),
     };
   }
   return null;
 }
 
-interface Instance {
+export interface Instance {
   puzzle: string;
   technique: string;
   state: BoardState;
   changes: Change[];
+  message: string;
+  /** The elements the hint rests on, as `kind:index`. */
+  reasons: string[];
 }
 
 /** The boards where the hints decide something by a technique, along the hints through the puzzle. */
@@ -76,7 +85,7 @@ export function instancesOf<P extends Problem>(def: PuzzleDefinition<P>, problem
   while (performance.now() < deadline) {
     const result = propagate(def, problem, state);
     for (const step of result.steps) {
-      found.push({ puzzle, technique: step.techniqueId, state, changes: step.changes });
+      found.push({ puzzle, technique: step.techniqueId, state, changes: step.changes, message: step.message, reasons: step.reasons.map((h) => `${h.kind}:${h.index}`) });
       state = cloneState(state);
       for (const ch of step.changes) state[ch.layer][ch.index] = ch.value;
     }
@@ -90,7 +99,7 @@ export function instancesOf<P extends Problem>(def: PuzzleDefinition<P>, problem
 }
 
 /** Up to `per` instances of each technique, taken in turn from the puzzles. */
-function sample(instances: Instance[], per: number): Instance[] {
+export function sample(instances: Instance[], per: number): Instance[] {
   const byTechnique = new Map<string, Map<string, Instance[]>>();
   for (const inst of instances) {
     const byPuzzle = byTechnique.get(inst.technique) ?? new Map<string, Instance[]>();
@@ -118,11 +127,53 @@ interface Outcome {
   form?: string;
   /** The forms of the hardest step for the values used of it (`discover.ts --forms`). */
   detail?: string[];
+  /**
+   * The steps deciding the facts: their kinds of rule instances, whether they rest on a relation
+   * or chain, and what their reasoning decides besides the facts (`alike`).
+   */
+  deciding?: { kinds: string; chained: boolean; more: Fact[] }[];
 }
 
 const kindOf = (step: Step) => (step.kind === "local" ? `local ${step.level}${step.globals ? "+global" : ""}` : `${step.kind} ${step.level}`);
 /** Harder kinds of steps rank higher, in the order the analysis tries them. */
 const rankOf = (step: Step) => (step.kind === "branch" ? 100 + step.level : step.kind === "local" ? step.level * 2 + (step.globals ? 1.5 : 0) : step.kind === "relate" ? step.level * 2 + 0.5 : step.level * 2 + 1);
+
+/** Combinations of rule instances tried for each step deciding the facts, at most. */
+const MAX_ALIKE = 200;
+
+/**
+ * The elements the reasoning of `step` decides on the board of the hint, apart from what the
+ * analysis had decided before it there: with the rule instances of the step, and, when it rests
+ * on a relation or chain the analysis noted, with the same relation or chain and other rule
+ * instances of the same kinds on it in place of the given ones, as a player who has seen the chain
+ * would use it all along. Elements of the relations or chains themselves are left out, as deciding
+ * them takes the chain down to one way, another conclusion, which easier techniques mostly reach
+ * once the hint is applied.
+ */
+function alike(model: ConstraintModel, given: number, step: Step, masks: Uint8Array): Fact[] {
+  const derived = step.constraints.filter((c) => c >= given);
+  const on = new Set(derived.flatMap((c) => model.constraints[c].scope));
+  const slots = step.constraints
+    .filter((c) => c < given)
+    .map((c) => (derived.length === 0 ? [c] : model.constraints.flatMap((other, i) => (i < given && other.kind === model.constraints[c].kind && other.scope.some((e) => on.has(e)) ? [i] : []))));
+  const found = new Map<number, number>();
+  let tried = 0;
+  const walk = (k: number, chosen: number[]) => {
+    if (tried >= MAX_ALIKE) return;
+    if (k === slots.length) {
+      tried++;
+      const constraints = [...derived, ...chosen];
+      const scope = [...new Set(constraints.flatMap((c) => model.constraints[c].scope))];
+      const support = supported(model, masks, constraints, scope, step.globals);
+      if (support) scope.forEach((e, i) => support[i] !== masks[e] && found.set(e, (found.get(e) ?? 0) | (masks[e] & ~support[i])));
+      return;
+    }
+    for (const c of slots[k]) walk(k + 1, [...chosen, c]);
+  };
+  if (step.kind === "local") walk(0, []);
+  const facts = [...found].flatMap(([element, out]) => [...Array(8).keys()].filter((v) => out & bit(v)).map((value) => ({ element, value })));
+  return facts.filter((f) => !on.has(f.element));
+}
 
 export function rediscover(reading: Reading, inst: Instance, options: TraceOptions): Outcome {
   const masks = reading.masks(inst.state);
@@ -152,9 +203,147 @@ export function rediscover(reading: Reading, inst: Instance, options: TraceOptio
     queue.push(...by.needs);
   }
   const hardest = [...used].reduce<Step | null>((a, b) => (!a || rankOf(b) > rankOf(a) ? b : a), null);
-  const form = hardest && [...hardest.constraints.map((c) => result.model.constraints[c].kind).sort(), ...(hardest.globals ? ["global"] : [])].join("+");
+  const kinds = (step: Step) => [...step.constraints.map((c) => result.model.constraints[c].kind).sort(), ...(step.globals ? ["global"] : [])].join("+");
+  const form = hardest && kinds(hardest);
   const detail = hardest && (hardest.kind === "relate" ? [formOf(result.model, hardest, 0)] : [...new Set(hardest.ruledOut.flatMap((f, i) => (seen.has(`${f.element}:${f.value}`) ? [formOf(result.model, hardest, i)] : [])))]);
-  return { found: true, used: used.size, by: hardest ? kindOf(hardest) : "none", form: form ?? undefined, detail: detail ?? undefined };
+  const told = new Set(facts.map((f) => f.element));
+  const deciding = [...new Set(facts.map((f) => ruledBy.get(`${f.element}:${f.value}`)!.step))].map((step) => {
+    const found = alike(result.model, reading.model.constraints.length, step, masks);
+    const out = new Map<number, number>();
+    for (const f of found) out.set(f.element, (out.get(f.element) ?? 0) | bit(f.value));
+    // What the board cannot show is left to the player's head, and no hint decides it.
+    const more = found.filter((f) => !told.has(f.element) && (reading.shows?.(masks[f.element] & ~out.get(f.element)!) ?? true));
+    return { kinds: kinds(step), chained: step.constraints.some((c) => c >= reading.model.constraints.length), more };
+  });
+  return { found: true, used: used.size, by: hardest ? kindOf(hardest) : "none", form: form ?? undefined, detail: detail ?? undefined, deciding };
+}
+
+/**
+ * Hints at least this many times as long as another technique's for the same form are told as
+ * long, times as many more steps as what they rest on takes, which a hint has to tell.
+ */
+const LONG_RATIO = 2;
+
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)];
+}
+
+/** The share of a technique's steps resting on no relation or chain whose kinds tell its own reasoning. */
+const USUAL_SHARE = 2 / 3;
+
+/** The share of a technique's hints from which a form of one rule instance is its own. */
+const COMMON_SHARE = 1 / 4;
+
+/**
+ * Hints after which a cell left is no matter: other techniques decide it right after, so the hints
+ * get there anyway. One the same technique decides later would better come in the same hint.
+ */
+const FOLLOW_UP = 3;
+
+/**
+ * Per technique, the hints whose reasoning decides more than they do. A step resting on none that reasons otherwise than
+ * such steps mostly do for the technique finds the facts another way than the hint, whose
+ * reasoning it does not tell, so it is left out.
+ */
+export function leftOf(
+  records: { inst: Instance; outcome: Outcome }[],
+  sequence: Instance[],
+  elementsOf: (puzzle: string, change: Change) => number[],
+): Map<string, { inst: Instance; cells: number[] }[]> {
+  // Keeping the board connected comes into a technique's reasoning where it matters and not
+  // elsewhere, which makes no other way of its own.
+  const way = (kinds: string) => kinds.replace(/\+global$/, "");
+  const kindCounts = new Map<string, Map<string, number>>();
+  for (const { inst, outcome } of records) {
+    for (const step of outcome.deciding ?? []) {
+      if (step.chained) continue;
+      const counts = kindCounts.get(inst.technique) ?? new Map<string, number>();
+      counts.set(way(step.kinds), (counts.get(way(step.kinds)) ?? 0) + 1);
+      kindCounts.set(inst.technique, counts);
+    }
+  }
+  // A technique the analysis finds in several ways about as often has no way of its own to tell.
+  const usualKinds = new Map(
+    [...kindCounts].flatMap(([id, counts]) => {
+      const [kinds, count] = [...counts].reduce((a, b) => (b[1] > a[1] ? b : a));
+      const total = [...counts.values()].reduce((a, b) => a + b, 0);
+      return count >= USUAL_SHARE * total ? [[id, kinds] as const] : [];
+    }),
+  );
+  const flagged = new Map<string, { inst: Instance; cells: number[] }[]>();
+  for (const { inst, outcome } of records) {
+    const following = sequence.filter((i) => i.puzzle === inst.puzzle);
+    const at = following.indexOf(inst);
+    const left = (cell: number, chained: boolean) => {
+      const next = following.findIndex((i, k) => k > at && i.changes.some((ch) => elementsOf(i.puzzle, ch).includes(cell)));
+      // Without a relation or chain, the step is the hint's reasoning only where the technique
+      // goes on to decide the cell itself from what the hint rests on; others deciding it later,
+      // or the technique from other elements, reason otherwise.
+      if (next < 0 || (following[next].technique === inst.technique && following[next].reasons.some((r) => inst.reasons.includes(r)))) return true;
+      return chained && next - at > FOLLOW_UP;
+    };
+    const steps = (outcome.deciding ?? []).filter((step) => step.chained || way(step.kinds) === usualKinds.get(inst.technique));
+    const cells = [...new Set(steps.flatMap((step) => step.more.filter((f) => left(f.element, step.chained)).map((f) => f.element)))];
+    if (cells.length) flagged.set(inst.technique, [...(flagged.get(inst.technique) ?? []), { inst, cells }]);
+  }
+  return flagged;
+}
+
+/**
+ * What the analysis suggests about the hints, from how it found again what they decide:
+ * techniques that tell the same reasoning, hints deciding less than their reasoning does, and
+ * hints much longer than another technique's for the same reasoning.
+ */
+export function adviceOf(
+  records: { inst: Instance; outcome: Outcome }[],
+  sequence: Instance[],
+  elementsOf: (puzzle: string, change: Change) => number[],
+  nameOf: (id: string) => string,
+): string[] {
+  const lines: string[] = [];
+  const totals = new Map<string, number>();
+  for (const { inst } of records) totals.set(inst.technique, (totals.get(inst.technique) ?? 0) + 1);
+  const byForm = new Map<string, Map<string, { length: number; used: number; combined: boolean }[]>>();
+  for (const { inst, outcome } of records) {
+    for (const form of new Set(outcome.detail ?? [])) {
+      const byTechnique = byForm.get(form) ?? new Map<string, { length: number; used: number; combined: boolean }[]>();
+      const hint = { length: inst.message.length, used: outcome.used, combined: outcome.form?.includes("+") ?? false };
+      byTechnique.set(inst.technique, [...(byTechnique.get(inst.technique) ?? []), hint]);
+      byForm.set(form, byTechnique);
+    }
+  }
+  // A technique seldom found in a form that takes one rule instance alone was found there by
+  // another, simpler way to its facts than its own, which tells nothing of its reasoning.
+  for (const byTechnique of byForm.values()) {
+    for (const [id, hints] of byTechnique) {
+      if (hints.length < 2 || (!hints[0].combined && hints.length < COMMON_SHARE * totals.get(id)!)) byTechnique.delete(id);
+    }
+  }
+  const shared = [...byForm].filter(([, byTechnique]) => byTechnique.size > 1);
+  lines.push("", "the same reasoning told by several techniques (one principle to explain them by?):");
+  for (const [form, byTechnique] of shared) {
+    lines.push(`  ${form}`, `      ${[...byTechnique].map(([id, hints]) => `${nameOf(id)} ${hints.length}/${totals.get(id)} (hint ${median(hints.map((h) => h.length))} chars, ${median(hints.map((h) => h.used))} steps)`).join(", ")}`);
+  }
+  lines.push("", "hints deciding less than their reasoning does (decide those cells in the same hint?):");
+  for (const [id, found] of leftOf(records, sequence, elementsOf)) {
+    const first = found[0];
+    const told = [...new Set(first.inst.changes.flatMap((ch) => elementsOf(first.inst.puzzle, ch)))];
+    lines.push(`  ${nameOf(id)}: ${found.length}/${totals.get(id)}, ${median(found.map((f) => f.cells.length))} more each; e.g. ${first.inst.puzzle}: decides ${told.join(" ")}, also ${first.cells.join(" ")}`);
+  }
+  lines.push("", "hints much longer than another technique's for the same reasoning (explain it the shorter way?):");
+  for (const [form, byTechnique] of shared) {
+    const medians = [...byTechnique].map(([id, hints]) => ({ id, length: median(hints.map((h) => h.length)), used: median(hints.map((h) => h.used)) }));
+    for (const long of medians) {
+      for (const short of medians) {
+        if (long.length >= LONG_RATIO * short.length * Math.max(1, long.used / short.used)) {
+          lines.push(`  ${nameOf(long.id)}: ${long.length} chars against ${nameOf(short.id)} ${short.length}, resting on ${long.used} and ${short.used} steps, for ${form}`);
+          break;
+        }
+      }
+    }
+  }
+  return lines;
 }
 
 if (import.meta.main) {
@@ -185,6 +374,7 @@ if (import.meta.main) {
     instances.push(...instancesOf(def, problem, name, 20000));
   }
   const tally = new Map<string, { total: number; found: number; used: number; by: Map<string, number>; forms: Map<string, number> }>();
+  const records: { inst: Instance; outcome: Outcome }[] = [];
   const details = new Map<string, Map<string, number>>();
   const only = option("only")?.split(",");
   for (const inst of sample(instances, per).filter((i) => !only || only.includes(i.technique))) {
@@ -202,6 +392,7 @@ if (import.meta.main) {
       byTechnique.set(inst.technique, (byTechnique.get(inst.technique) ?? 0) + 1);
       details.set(form, byTechnique);
     }
+    records.push({ inst, outcome });
     if (args.includes("--misses") && !outcome.found) console.log(`miss ${inst.technique} ${inst.puzzle} ${JSON.stringify(inst.changes)}`);
   }
   const counts = new Map<string, number>();
@@ -221,5 +412,10 @@ if (import.meta.main) {
     for (const [form, byTechnique] of [...details].sort((a, b) => total(b[1]) - total(a[1]))) {
       console.log(`  ${String(total(byTechnique)).padStart(4)}  ${form}\n        ${[...byTechnique].sort((a, b) => b[1] - a[1]).map(([id, n]) => `${nameOf(id)} ${n}`).join(", ")}`);
     }
+  }
+  if (args.includes("--advice")) {
+    const nameOf = (id: string) => anyDef?.techniques.find((x) => x.id === id)?.name ?? id;
+    const elementsOf = (puzzle: string, change: Change) => readings.get(puzzle)!.reading.facts(change).map((f) => f.element);
+    for (const line of adviceOf(records, instances, elementsOf, nameOf)) console.log(line);
   }
 }
