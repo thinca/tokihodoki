@@ -317,6 +317,7 @@ export function adviceOf(
   sequence: Instance[],
   elementsOf: (puzzle: string, change: Change) => number[],
   nameOf: (id: string) => string,
+  principleOf: (id: string) => string,
 ): string[] {
   const lines: string[] = [];
   const totals = new Map<string, number>();
@@ -338,8 +339,15 @@ export function adviceOf(
     }
   }
   const shared = [...byForm].filter(([, byTechnique]) => byTechnique.size > 1);
+  // Techniques told as cases of one principle (`Technique.principle`) need no telling again,
+  // but are listed short, as what the analysis found them to share.
+  const told = (byTechnique: Map<string, unknown>) => new Set([...byTechnique.keys()].map(principleOf)).size === 1;
+  lines.push("", "the same reasoning told by several techniques, already told as one principle:");
+  for (const [form, byTechnique] of shared.filter(([, byTechnique]) => told(byTechnique))) {
+    lines.push(`  ${[...byTechnique.keys()].map(nameOf).join(", ")}: ${form}`);
+  }
   lines.push("", "the same reasoning told by several techniques (one principle to explain them by?):");
-  for (const [form, byTechnique] of shared) {
+  for (const [form, byTechnique] of shared.filter(([, byTechnique]) => !told(byTechnique))) {
     lines.push(`  ${form}`, `      ${[...byTechnique].map(([id, hints]) => `${nameOf(id)} ${hints.length}/${totals.get(id)} (hint ${median(hints.map((h) => h.length))} chars, ${median(hints.map((h) => h.used))} steps)`).join(", ")}`);
   }
   lines.push("", "hints deciding less than their reasoning does (decide those cells in the same hint?):");
@@ -433,6 +441,7 @@ if (import.meta.main) {
   if (args.includes("--advice")) {
     const nameOf = (id: string) => anyDef?.techniques.find((x) => x.id === id)?.name ?? id;
     const elementsOf = (puzzle: string, change: Change) => readings.get(puzzle)!.reading.facts(change).map((f) => f.element);
-    for (const line of adviceOf(records, instances, elementsOf, nameOf)) console.log(line);
+    const principleOf = (id: string) => anyDef?.techniques.find((x) => x.id === id)?.principle ?? id;
+    for (const line of adviceOf(records, instances, elementsOf, nameOf, principleOf)) console.log(line);
   }
 }
