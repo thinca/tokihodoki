@@ -49,7 +49,7 @@ const zero = compiled(
     name: "0 の部屋",
     kind: "pattern",
     lookFor: "0 が書かれた部屋を探してみましょう。",
-    description: "解き始めの入り口です。0 の部屋には黒マスが入りません。部屋のマスはすべて白マスです。",
+    description: "解き始めの入り口です。0 の部屋には黒マスが入りません。部屋のマスはすべて白マスです。黒マスが数字の数だけそろった部屋の、ほかのマスが白マスになるのと同じ考え方です。",
     example: () => heyawakeExample(["aab", "aab", "ccc"], { a: 0 }, ["bottom", "right"]),
     source: NIKOLI_HEYAWAKE,
     difficulty: 1,
@@ -177,7 +177,8 @@ const dividedRoom = compiled(
       "部屋の中に白マスが入って、黒マスを置ける場所がいくつかに区切られることがあります。区切られたそれぞれの場所に黒マスを隣り合わせずに置ける数には限りがあります。" +
       "その合計が部屋に足りない黒マスの数とちょうど同じなら、区切られたどの場所にも、置ける最大の数だけ黒マスが入ります。" +
       "例えば 3 マス並んだ場所には 2 個入るので、両端が黒マスになります。" +
-      "1×2n の部屋の n は、端の 1 マスが白マスに決まると、残りが両端から 1 マスおきに黒マスになります。",
+      "1×2n の部屋の n は、端の 1 マスが白マスに決まると、残りが両端から 1 マスおきに黒マスになります。" +
+      "置ける場所が 1 マスずつに区切られた「残りのマスすべてが黒」や、区切られていない 1 列の「飛び石定理」も、同じ考え方の特別な場合です。",
     example: () => heyawakeExample(["bbbbbb", "aaaaaa", "bbbbbb"], { a: 3 }, ["top", "bottom", "left", "right"], ["", "..o"]),
     source: WIKI_HEYAWAKE,
     difficulty: 3,
@@ -186,13 +187,13 @@ const dividedRoom = compiled(
     const room = problem.rooms[r];
     const capacity =
       counts.length > 1
-        ? `B は白マスで ${counts.length} つに区切られていて、黒マスを隣り合わせずに置けるのはそれぞれ最大 ${counts.join(" 個、")} 個、合わせて ${need} 個です`
-        : `B に黒マスを隣り合わせずに置けるのは最大 ${need} 個です`;
+        ? `白マスで ${counts.length} つに区切られた B のそれぞれに隣り合わせずに置ける最大の数 ${counts.join(" 個、")} 個の合計`
+        : "B に隣り合わせずに置ける最大の数";
     return {
       pointers: pointTo(lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋で、黒マスを置ける場所がどう区切られているか見てみましょう。"),
       reasons: [...labeled("A", cellHighlights(room.cells, "reason")), ...labeled("B", cellHighlights(open, "reason"))],
       guide: `A の部屋に足りない黒マスは ${need} 個です。黒マスを置ける B に、隣り合わせずに最大でいくつ置けるか数えて、そこから ? がどうなるか考えてみましょう`,
-      message: `A の部屋に足りない黒マスは ${need} 個です。${capacity}。ちょうど足りる数なので、区切られたどの場所にも置ける最大の数だけ黒マスが入り、そこから ? が決まります`,
+      message: `A の部屋に足りない黒マス ${need} 個は、${capacity}と同じなので、? は最大の数だけ黒マスを置いたときのとおりに決まります`,
     };
   },
 );
