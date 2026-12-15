@@ -7,7 +7,7 @@
  *   node scripts/rediscover.ts [--per=30] [--level=3] [--global-level=2] [--count=0] [--packing] [--branch=0] [--eliminate] [--relate=0] [--scope=12] [--global-scope=8] [--only=<id,...>] [--misses] [--details] [--advice] url... | @file...
  */
 import "../src/core/native-node.ts";
-import { findHypothesis, propagate } from "../src/core/engine.ts";
+import { chooseDeduction, findHypothesis } from "../src/core/engine.ts";
 import { parsePzprUrl } from "../src/core/pzpr-url.ts";
 import { cloneState, type BoardState, type Change, type Problem, type PuzzleDefinition } from "../src/core/types.ts";
 import { findPuzzleByPzprId } from "../src/puzzles/registry.ts";
@@ -75,6 +75,8 @@ export interface Instance {
   message: string;
   /** The elements the hint rests on, as `kind:index`. */
   reasons: string[];
+  /** What techniques easier than the hint's decide on the board right after it is applied. */
+  easierAfter: Change[];
 }
 
 /** The boards where the hints decide something by a technique, along the hints through the puzzle. */
@@ -82,14 +84,26 @@ export function instancesOf<P extends Problem>(def: PuzzleDefinition<P>, problem
   const found: Instance[] = [];
   const deadline = performance.now() + timeLimitMs;
   let state = def.createState(problem);
+  let lastMove: Change[] = [];
   while (performance.now() < deadline) {
-    const result = propagate(def, problem, state);
-    for (const step of result.steps) {
-      found.push({ puzzle, technique: step.techniqueId, state, changes: step.changes, message: step.message, reasons: step.reasons.map((h) => `${h.kind}:${h.index}`) });
+    // The hints as the page shows them, one at a time after the last one is applied as a move:
+    // what a technique finds at once comes in turn on boards where an easier one may come first,
+    // and what one move asks for in the same way makes one.
+    const chosen = chooseDeduction(def, problem, state, lastMove);
+    if (chosen) {
+      const step = chosen.deduction;
+      const before = state;
       state = cloneState(state);
       for (const ch of step.changes) state[ch.layer][ch.index] = ch.value;
+      const after = state;
+      const easier = def.techniques.filter((t) => t.difficulty < chosen.technique.difficulty);
+      const easierAfter = easier.flatMap((t) => [...t.find(problem, after)].flatMap((d) => d.changes.filter((ch) => after[ch.layer][ch.index] === 0)));
+      found.push({ puzzle, technique: step.techniqueId, state: before, changes: step.changes, message: step.message, reasons: step.reasons.map((h) => `${h.kind}:${h.index}`), easierAfter });
+      lastMove = step.changes;
+      if (def.check(problem, state).solved) break;
+      continue;
     }
-    if (result.contradiction || def.check(problem, state).solved) break;
+    lastMove = [];
     const hypothesis = findHypothesis(def, problem, state, { timeLimitMs: Math.max(0, deadline - performance.now()) });
     if (!hypothesis) break;
     state = cloneState(state);
@@ -277,10 +291,13 @@ export function leftOf(
     const at = following.indexOf(inst);
     const left = (cell: number, chained: boolean) => {
       const next = following.findIndex((i, k) => k > at && i.changes.some((ch) => elementsOf(i.puzzle, ch).includes(cell)));
+      if (next < 0) return true;
+      // What an easier technique decides right after the hint is no matter, however late the hints show it.
+      if (inst.easierAfter.some((ch) => elementsOf(inst.puzzle, ch).includes(cell))) return false;
       // Without a relation or chain, the step is the hint's reasoning only where the technique
       // goes on to decide the cell itself from what the hint rests on; others deciding it later,
       // or the technique from other elements, reason otherwise.
-      if (next < 0 || (following[next].technique === inst.technique && following[next].reasons.some((r) => inst.reasons.includes(r)))) return true;
+      if (following[next].technique === inst.technique && following[next].reasons.some((r) => inst.reasons.includes(r))) return true;
       return chained && next - at > FOLLOW_UP;
     };
     const steps = (outcome.deciding ?? []).filter((step) => step.chained || way(step.kinds) === usualKinds.get(inst.technique));
