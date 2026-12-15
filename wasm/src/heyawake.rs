@@ -1521,7 +1521,26 @@ fn beside_foot(h: &Heyawake, s: &State) -> Vec<Raw> {
             if h.beyond(ordered[0][0], ordered[1][0]).is_some() {
                 continue;
             }
-            let beside: Vec<usize> = ordered[..last].iter().flat_map(|row| [h.beyond(row[0], row[1]), h.beyond(row[1], row[0])]).flatten().collect();
+            let mut beside: Vec<usize> = ordered[..last].iter().flat_map(|row| [h.beyond(row[0], row[1]), h.beyond(row[1], row[0])]).flatten().collect();
+            // Beside the far end, a black cell shuts in a white cell only where the board around
+            // does, as along the border, so each way is tried.
+            let far = &ordered[last];
+            for c in [h.beyond(far[0], far[1]), h.beyond(far[1], far[0])].into_iter().flatten() {
+                let breaks = |way: &Vec<usize>| {
+                    let mut tried = s.to_vec();
+                    for &x in &room.cells {
+                        tried[x] = if way.contains(&x) { BLACK } else { WHITE };
+                    }
+                    if h.neighbors(c).iter().any(|&m| tried[m] == BLACK) {
+                        return true;
+                    }
+                    tried[c] = BLACK;
+                    !h.whites_connected(&tried)
+                };
+                if s[c] == UNKNOWN && ways.iter().all(|w| breaks(w)) {
+                    beside.push(c);
+                }
+            }
             let Some(changes) = fixed_placement(s, &[], &beside) else { continue };
             if changes.is_empty() {
                 continue;
