@@ -17,6 +17,8 @@ import { bit, supported, trace, type ConstraintModel, type Fact, type Step, type
 import { formOf } from "./discover.ts";
 import { hashiModel } from "./discovery/hashi.ts";
 import { heyawakeModel } from "./discovery/heyawake.ts";
+import { lightUpModel } from "./discovery/lightup.ts";
+import type { LightUpProblem } from "../src/puzzles/lightup/model.ts";
 import { targetsOf } from "./grade-puzzles.ts";
 
 /** How the board of the hints reads in the analysis: the masks, and the facts a change rules out. */
@@ -36,6 +38,19 @@ export function readingOf(pid: string, problem: Problem): Reading | null {
       model,
       masks: (state) => Uint8Array.from(state.cells, (v) => (v === 1 ? bit(1) : v === 2 ? bit(0) : 3)),
       facts: (ch) => (ch.layer === "cells" && ch.value !== 0 ? [{ element: ch.index, value: ch.value === 1 ? 0 : 1 }] : []),
+    };
+  }
+  if (["akari", "lightup", "bijutsukan"].includes(pid)) {
+    const model = lightUpModel(problem as LightUpProblem);
+    // Cells: 1 a light, 2 marked as none on the board; values none (0) and light (1) in the analysis.
+    return {
+      model,
+      masks: (state) => Uint8Array.from(model.cells, (cell) => (state.cells[cell] === 1 ? bit(1) : state.cells[cell] === 2 ? bit(0) : 3)),
+      facts: (ch) => {
+        const element = model.elementOf.get(ch.index);
+        if (ch.layer !== "cells" || element === undefined || ch.value === 0) return [];
+        return [{ element, value: ch.value === 1 ? 0 : 1 }];
+      },
     };
   }
   if (pid === "hashikake") {

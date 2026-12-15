@@ -21,6 +21,9 @@ import { aqreModel } from "./discovery/aqre.ts";
 import { decodeEvolmino, evolminoModel } from "./discovery/evolmino.ts";
 import { hashiModel } from "./discovery/hashi.ts";
 import { heyawakeModel } from "./discovery/heyawake.ts";
+import { lightUpModel } from "./discovery/lightup.ts";
+import { findPuzzleByPzprId } from "../src/puzzles/registry.ts";
+import type { LightUpProblem } from "../src/puzzles/lightup/model.ts";
 import { decodeHeyawake } from "../src/puzzles/heyawake/model.ts";
 
 function modelOf(url: string): ConstraintModel | null {
@@ -31,6 +34,7 @@ function modelOf(url: string): ConstraintModel | null {
   if (parsed.pid === "heyawake") return heyawakeModel(decodeHeyawake(grid, parsed.body));
   if (parsed.pid === "evolmino") return evolminoModel(decodeEvolmino(grid, parsed.body));
   if (parsed.pid === "aqre") return aqreModel(decodeHeyawake(grid, parsed.body));
+  if (["akari", "lightup", "bijutsukan"].includes(parsed.pid)) return lightUpModel(findPuzzleByPzprId(parsed.pid)!.decode(parsed) as LightUpProblem);
   return null;
 }
 
