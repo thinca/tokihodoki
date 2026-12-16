@@ -20,9 +20,11 @@ export interface Verdict {
   verdict: "real" | "noise";
   reason: string;
   suggestion: string;
+  /** The judgment of `docs/hint-guidelines.md` that the suggestion or its fix would go against, if any, which a person should weigh. */
+  conflict: string;
 }
 
-const SYSTEM = `あなたはペンシルパズルのヒントアプリの開発を手伝うレビュアーです。アプリは手筋ごとにヒントを出し、ヒントは盤面上の要素を A・B などのラベルで、決まる要素を ? で示しながら、推論を日本語の文で説明します。
+const PROMPT = `あなたはペンシルパズルのヒントアプリの開発を手伝うレビュアーです。アプリは手筋ごとにヒントを出し、ヒントは盤面上の要素を A・B などのラベルで、決まる要素を ? で示しながら、推論を日本語の文で説明します。
 
 ヒントの改善点を探す解析器が、制約モデルでヒントの推論をたどり直した結果から、次の 3 種類の指摘を出します。解析器は推論の形を機械的に比べるので、プレイヤーには別の推論に見えるものを同じとみなしたり、たまたま形が合っただけのものを拾ったりします。あなたの仕事は、示された盤面とヒントを読み、指摘がプレイヤーにとって本当に改善点か（real）、解析器の雑音か（noise）を判定することです。
 
@@ -30,7 +32,12 @@ const SYSTEM = `あなたはペンシルパズルのヒントアプリの開発�
 - shared（同じ原理の手筋）: 別々の手筋のヒントが、解析器では同じ形の推論になった、という指摘です。プレイヤーから見ても同じ原理で、一方を他方の一例として説明したり統合したりすると理解が深まるなら real です。解析器の抽象化でたまたま形が一致しただけで、プレイヤーの考え方が違うなら noise です。
 - long（長すぎる説明）: 同じ形の推論について、ある手筋のヒントが別の手筋のヒントよりずっと長い、という指摘です。長い方が同じことを冗長に言っている（言い換えの繰り返し、一文で言えることを分けている、不要な前置きがある）なら real です。長い方がより多くの推論を説明する必要があって長いなら noise です。
 
-判定は、示された盤面とヒントの文だけを根拠にしてください。reason には、判定の決め手を、盤面の位置やヒントの文を引いて日本語で簡潔に書いてください。suggestion には、real ならヒントをどう直すとよいかを日本語で 1〜2 文で、noise なら解析器がどういう場合を指摘しないようにするとよいかを日本語で 1〜2 文で書いてください。`;
+判定は、示された盤面とヒントの文だけを根拠にしてください。reason には、判定の決め手を、盤面の位置やヒントの文を引いて日本語で簡潔に書いてください。suggestion には、real ならヒントをどう直すとよいかを日本語で 1〜2 文で、noise なら解析器がどういう場合を指摘しないようにするとよいかを日本語で 1〜2 文で書いてください。
+
+最後に、これまでの判断をまとめたヒントの指針を示します。判定と直し方は指針に沿わせてください。指摘を real とすることや直し方が、指針のどれかの判断と食い違う場合（指針が良しとしている書き方を改めることになる、指針が求めていることをやめることになる、など）は、conflict に食い違う指針の項目と理由を日本語で書いてください。食い違わなければ conflict は空文字にしてください。食い違う場合は人が判断するので、無理にどちらかに寄せる必要はありません。`;
+
+// The judgments made so far, so that a suggestion is weighed against them rather than turning one back.
+const SYSTEM = `${PROMPT}\n\n${readFileSync(new URL("../docs/hint-guidelines.md", import.meta.url), "utf8")}`;
 
 const SCHEMA = {
   type: "object",
@@ -38,8 +45,9 @@ const SCHEMA = {
     verdict: { type: "string", enum: ["real", "noise"] },
     reason: { type: "string" },
     suggestion: { type: "string" },
+    conflict: { type: "string" },
   },
-  required: ["verdict", "reason", "suggestion"],
+  required: ["verdict", "reason", "suggestion", "conflict"],
   additionalProperties: false,
 };
 
@@ -94,7 +102,7 @@ export function readFlags(file: string): FlagRecord[] {
 export function verdictLines(flags: FlagRecord[], verdicts: (Verdict | string)[], verdict: Verdict["verdict"]): string[] {
   return flags.flatMap((flag, i) => {
     const v = verdicts[i];
-    return typeof v !== "string" && v.verdict === verdict ? [`  [${flag.kind}] ${flag.line.trim()}\n      ${v.reason}\n      → ${v.suggestion}`] : [];
+    return typeof v !== "string" && v.verdict === verdict ? [`  [${flag.kind}] ${flag.line.trim()}\n      ${v.reason}\n      → ${v.suggestion}${v.conflict ? `\n      ! against the guidelines: ${v.conflict}` : ""}`] : [];
   });
 }
 

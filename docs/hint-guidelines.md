@@ -83,6 +83,30 @@ The reason a hint gives must be true as stated, not just lead to the right concl
 - Steps that a single move asks for in the same way make one hint.
   An example is whitening around every black cell a move placed at once (`mergesAfterMove`).
 
+### Ask for no mark the board already shows
+
+- A hint that only marks what a player sees on the board without marking it is no help.
+  - Bad: crossing out a link in 橋をかけろ because a bridge drawn across it closes it.
+  - Bad: crossing out the links left at an island whose number is reached, which the board shows by the island's color.
+  - Let the techniques treat such a place as decided, and leave it unmarked.
+
+### Decide in one hint all that its reason decides
+
+- A player who has followed a hint sees everything the same reason decides. Decide it in the same hint.
+  - Bad: a hint that says 「B には多くても 0 本しかかけられません」 without crossing out B.
+  - Decide every cell a room settles the same way in both ways the hint compares, and the cells beside both ends of a room when both ends stand alike.
+- Leave out what another clue or an easier technique decides, even if right after.
+  - A cell that is white because its room's number is reached is not decided by 「黒マスのとなりは白」 of a black cell next to it.
+
+### Tell a step that repeats once
+
+- When a chain goes on by the same step, show the first step in full and then name only what each step makes.
+  - Bad: 「B を黒マスにすると、E が白マスになるので、F が黒マスになります。F を黒マスにすると、G が白マスになるので、H が黒マスになります。…」.
+  - Instead: 「…同じように、B から F、F から H が黒マスになります」.
+- Do not split a cause and its result into sentences of their own when one sentence tells both.
+  Bad: 「A が黒マスだと、白マスが分断されてしまいます。そのため B が黒マス…」. Write 「A が黒マスだと白マスが分断されてしまうので、B が黒マス…」.
+- Keep a hint about as long as what it has to tell. A hint twice as long as another technique's for the same reasoning, with about as many steps, says something more than once.
+
 ### Choose what to show next
 
 - Prefer the easiest technique, then the place that follows the player's last move.
@@ -96,6 +120,8 @@ The reason a hint gives must be true as stated, not just lead to the right concl
 - Write full sentences in the polite form (です／ます), in the same voice across puzzles.
 - Use Nikoli's terms, or the names commonly used among solvers when Nikoli has none.
 - Link the explanation a name and idea come from (`source`). Mark links that download a file, such as （PDF）.
+- Tell a technique that is a case of a more general one as such (`principles`), and name the case in the general one's description.
+  Two techniques that reason the same way are learned once that way.
 - Classify techniques consistently.
   - A basic rule (基本ルール) applies a rule to one place, whatever the numbers or shapes.
   - A pattern (定石) is a conclusion worth memorizing for particular numbers or shapes.
@@ -152,3 +178,6 @@ The reason a hint gives must be true as stated, not just lead to the right concl
 - Add the boards of reports to `reportedBoards`, and turn each reported problem into a test on the board it was found on.
 - After changing messages, read the hints of every technique on the samples and on boards from reports.
   Check them against this document.
+- `scripts/find-improvements.ts` looks for what goes against this document with no one pointing it out: the analysis suggests where hints decide less than their reasoning, where techniques share one, and where a hint is long, and Claude, given this document, judges each on the boards.
+  Run it before and after a change (`--against`) to see that the change takes one away without bringing another.
+- When a judgment here changes, change this document first, so that the checks and the fixes after it follow the new one rather than turning back to the old.
