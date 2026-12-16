@@ -1,0 +1,107 @@
+/**
+ * Fixes what a report of `find-improvements.ts` found, with no one at hand: for each suggestion
+ * judged to hold that goes against none of `docs/hint-guidelines.md`, Claude Code fixes the hints
+ * on a copy of the branch and commits. The commits come onto the branch only when the tests pass
+ * and the analysis, judged again on the same sets, no longer finds the suggestion and finds no
+ * new one; otherwise they are dropped and the reason told. Suggestions that go against the
+ * guidelines are left for a person.
+ *
+ *   node scripts/improve-hints.ts --report=<report.json> [--budget=<USD per fix>]
+ */
+import { execFile, type ExecFileOptions } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
+import { join, resolve } from "node:path";
+import type { Report } from "./find-improvements.ts";
+
+type Entry = Report["entries"][number];
+
+function sh(command: string, args: string[], options: ExecFileOptions = {}, input = ""): Promise<string> {
+  return new Promise((done, fail) => {
+    const child = execFile(command, args, { maxBuffer: 1 << 28, ...options }, (error, stdout, stderr) => (error ? fail(new Error(`${command} ${args.slice(0, 3).join(" ")}: ${error.message}\n${stderr}`)) : done(String(stdout))));
+    // Commands that read nothing close their input at once.
+    child.stdin!.on("error", () => {});
+    child.stdin!.end(input);
+  });
+}
+
+const TOOLS = [
+  "Read", "Edit", "Write", "Grep", "Glob",
+  "Bash(npm run wasm*)", "Bash(npx vitest *)", "Bash(npx tsc *)", "Bash(node scripts/*)",
+  "Bash(git status*)", "Bash(git diff*)", "Bash(git log*)", "Bash(git show*)", "Bash(git add *)", "Bash(git commit *)",
+];
+
+function promptOf(entry: Entry): string {
+  return `This repository is a pencil-puzzle hint app. The analysis (scripts/rediscover.ts) suggested an improvement to its hints, and a reviewer judged that it holds. Fix the hints accordingly.
+
+Suggestion (${entry.kind}): ${entry.line}
+
+Why it holds: ${entry.reason}
+
+How to fix it: ${entry.suggestion}
+
+The hints and boards it rests on:
+
+${entry.cases.join("\n\n---\n\n")}
+
+Do this:
+1. Read README.md and docs/hint-guidelines.md first, and follow them and the repository's conventions. The guidelines record the judgments made so far; do not turn one back. If fixing this would go against them, or on a closer look it does not hold, make no commit and say why.
+2. Find where the technique is: its explanation in src/puzzles/<puzzle>/techniques.ts, and what it decides in wasm/src/<puzzle>.rs (run \`npm run wasm\` after changing Rust).
+3. Fix it, keeping the change to this suggestion. Add a test in test/ that fails before the fix and passes after. Use the board of a case above only if its puzzle is named gen<number> (made by scripts/generate-samples.ts); other puzzles are someone else's work and must not be committed, so for them build a small board of your own that shows the same thing, as the other tests do.
+4. Run \`npx tsc --noEmit -p .\` and \`npx vitest run --dir test\` until both pass. Make scratch files only under .tmp/, which git ignores; a fix that leaves anything else uncommitted is dropped.
+5. Commit with a subject in the imperative telling what the hints now do, a body telling why the old ones fell short, and the line "Co-authored-by: Claude <noreply@anthropic.com>" at the end.`;
+}
+
+async function fix(repo: string, sets: string[], before: string, entry: Entry, index: number, budget: string): Promise<string> {
+  const base = (await sh("git", ["rev-parse", "HEAD"], { cwd: repo })).trim();
+  const dir = join(repo, ".tmp", `improve-${process.pid}-${index}`);
+  await sh("git", ["worktree", "add", "-q", "--detach", dir, base], { cwd: repo });
+  try {
+    symlinkSync(join(repo, "node_modules"), join(dir, "node_modules"));
+    // Not the branch's own target: cargo takes what it built here for up to date there, as the
+    // sources of the branch are older than the build.
+    const env = { ...process.env, CARGO_TARGET_DIR: join(repo, ".tmp", "improve-target") };
+    await sh("npm", ["run", "wasm"], { cwd: dir, env });
+    const said = await sh("claude", ["-p", "--model", "claude-opus-5-5", "--permission-mode", "dontAsk", "--allowedTools", ...TOOLS, "--max-budget-usd", budget], { cwd: dir, env }, promptOf(entry));
+    const commits = (await sh("git", ["rev-list", "--reverse", `${base}..HEAD`], { cwd: dir })).trim().split("\n").filter(Boolean);
+    if (commits.length === 0) return `no fix: ${said.trim().split("\n").slice(-3).join(" ")}`;
+    const left = (await sh("git", ["status", "--porcelain"], { cwd: dir })).split("\n").filter((line) => line.trim() && line !== "?? node_modules");
+    if (left.length) return `dropped: changes left uncommitted: ${left.join(", ")}`;
+    await sh("npx", ["tsc", "--noEmit", "-p", "."], { cwd: dir });
+    await sh("npx", ["vitest", "run", "--dir", "test"], { cwd: dir, env });
+    const after = join(dir, "after.json");
+    await sh("node", ["scripts/find-improvements.ts", "--cli", `--out=${after}`, ...sets], { cwd: dir, env });
+    const real = (r: Report) => new Set(r.entries.filter((e) => e.verdict === "real").map((e) => e.key));
+    const [was, now] = [real(JSON.parse(readFileSync(before, "utf8")) as Report), real(JSON.parse(readFileSync(after, "utf8")) as Report)];
+    if (now.has(entry.key)) return "dropped: the analysis still finds it";
+    const added = [...now].filter((k) => !was.has(k));
+    if (added.length) return `dropped: brings new suggestions: ${added.join("; ")}`;
+    await sh("git", ["cherry-pick", ...commits], { cwd: repo });
+    return `fixed in ${commits.length} commit(s)`;
+  } catch (error) {
+    return `dropped: ${(error as Error).message.split("\n")[0]}`;
+  } finally {
+    await sh("git", ["worktree", "remove", "--force", dir], { cwd: repo });
+  }
+}
+
+if (import.meta.main) {
+  const args = process.argv.slice(2);
+  const option = (name: string) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+  const reportFile = resolve(option("report") ?? "");
+  if (!existsSync(reportFile)) throw new Error("--report=<report.json> of find-improvements.ts is needed");
+  const repo = (await sh("git", ["rev-parse", "--show-toplevel"])).trim();
+  mkdirSync(join(repo, ".tmp"), { recursive: true });
+  const report = JSON.parse(readFileSync(reportFile, "utf8")) as Report;
+  const sets = report.sets.map((s) => (s.startsWith("@") ? `@${resolve(s.slice(1))}` : s));
+  const holding = report.entries.filter((e) => e.verdict === "real");
+  const seen = new Set<string>();
+  for (const [i, entry] of holding.entries()) {
+    if (seen.has(entry.key)) continue;
+    seen.add(entry.key);
+    if (entry.conflict) {
+      console.log(`left for a person: ${entry.key}\n    against the guidelines: ${entry.conflict}`);
+      continue;
+    }
+    console.log(`${entry.key}\n    ${await fix(repo, sets, reportFile, entry, i, option("budget") ?? "5")}`);
+  }
+}
