@@ -13,7 +13,7 @@ import { cloneState, type BoardState, type Change, type Problem, type PuzzleDefi
 import { findPuzzleByPzprId } from "../src/puzzles/registry.ts";
 import { BRIDGE, NONE, clueOf, drawnAt, firstOf, secondOf, type HashiProblem } from "../src/puzzles/hashi/model.ts";
 import type { HeyawakeProblem } from "../src/puzzles/heyawake/model.ts";
-import { bit, supported, trace, type ConstraintModel, type Fact, type Step, type TraceOptions } from "./discovery/engine.ts";
+import { bit, supported, trace, type ConstraintModel, type Fact, type LocalConstraint, type Step, type TraceOptions } from "./discovery/engine.ts";
 import { formOf } from "./discover.ts";
 import { hashiModel } from "./discovery/hashi.ts";
 import { heyawakeModel } from "./discovery/heyawake.ts";
@@ -175,16 +175,23 @@ const MAX_ALIKE = 200;
  * analysis had decided before it there: with the rule instances of the step, and, when it rests
  * on a relation or chain the analysis noted, with the same relation or chain and other rule
  * instances of the same kinds on it in place of the given ones, as a player who has seen the chain
- * would use it all along. Elements of the relations or chains themselves are left out, as deciding
- * them takes the chain down to one way, another conclusion, which easier techniques mostly reach
- * once the hint is applied.
+ * would use it all along, and with other rule instances of the same kind between two elements that
+ * rest on the same element as a given one. Elements of the relations or chains themselves are left
+ * out, as deciding them takes the chain down to one way, another conclusion, which easier
+ * techniques mostly reach once the hint is applied.
  */
 function alike(model: ConstraintModel, given: number, step: Step, masks: Uint8Array): Fact[] {
   const derived = step.constraints.filter((c) => c >= given);
   const on = new Set(derived.flatMap((c) => model.constraints[c].scope));
-  const slots = step.constraints
-    .filter((c) => c < given)
-    .map((c) => (derived.length === 0 ? [c] : model.constraints.flatMap((other, i) => (i < given && other.kind === model.constraints[c].kind && other.scope.some((e) => on.has(e)) ? [i] : []))));
+  const needed = new Set(step.needs.flat().map((f) => f.element));
+  const sameKind = (c: number, keep: (other: LocalConstraint) => boolean) => model.constraints.flatMap((other, i) => (i < given && other.kind === model.constraints[c].kind && keep(other) ? [i] : []));
+  // A rule instance between two elements tells what the one known decides of the other, so a player
+  // who sees it sees all the same rule decides from it; one among more is about them all at once.
+  const pair = (c: number) => {
+    const premises = model.constraints[c].scope.filter((e) => needed.has(e));
+    return model.constraints[c].scope.length === 2 && premises.length === 1 ? sameKind(c, (other) => other.scope.length === 2 && other.scope.includes(premises[0])) : [c];
+  };
+  const slots = step.constraints.filter((c) => c < given).map((c) => (derived.length === 0 ? pair(c) : sameKind(c, (other) => other.scope.some((e) => on.has(e)))));
   const found = new Map<number, number>();
   let tried = 0;
   const walk = (k: number, chosen: number[]) => {
@@ -236,7 +243,15 @@ export function rediscover(reading: Reading, inst: Instance, options: TraceOptio
   const form = hardest && kinds(hardest);
   const detail = hardest && (hardest.kind === "relate" ? [formOf(result.model, hardest, 0)] : [...new Set(hardest.ruledOut.flatMap((f, i) => (seen.has(`${f.element}:${f.value}`) ? [formOf(result.model, hardest, i)] : [])))]);
   const told = new Set(facts.map((f) => f.element));
-  const deciding = [...new Set(facts.map((f) => ruledBy.get(`${f.element}:${f.value}`)!.step))].map((step) => {
+  // What rules out the last value an element may not take decides it on the board; the others leave
+  // what the board cannot show, which a player knows without the hint's reasoning.
+  const last = new Map<number, Step>();
+  for (const f of facts) {
+    const step = ruledBy.get(`${f.element}:${f.value}`)!.step;
+    const known = last.get(f.element);
+    if (!known || result.steps.indexOf(step) > result.steps.indexOf(known)) last.set(f.element, step);
+  }
+  const deciding = [...new Set(last.values())].map((step) => {
     const found = alike(result.model, reading.model.constraints.length, step, masks);
     const out = new Map<number, number>();
     for (const f of found) out.set(f.element, (out.get(f.element) ?? 0) | bit(f.value));
