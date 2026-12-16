@@ -16,6 +16,21 @@ describe.each(boards())("hints on $name", (board) => {
     expect(problems).toEqual([]);
   });
 
+  // A letter naming a room may well cover cells another letter names within it, and `?` and the
+  // marks of assumptions and contradictions go over what letters name; two letters each naming
+  // the one place are what reads as two places.
+  it("give each place one letter", () => {
+    const problems = views.flatMap(({ hint, level, step, view }) => {
+      const lettered = view.highlights.filter((h) => h.label && /^[A-Z]$/.test(h.label));
+      const single = lettered.filter((h) => lettered.filter((o) => o.label === h.label).length === 1);
+      const labels = new Map<string, Set<string>>();
+      for (const h of single) labels.set(`${h.kind} ${h.index}`, (labels.get(`${h.kind} ${h.index}`) ?? new Set()).add(h.label!));
+      const at = `hint ${hint}, level ${level}${step !== undefined ? `, step ${step}` : ""}`;
+      return [...labels].filter(([, ls]) => ls.size > 1).map(([place, ls]) => `${at}: ${place} is labeled ${[...ls].join(" and ")}`);
+    });
+    expect(problems).toEqual([]);
+  });
+
   it("word counts and places as docs/hint-guidelines.md asks", () => {
     const problems = views.flatMap(({ view }) => [view.title, ...view.paragraphs].flatMap((t) => wordingProblems(plainText(board.def, t), FEW_WAYS)));
     expect([...new Set(problems)]).toEqual([]);

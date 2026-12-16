@@ -549,11 +549,13 @@ function pairHighlights(pairs: NamedPair[], role: Highlight["role"]): Highlight[
   return pairs.flatMap(({ pair, letter }) => labeled(letter, cellHighlights(pair, role)));
 }
 
-/** Highlights of the white cells split apart, labeled from the `first` letter on, and their names. */
-function splitWhites([a, b]: number[], first: number, role: Highlight["role"]) {
+/** Highlights of the white cells split apart, labeled from the `first` letter on unless `known` names them already, and their names. */
+function splitWhites(split: number[], first: number, role: Highlight["role"], known = new Map<number, string>()) {
+  let next = first;
+  const names = split.map((c) => known.get(c) ?? letter(next++));
   return {
-    highlights: [...labeled(letter(first), cellHighlights([a], role)), ...labeled(letter(first + 1), cellHighlights([b], role))],
-    names: `白マス ${letter(first)} と ${letter(first + 1)}`,
+    highlights: split.flatMap((c, i) => (known.has(c) ? [] : labeled(names[i], cellHighlights([c], role)))),
+    names: `白マス ${names[0]} と ${names[1]}`,
   };
 }
 
@@ -579,21 +581,27 @@ function explainCascade(cell: number, flat: number[]) {
     const pairs = causes.filter((c) => c.run === run).map(({ white, black }) => `${name(white)} と ${name(black)}`);
     return pairs.length === 1 ? `${pairs[0]} は、${whyOf(run)}ので、どちらかが黒マスです` : `${pairs.join("、")} は、それぞれ${whyOf(run)}ので、どちらかが黒マスです`;
   });
-  const steps: string[] = [];
-  for (const by of [...new Set(causes.map((c) => c.by))]) {
-    const whites = [...new Set(causes.filter((c) => c.by === by).map((c) => c.white))];
-    const madeBlack = (white: number) => causes.filter((c) => c.by === by && c.white === white).map((c) => name(c.black)).join(" と ");
-    steps.push(
-      whites.length === 1
-        ? `${name(by)} を黒マスにすると、${name(whites[0])} が白マスになるので、${madeBlack(whites[0])} が黒マスになります`
-        : `${name(by)} を黒マスにすると、${whites.map((w) => `${name(w)} が白マスになるので ${madeBlack(w)} が`).join("、")}黒マスになります`,
-    );
-  }
+  const [first, ...rest] = [...new Set(causes.map((c) => c.by))];
+  const blacksBy = (by: number) => causes.filter((c) => c.by === by).map((c) => name(c.black)).join(" と ");
+  const whites = [...new Set(causes.filter((c) => c.by === first).map((c) => c.white))];
+  const madeBlack = (white: number) => causes.filter((c) => c.by === first && c.white === white).map((c) => name(c.black)).join(" と ");
+  // The first step shows how a black cell carries over to a pair; the rest go the same way, so
+  // naming what each makes black is enough.
+  const steps =
+    first === undefined
+      ? []
+      : [
+          whites.length === 1
+            ? `${name(first)} を黒マスにすると、${name(whites[0])} が白マスになるので、${madeBlack(whites[0])} が黒マスになります`
+            : `${name(first)} を黒マスにすると、${whites.map((w) => `${name(w)} が白マスになるので ${madeBlack(w)} が`).join("、")}黒マスになります`,
+          ...(rest.length > 0 ? [`同じように、${rest.map((by) => `${name(by)} から ${blacksBy(by)}`).join("、")} が黒マスになります`] : []),
+        ];
   const named = [...names.keys()].filter((c) => c !== cell);
   return {
     sentences: [...reasons, ...steps],
     highlights: named.flatMap((c) => labeled(names.get(c)!, cellHighlights([c], "reason"))),
     letters: named.length,
+    names,
   };
 }
 
@@ -632,7 +640,7 @@ const pairWall = compiled(
   (_problem, { facts: [[x], causes, wallPairs, split] }, lookFor) => {
     const cascade = explainCascade(x, causes);
     const walls = namePairs(wallPairs, cascade.letters);
-    const whites = splitWhites(split, cascade.letters + walls.length, "reason");
+    const whites = splitWhites(split, cascade.letters + walls.length, "reason", cascade.names);
     const known = [...whyPairs(walls), ...wallOfNamedPairs(walls), ...cascade.sentences];
     const then = cascade.letters > 0 ? "すると" : "? を黒マスにすると、";
     const cut = walls.length > 0 ? "黒マスと組でできた壁で" : "斜めにつながった黒マスで";

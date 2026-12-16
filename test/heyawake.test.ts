@@ -229,6 +229,17 @@ describe("heyawake patterns", () => {
     expect(contradiction.message).toContain("この壁で白マス D と E が分断されています");
   });
 
+  it("tells the cascade past its first step by what each cell makes black", () => {
+    const problem = heyawake.decode(parsePzprUrl("?heyawake/8/8/71oe1gk518a0000f1vo0ss001h02i00")!);
+    const rows = ["..o..ooo", "..o..ooo", "..o..ooo", ".....ooo", "........", "........", "ooo..ooo", "ooo..ooo"];
+    const state = { cells: rows.flatMap((row) => [...row].map((ch) => (ch === "o" ? WHITE : 0))), edges: [], notes: [] };
+    const technique = heyawakeTechniques.find((t) => t.id === "heyawake.pair-wall")!;
+    const deduction = [...technique.find(problem, state)].find((d) => d.changes.some((ch) => ch.index === problem.grid.cell(4, 3)))!;
+    expect(deduction.message).toContain("? を黒マスにすると、A が白マスになるので B が、C が白マスになるので D が黒マスになります。同じように、B から F、F から H、H から J が黒マスになります。");
+    expect(deduction.message).toContain("白マス K と A が分断されてしまいます");
+    expect(deduction.reasons.filter((h) => h.label === "A")).toHaveLength(1);
+  });
+
   it("shades the border side middle of a 2x3 room with 3 on the border", () => {
     expect(deduce("heyawake.edge-2x3", ["bbbbb", "baaab", "baaab"], [-1, 3])).toEqual([".....", ".#o#.", ".o#o."]);
     expect(deduce("heyawake.edge-2x3", ["bbbb", "aabb", "aabb", "aabb", "cccc"], [-1, 3, -1])).toEqual(["....", "o#..", "#o..", "o#..", "...."]);
