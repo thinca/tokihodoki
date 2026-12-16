@@ -151,6 +151,9 @@ pub fn propagate<P: Puzzle>(p: &P, initial: &State, max_steps: i64, max_difficul
                 }
                 steps.push(effective);
                 progressed = true;
+                if p.broken(&state) {
+                    return Propagation { state, steps, contradiction: true };
+                }
                 if steps.len() as i64 >= max_steps {
                     break;
                 }

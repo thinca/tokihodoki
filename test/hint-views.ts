@@ -38,23 +38,31 @@ export interface ShownView {
   view: HintView;
 }
 
-/** Every level and step of every hint met while following the hints to the end. */
-export function* hintViews(board: Board, maxHints = 300): Generator<ShownView> {
+/** Every hint met while following the hints to the end, with the board it is given on. */
+export function* hintsOf(board: Board, maxHints = 300): Generator<{ index: number; hint: Hint; state: BoardState }> {
   const { def, problem } = board;
   const state: BoardState = { cells: board.state.cells.slice(), edges: board.state.edges.slice(), notes: board.state.notes.slice() };
   let lastMove = board.lastMove;
   for (let i = 0; i < maxHints; i++) {
     const hint: Hint = findHint(def, problem, state, { lastMove });
-    for (let level = 1; level <= hintLevels(hint); level++) {
-      const steps = hintSteps(hint, level);
-      for (let step = steps > 0 ? 0 : steps; step <= steps; step++) {
-        yield { board: board.name, hint: i, level, step: steps > 0 ? step : undefined, view: presentHint(def, problem, state, hint, level, steps > 0 ? step : undefined) };
-      }
-    }
+    yield { index: i, hint, state: { cells: state.cells.slice(), edges: state.edges.slice(), notes: state.notes.slice() } };
     const changes = hint.type === "deduction" ? hint.deduction.changes : hint.type === "hypothesis" ? hint.hypothesis.conclusion : null;
     if (!changes) return;
     for (const ch of changes) state[ch.layer][ch.index] = ch.value;
     lastMove = changes;
+  }
+}
+
+/** Every level and step of every hint met while following the hints to the end. */
+export function* hintViews(board: Board, maxHints = 300): Generator<ShownView> {
+  const { def, problem } = board;
+  for (const { index, hint, state } of hintsOf(board, maxHints)) {
+    for (let level = 1; level <= hintLevels(hint); level++) {
+      const steps = hintSteps(hint, level);
+      for (let step = steps > 0 ? 0 : steps; step <= steps; step++) {
+        yield { board: board.name, hint: index, level, step: steps > 0 ? step : undefined, view: presentHint(def, problem, state, hint, level, steps > 0 ? step : undefined) };
+      }
+    }
   }
 }
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FEW_WAYS } from "../src/puzzles/common.ts";
 import { puzzles } from "../src/puzzles/registry.ts";
-import { boards, hintViews, labelsIn, plainText, wordingProblems } from "./hint-views.ts";
+import { boards, hintViews, hintsOf, labelsIn, plainText, wordingProblems } from "./hint-views.ts";
 
 describe.each(boards())("hints on $name", (board) => {
   const views = [...hintViews(board)];
@@ -27,6 +27,22 @@ describe.each(boards())("hints on $name", (board) => {
       for (const h of single) labels.set(`${h.kind} ${h.index}`, (labels.get(`${h.kind} ${h.index}`) ?? new Set()).add(h.label!));
       const at = `hint ${hint}, level ${level}${step !== undefined ? `, step ${step}` : ""}`;
       return [...labels].filter(([, ls]) => ls.size > 1).map(([place, ls]) => `${at}: ${place} is labeled ${[...ls].join(" and ")}`);
+    });
+    expect(problems).toEqual([]);
+  });
+
+  it("end an assumption at the first contradiction its steps reach", () => {
+    const problems = [...hintsOf(board)].flatMap(({ index, hint, state }) => {
+      if (hint.type !== "hypothesis") return [];
+      const { assumption, steps } = hint.hypothesis;
+      const assumed = { cells: state.cells.slice(), edges: state.edges.slice(), notes: state.notes.slice() };
+      assumed[assumption.layer][assumption.index] = assumption.value;
+      const early = steps.slice(0, -1).findIndex((step) => {
+        for (const ch of step.changes) assumed[ch.layer][ch.index] = ch.value;
+        const contradiction = board.def.findContradiction(board.problem, assumed);
+        return contradiction !== null && !contradiction.cases;
+      });
+      return early < 0 ? [] : [`hint ${index}: contradiction after step ${early + 1} of ${steps.length}`];
     });
     expect(problems).toEqual([]);
   });

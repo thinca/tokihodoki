@@ -95,6 +95,8 @@ export function propagate<P extends Problem>(
         for (const ch of effective) state[ch.layer][ch.index] = ch.value;
         steps.push({ ...deduction, changes: effective });
         progressed = true;
+        const broken = def.findContradiction(problem, state);
+        if (broken) return { state, steps, contradiction: broken };
         if (steps.length >= maxSteps) break;
       }
       if (progressed) break;
@@ -537,9 +539,10 @@ function withObviousSteps<P extends Problem>(def: PuzzleDefinition<P>, problem: 
   const obvious = def.techniques.filter((t) => t.difficulty === easiest);
   const board = cloneState(state);
   const kept: Deduction[] = [];
+  let broken: Contradiction | null = null;
   const follow = (changes: Change[]) => {
     const queue = [changes];
-    while (queue.length > 0) {
+    while (queue.length > 0 && !broken) {
       const made = new Set(queue.shift()!.map(changeKey));
       for (const technique of obvious) {
         const following = [...technique.find(problem, board)].filter((d) => d.reasons.some((h) => made.has(elementKey(h.kind, h.index))));
@@ -548,6 +551,8 @@ function withObviousSteps<P extends Problem>(def: PuzzleDefinition<P>, problem: 
           if (pending.length === 0 || pending.some((ch) => conflictOf(board, ch))) continue;
           for (const ch of pending) board[ch.layer][ch.index] = ch.value;
           kept.push({ ...deduction, changes: pending });
+          broken = def.findContradiction(problem, board);
+          if (broken) return;
           queue.push(pending);
         }
       }
@@ -556,14 +561,16 @@ function withObviousSteps<P extends Problem>(def: PuzzleDefinition<P>, problem: 
   board[assumption.layer][assumption.index] = assumption.value;
   follow([assumption]);
   for (const step of steps) {
+    if (broken) break;
     const again = rederive(def, problem, board, step);
     if (!again) return hypothesis;
     if (again.changes.length === 0) continue;
     for (const ch of again.changes) board[ch.layer][ch.index] = ch.value;
     kept.push(again);
+    broken = def.findContradiction(problem, board);
     follow(again.changes);
   }
-  const contradiction = detectContradiction(def, problem, board);
+  const contradiction = broken ?? detectContradiction(def, problem, board);
   return contradiction ? { ...hypothesis, steps: kept, contradiction, hypotheticalState: board } : hypothesis;
 }
 
