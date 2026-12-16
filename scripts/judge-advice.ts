@@ -10,13 +10,13 @@ import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import Anthropic from "@anthropic-ai/sdk";
 
-interface FlagRecord {
+export interface FlagRecord {
   kind: "shared" | "more" | "long";
   line: string;
   cases: string[];
 }
 
-interface Verdict {
+export interface Verdict {
   verdict: "real" | "noise";
   reason: string;
   suggestion: string;
@@ -43,8 +43,7 @@ const SCHEMA = {
   additionalProperties: false,
 };
 
-const cli = process.argv.includes("--cli");
-const client = cli ? null! : new Anthropic();
+let client: Anthropic | null = null;
 
 function viaCli(content: string): Promise<Verdict | string> {
   const args = ["-p", "--model", "claude-opus-5-5", "--effort", "high", "--tools", "", "--system-prompt", SYSTEM, "--output-format", "json", "--json-schema", JSON.stringify(SCHEMA)];
@@ -58,9 +57,10 @@ function viaCli(content: string): Promise<Verdict | string> {
   });
 }
 
-async function judge(flag: FlagRecord): Promise<Verdict | string> {
+async function judge(flag: FlagRecord, cli: boolean): Promise<Verdict | string> {
   const content = [`指摘の種類: ${flag.kind}`, `解析器の指摘: ${flag.line.trim()}`, ...flag.cases.map((c, i) => `--- 例 ${i + 1} ---\n${c}`)].join("\n\n");
   if (cli) return viaCli(content);
+  client ??= new Anthropic();
   const response = await client.beta.messages.create({
     model: "claude-opus-5-5",
     max_tokens: 16000,
@@ -75,21 +75,33 @@ async function judge(flag: FlagRecord): Promise<Verdict | string> {
   return JSON.parse(text) as Verdict;
 }
 
-const flags = process.argv.slice(2).filter((a) => !a.startsWith("--")).flatMap((file) =>
-  readFileSync(file, "utf8")
+/** The verdict on each flag, or why there is none. */
+export async function judgeAll(flags: FlagRecord[], cli: boolean): Promise<(Verdict | string)[]> {
+  // A few at a time, as each CLI call is a process of its own.
+  const verdicts: (Verdict | string)[] = [];
+  for (let i = 0; i < flags.length; i += 4) verdicts.push(...(await Promise.all(flags.slice(i, i + 4).map((flag) => judge(flag, cli)))));
+  return verdicts;
+}
+
+export function readFlags(file: string): FlagRecord[] {
+  return readFileSync(file, "utf8")
     .split("\n")
     .filter((line) => line.trim())
-    .map((line) => JSON.parse(line) as FlagRecord),
-);
-// A few at a time, as each CLI call is a process of its own.
-const verdicts: (Verdict | string)[] = [];
-for (let i = 0; i < flags.length; i += 4) verdicts.push(...(await Promise.all(flags.slice(i, i + 4).map((flag) => judge(flag)))));
-for (const verdict of ["real", "noise"] as const) {
-  console.log(`\n${verdict}:`);
-  flags.forEach((flag, i) => {
+    .map((line) => JSON.parse(line) as FlagRecord);
+}
+
+/** The flags judged so, each with the reason and the fix. */
+export function verdictLines(flags: FlagRecord[], verdicts: (Verdict | string)[], verdict: Verdict["verdict"]): string[] {
+  return flags.flatMap((flag, i) => {
     const v = verdicts[i];
-    if (typeof v !== "string" && v.verdict === verdict) console.log(`  [${flag.kind}] ${flag.line.trim()}\n      ${v.reason}\n      → ${v.suggestion}`);
+    return typeof v !== "string" && v.verdict === verdict ? [`  [${flag.kind}] ${flag.line.trim()}\n      ${v.reason}\n      → ${v.suggestion}`] : [];
   });
 }
-const failed = flags.flatMap((flag, i) => (typeof verdicts[i] === "string" ? [`  [${flag.kind}] ${flag.line.trim()}: ${verdicts[i]}`] : []));
-if (failed.length) console.log(`\nnot judged:\n${failed.join("\n")}`);
+
+if (import.meta.main) {
+  const flags = process.argv.slice(2).filter((a) => !a.startsWith("--")).flatMap(readFlags);
+  const verdicts = await judgeAll(flags, process.argv.includes("--cli"));
+  for (const verdict of ["real", "noise"] as const) console.log([`\n${verdict}:`, ...verdictLines(flags, verdicts, verdict)].join("\n"));
+  const failed = flags.flatMap((flag, i) => (typeof verdicts[i] === "string" ? [`  [${flag.kind}] ${flag.line.trim()}: ${verdicts[i]}`] : []));
+  if (failed.length) console.log(`\nnot judged:\n${failed.join("\n")}`);
+}

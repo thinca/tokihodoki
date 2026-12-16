@@ -1,0 +1,116 @@
+/**
+ * Finds what the hints could do better with no one pointing it out: runs the analysis on each set
+ * of puzzles for all its suggestions (`rediscover.ts --advice --loose`), has Claude judge each
+ * (`judge-advice.ts`), and reports those that hold. Given the report of an earlier run, it tells
+ * which of those are gone, which are new, and which are left, to check a fix.
+ *
+ * With `--generate=<puzzle>:<size>:<count>`, it first makes that many new puzzles of the standard
+ * tier (`generate-samples.ts`) as a set of their own, kept beside the report, so that each run
+ * meets boards no one has looked at.
+ *
+ *   node scripts/find-improvements.ts [--cli] [--out=<report.json>] [--against=<report.json>] [--generate=<puzzle>:<size>:<count>]... url... | @file...
+ */
+import { execFile } from "node:child_process";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { availableParallelism, tmpdir } from "node:os";
+import { join } from "node:path";
+import { judgeAll, readFlags, verdictLines, type FlagRecord, type Verdict } from "./judge-advice.ts";
+
+export interface Report {
+  sets: string[];
+  entries: { key: string; kind: FlagRecord["kind"]; line: string; verdict: Verdict["verdict"] | "not judged"; reason: string; suggestion: string; conflict: string; cases: string[] }[];
+}
+
+/** What a suggestion is about, apart from how often and where it was seen, to match it across runs. */
+export function keyOf(flag: Pick<FlagRecord, "kind" | "line">): string {
+  const line = flag.line.trim();
+  if (flag.kind === "shared") return `shared:${line.split("\n")[0].trim()}`;
+  if (flag.kind === "more") return `more:${line.slice(0, line.indexOf(":"))}`;
+  const long = /^(.*?): \d+ chars against (.*?) \d+, .*, for (.*)$/.exec(line);
+  return long ? `long:${long[1]}>${long[2]}:${long[3]}` : `long:${line}`;
+}
+
+function run(args: string[], timeout = 0): Promise<string> {
+  return new Promise((resolve, reject) => execFile("node", args, { maxBuffer: 1 << 26, timeout }, (error, stdout) => (error ? reject(error) : resolve(stdout))));
+}
+
+/** Runs the tasks, as many at a time as there are processors. */
+async function inParallel(tasks: (() => Promise<unknown>)[]): Promise<void> {
+  const queue = [...tasks];
+  await Promise.all(Array.from({ length: Math.min(queue.length, availableParallelism()) }, async () => {
+    for (let task = queue.shift(); task; task = queue.shift()) await task();
+  }));
+}
+
+/** How long one try of the generator may take; some seeds take far longer than others. */
+const GENERATE_MS = 90_000;
+
+/** Puzzles of `spec` (`<puzzle>:<size>:<count>`) newly made, appended to `file` as a set. */
+async function generate(spec: string, file: string): Promise<void> {
+  const [puzzle, size, count] = spec.split(":");
+  const start = Date.now() >>> 0;
+  let made = 0;
+  // Twice as many tries as puzzles wanted, as a try may run out of time.
+  await inParallel(Array.from({ length: 2 * Number(count) }, (_, k) => async () => {
+    if (made >= Number(count)) return;
+    const seed = (start + k) >>> 0;
+    const url = await run(["scripts/generate-samples.ts", puzzle, size, size, "standard", String(seed)], GENERATE_MS).catch(() => "");
+    const line = url.split("\n").find((l) => l.startsWith(`${puzzle}/`));
+    if (line && made < Number(count)) {
+      made++;
+      appendFileSync(file, `${puzzle}\tgen${seed}\thttps://puzz.link/p?${line}\n`);
+    }
+  }));
+}
+
+/** The suggestions of the analysis on each set, run a few sets at a time. */
+async function flagsOf(sets: string[]): Promise<FlagRecord[]> {
+  const dir = mkdtempSync(join(tmpdir(), "find-improvements-"));
+  try {
+    const files = sets.map((_, i) => join(dir, `${i}.jsonl`));
+    await inParallel(sets.map((set, i) => () => run(["scripts/rediscover.ts", "--relate=2", "--advice", "--loose", `--flags=${files[i]}`, set])));
+    return files.flatMap((file) => readFlags(file));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+if (import.meta.main) {
+  const args = process.argv.slice(2);
+  const option = (name: string) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+  const sets = args.filter((a) => !a.startsWith("--"));
+  const out = option("out");
+  const specs = args.filter((a) => a.startsWith("--generate=")).map((a) => a.slice("--generate=".length));
+  if (specs.length && !out) throw new Error("--generate keeps the puzzles beside the report, so --out is needed");
+  for (const [i, spec] of specs.entries()) {
+    const file = `${out}.${i}.puzzles.txt`;
+    writeFileSync(file, "");
+    await generate(spec, file);
+    sets.push(`@${file}`);
+  }
+  const flags = await flagsOf(sets);
+  const verdicts = await judgeAll(flags, args.includes("--cli"));
+  const report: Report = {
+    sets,
+    entries: flags.map((flag, i) => {
+      const v = verdicts[i];
+      return typeof v === "string"
+        ? { key: keyOf(flag), kind: flag.kind, line: flag.line.trim(), verdict: "not judged", reason: v, suggestion: "", conflict: "", cases: flag.cases }
+        : { key: keyOf(flag), kind: flag.kind, line: flag.line.trim(), ...v, cases: flag.cases };
+    }),
+  };
+  console.log(`${flags.length} suggestions of the analysis, ${report.entries.filter((e) => e.verdict === "real").length} judged to hold:`);
+  console.log(verdictLines(flags, verdicts, "real").join("\n"));
+  const failed = report.entries.filter((e) => e.verdict === "not judged");
+  if (failed.length) console.log(`\nnot judged:\n${failed.map((e) => `  [${e.kind}] ${e.line}: ${e.reason}`).join("\n")}`);
+  const against = option("against");
+  if (against) {
+    const real = (r: Report) => new Set(r.entries.filter((e) => e.verdict === "real").map((e) => e.key));
+    const [before, after] = [real(JSON.parse(readFileSync(against, "utf8")) as Report), real(report)];
+    const list = (keys: string[]) => (keys.length ? keys.map((k) => `  ${k}`).join("\n") : "  (none)");
+    console.log(`\ngone since ${against}:\n${list([...before].filter((k) => !after.has(k)))}`);
+    console.log(`new:\n${list([...after].filter((k) => !before.has(k)))}`);
+    console.log(`left:\n${list([...after].filter((k) => before.has(k)))}`);
+  }
+  if (out) writeFileSync(out, `${JSON.stringify(report, null, 2)}\n`);
+}

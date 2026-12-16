@@ -504,7 +504,7 @@ if (import.meta.main) {
     maxRelateLevel: Number(option("relate") ?? 0),
   };
   const instances: Instance[] = [];
-  const readings = new Map<string, { reading: Reading; def: PuzzleDefinition<Problem>; problem: Problem }>();
+  const readings = new Map<string, { reading: Reading; def: PuzzleDefinition<Problem>; problem: Problem; url: string }>();
   for (const { name, url } of targetsOf(args.filter((a) => !a.startsWith("--")))) {
     const parsed = parsePzprUrl(url);
     const def = parsed && findPuzzleByPzprId(parsed.pid);
@@ -512,7 +512,7 @@ if (import.meta.main) {
     const problem = def.decode(parsed);
     const reading = readingOf(parsed.pid, problem);
     if (!reading) continue;
-    readings.set(name, { reading, def: def as PuzzleDefinition<Problem>, problem });
+    readings.set(name, { reading, def: def as PuzzleDefinition<Problem>, problem, url });
     instances.push(...instancesOf(def, problem, name, 20000));
   }
   const tally = new Map<string, { total: number; found: number; used: number; by: Map<string, number>; forms: Map<string, number> }>();
@@ -581,7 +581,7 @@ if (import.meta.main) {
         });
         return [
           `technique: ${nameOf(inst.technique)}`,
-          `puzzle: ${inst.puzzle}`,
+          `puzzle: ${inst.puzzle} (${readings.get(inst.puzzle)!.url})`,
           `board before the hint (? marks what the hint decides${cells ? ", + what the analysis says the same reasoning decides too" : ""}):`,
           reading.draw(inst.state, marks),
           `the hint decides (? in the hint): ${decided.map((e) => reading.name(e)).join(" ")}`,
