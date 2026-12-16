@@ -1,0 +1,95 @@
+/**
+ * Asks Claude whether each suggestion of `rediscover.ts --advice --flags=<file>` holds for a
+ * player, from the boards and hints it rests on, and tells those that hold apart from the noise.
+ *
+ * With `--cli`, it asks through the Claude Code CLI (`claude -p`) under its login instead of the API.
+ *
+ *   node scripts/judge-advice.ts [--cli] <flags file>...
+ */
+import { execFile } from "node:child_process";
+import { readFileSync } from "node:fs";
+import Anthropic from "@anthropic-ai/sdk";
+
+interface FlagRecord {
+  kind: "shared" | "more" | "long";
+  line: string;
+  cases: string[];
+}
+
+interface Verdict {
+  verdict: "real" | "noise";
+  reason: string;
+  suggestion: string;
+}
+
+const SYSTEM = `あなたはペンシルパズルのヒントアプリの開発を手伝うレビュアーです。アプリは手筋ごとにヒントを出し、ヒントは盤面上の要素を A・B などのラベルで、決まる要素を ? で示しながら、推論を日本語の文で説明します。
+
+ヒントの改善点を探す解析器が、制約モデルでヒントの推論をたどり直した結果から、次の 3 種類の指摘を出します。解析器は推論の形を機械的に比べるので、プレイヤーには別の推論に見えるものを同じとみなしたり、たまたま形が合っただけのものを拾ったりします。あなたの仕事は、示された盤面とヒントを読み、指摘がプレイヤーにとって本当に改善点か（real）、解析器の雑音か（noise）を判定することです。
+
+- more（同じ推論で決まるマスのまとめ）: ヒントが決める要素（盤面の ?）のほかに、同じ推論で決まると解析器が言う要素（盤面の +）がある、という指摘です。そのヒントの推論を理解したプレイヤーが、同じ理由のまま + も決まると自然に気づくなら real です。たとえば、同じ連鎖・同じ橋・同じ部屋の置き方から、ヒントと同じ理屈で + も決まる場合です。+ が別の手がかり（別の島や部屋の数字など）から決まる場合、ヒントの推論に手順を足さないと決まらない場合、ずっと易しい別の手筋で決まるだけの場合は noise です。+ をあとで決めるヒントも参考に示します。
+- shared（同じ原理の手筋）: 別々の手筋のヒントが、解析器では同じ形の推論になった、という指摘です。プレイヤーから見ても同じ原理で、一方を他方の一例として説明したり統合したりすると理解が深まるなら real です。解析器の抽象化でたまたま形が一致しただけで、プレイヤーの考え方が違うなら noise です。
+- long（長すぎる説明）: 同じ形の推論について、ある手筋のヒントが別の手筋のヒントよりずっと長い、という指摘です。長い方が同じことを冗長に言っている（言い換えの繰り返し、一文で言えることを分けている、不要な前置きがある）なら real です。長い方がより多くの推論を説明する必要があって長いなら noise です。
+
+判定は、示された盤面とヒントの文だけを根拠にしてください。reason には、判定の決め手を、盤面の位置やヒントの文を引いて日本語で簡潔に書いてください。suggestion には、real ならヒントをどう直すとよいかを日本語で 1〜2 文で、noise なら解析器がどういう場合を指摘しないようにするとよいかを日本語で 1〜2 文で書いてください。`;
+
+const SCHEMA = {
+  type: "object",
+  properties: {
+    verdict: { type: "string", enum: ["real", "noise"] },
+    reason: { type: "string" },
+    suggestion: { type: "string" },
+  },
+  required: ["verdict", "reason", "suggestion"],
+  additionalProperties: false,
+};
+
+const cli = process.argv.includes("--cli");
+const client = cli ? null! : new Anthropic();
+
+function viaCli(content: string): Promise<Verdict | string> {
+  const args = ["-p", "--model", "claude-opus-5-5", "--effort", "high", "--tools", "", "--system-prompt", SYSTEM, "--output-format", "json", "--json-schema", JSON.stringify(SCHEMA)];
+  return new Promise((resolve) => {
+    const child = execFile("claude", args, { maxBuffer: 1 << 26 }, (error, stdout) => {
+      if (error) return resolve(`failed: ${error.message}`);
+      const result = JSON.parse(stdout) as { is_error: boolean; result: string; structured_output?: Verdict };
+      resolve(result.is_error || !result.structured_output ? `failed: ${result.result}` : result.structured_output);
+    });
+    child.stdin!.end(content);
+  });
+}
+
+async function judge(flag: FlagRecord): Promise<Verdict | string> {
+  const content = [`指摘の種類: ${flag.kind}`, `解析器の指摘: ${flag.line.trim()}`, ...flag.cases.map((c, i) => `--- 例 ${i + 1} ---\n${c}`)].join("\n\n");
+  if (cli) return viaCli(content);
+  const response = await client.beta.messages.create({
+    model: "claude-opus-5-5",
+    max_tokens: 16000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    output_config: { effort: "high", format: { type: "json_schema", schema: SCHEMA } },
+    system: SYSTEM,
+    messages: [{ role: "user", content }],
+  });
+  if (response.stop_reason === "refusal") return `refused: ${response.stop_details?.explanation ?? ""}`;
+  const text = response.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
+  return JSON.parse(text) as Verdict;
+}
+
+const flags = process.argv.slice(2).filter((a) => !a.startsWith("--")).flatMap((file) =>
+  readFileSync(file, "utf8")
+    .split("\n")
+    .filter((line) => line.trim())
+    .map((line) => JSON.parse(line) as FlagRecord),
+);
+// A few at a time, as each CLI call is a process of its own.
+const verdicts: (Verdict | string)[] = [];
+for (let i = 0; i < flags.length; i += 4) verdicts.push(...(await Promise.all(flags.slice(i, i + 4).map((flag) => judge(flag)))));
+for (const verdict of ["real", "noise"] as const) {
+  console.log(`\n${verdict}:`);
+  flags.forEach((flag, i) => {
+    const v = verdicts[i];
+    if (typeof v !== "string" && v.verdict === verdict) console.log(`  [${flag.kind}] ${flag.line.trim()}\n      ${v.reason}\n      → ${v.suggestion}`);
+  });
+}
+const failed = flags.flatMap((flag, i) => (typeof verdicts[i] === "string" ? [`  [${flag.kind}] ${flag.line.trim()}: ${verdicts[i]}`] : []));
+if (failed.length) console.log(`\nnot judged:\n${failed.join("\n")}`);

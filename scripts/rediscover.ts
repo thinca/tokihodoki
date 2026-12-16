@@ -4,8 +4,9 @@
  * something are collected, and the analysis is run from each until it rules out the same values.
  * Told per technique: how often it gets there, in one step or more, and by what kind of step.
  *
- *   node scripts/rediscover.ts [--per=30] [--level=3] [--global-level=2] [--count=0] [--packing] [--branch=0] [--eliminate] [--relate=0] [--scope=12] [--global-scope=8] [--only=<id,...>] [--misses] [--details] [--advice] url... | @file...
+ *   node scripts/rediscover.ts [--per=30] [--level=3] [--global-level=2] [--count=0] [--packing] [--branch=0] [--eliminate] [--relate=0] [--scope=12] [--global-scope=8] [--only=<id,...>] [--misses] [--details] [--advice [--loose] [--flags=<file>]] url... | @file...
  */
+import { writeFileSync } from "node:fs";
 import "../src/core/native-node.ts";
 import { chooseDeduction, findHypothesis } from "../src/core/engine.ts";
 import { parsePzprUrl } from "../src/core/pzpr-url.ts";
@@ -28,6 +29,23 @@ interface Reading {
   facts(change: Change): Fact[];
   /** Whether the board can show what is left of an element, so that a hint can decide it; always when not given. */
   shows?(mask: number): boolean;
+  /** Where an element is, for a reader of the board. */
+  name(element: number): string;
+  /** The board as text, with a mark after the elements given one. */
+  draw(state: BoardState, marks: Map<number, string>): string;
+}
+
+const cellName = (problem: Problem, cell: number) => {
+  const { r, c } = problem.grid.cellPosition(cell);
+  return `r${r + 1}c${c + 1}`;
+};
+
+/** Rows of cells as text, each cell its own text and the mark of the element on it if any. */
+function cellRows(problem: Problem, text: (cell: number) => string, mark: (cell: number) => string): string {
+  const { rows, cols } = problem.grid;
+  const header = `    ${Array.from({ length: cols }, (_, c) => String(c + 1).padEnd(3)).join("")}`;
+  const lines = Array.from({ length: rows }, (_, r) => `${String(r + 1).padStart(3)} ${Array.from({ length: cols }, (_, c) => (text(problem.grid.cell(r, c)) + mark(problem.grid.cell(r, c))).padEnd(3)).join("")}`);
+  return [header, ...lines].join("\n");
 }
 
 export function readingOf(pid: string, problem: Problem): Reading | null {
@@ -38,6 +56,17 @@ export function readingOf(pid: string, problem: Problem): Reading | null {
       model,
       masks: (state) => Uint8Array.from(state.cells, (v) => (v === 1 ? bit(1) : v === 2 ? bit(0) : 3)),
       facts: (ch) => (ch.layer === "cells" && ch.value !== 0 ? [{ element: ch.index, value: ch.value === 1 ? 0 : 1 }] : []),
+      name: (element) => cellName(problem, element),
+      draw: (state, marks) => {
+        const hey = problem as HeyawakeProblem;
+        const clue = (cell: number) => {
+          const room = hey.rooms[hey.roomOf[cell]];
+          return room.top !== cell || room.clue === -1 ? "" : room.clue === -2 ? "?" : String(room.clue);
+        };
+        const rooms = cellRows(problem, (cell) => String(hey.roomOf[cell]), () => "");
+        const board = cellRows(problem, (cell) => `${state.cells[cell] === 1 ? "#" : state.cells[cell] === 2 ? "." : "_"}${clue(cell)}`, (cell) => marks.get(cell) ?? "");
+        return `rooms by number:\n${rooms}\ncells (# black, . white, _ undecided; a number is the room's clue):\n${board}`;
+      },
     };
   }
   if (["akari", "lightup", "bijutsukan"].includes(pid)) {
@@ -51,12 +80,26 @@ export function readingOf(pid: string, problem: Problem): Reading | null {
         if (ch.layer !== "cells" || element === undefined || ch.value === 0) return [];
         return [{ element, value: ch.value === 1 ? 0 : 1 }];
       },
+      name: (element) => cellName(problem, model.cells[element]),
+      draw: (state, marks) => {
+        const light = problem as LightUpProblem;
+        const text = (cell: number) => {
+          const clue = light.clues[cell];
+          if (clue !== -1) return clue === -2 ? "X" : String(clue);
+          return state.cells[cell] === 1 ? "*" : state.cells[cell] === 2 ? "." : "_";
+        };
+        const mark = (cell: number) => {
+          const element = model.elementOf.get(cell);
+          return element === undefined ? "" : (marks.get(element) ?? "");
+        };
+        return `cells (X a black cell, a number a black cell with a number, * a light, . no light, _ undecided):\n${cellRows(problem, text, mark)}`;
+      },
     };
   }
   if (pid === "hashikake") {
     const hashi = problem as HashiProblem;
     const model = hashiModel(hashi);
-    return {
+    const reading: Reading = {
       model,
       masks: (state) =>
         Uint8Array.from(hashi.links, (_, l) => {
@@ -77,7 +120,29 @@ export function readingOf(pid: string, problem: Problem): Reading | null {
         return second ? [{ element: link, value: 0 }, { element: link, value: 1 }] : [{ element: link, value: 0 }];
       },
       shows: (mask) => [bit(0), bit(2), bit(1) | bit(2), 7].includes(mask),
+      name: (element) => {
+        const link = hashi.links[element];
+        return `${cellName(problem, hashi.islands[link.from])}-${cellName(problem, hashi.islands[link.to])}`;
+      },
+      draw: (state, marks) => {
+        const lines = hashi.links.map((link, l) => {
+          const first = state.edges[firstOf(l)];
+          const shown = first === NONE ? "none" : first !== BRIDGE ? "undecided" : state.edges[secondOf(l)] === BRIDGE ? "2 bridges" : state.edges[secondOf(l)] === NONE ? "1 bridge" : "1 or 2 bridges";
+          const crossing = hashi.crossingsOf[l].length ? `, crosses ${hashi.crossingsOf[l].map((x) => `L${x}`).join(" ")}` : "";
+          return `  L${l} ${link.horizontal ? "horizontal" : "vertical"} ${reading.name(l)}: ${shown}${crossing}${marks.has(l) ? ` ${marks.get(l)}` : ""}`;
+        });
+        const text = (cell: number) => {
+          const island = hashi.islandAt[cell];
+          if (island >= 0) return hashi.clues[cell] === -2 ? "?" : String(hashi.clues[cell]);
+          const l = hashi.links.findIndex((link, k) => link.cells.includes(cell) && state.edges[firstOf(k)] === BRIDGE);
+          if (l < 0) return ".";
+          const double = state.edges[secondOf(l)] === BRIDGE;
+          return hashi.links[l].horizontal ? (double ? "=" : "-") : double ? "H" : "|";
+        };
+        return `islands (numbers) and drawn bridges (- = | H):\n${cellRows(problem, text, () => "")}\nlinks:\n${lines.join("\n")}`;
+      },
     };
+    return reading;
   }
   return null;
 }
@@ -92,6 +157,8 @@ export interface Instance {
   reasons: string[];
   /** What techniques easier than the hint's decide on the board right after it is applied. */
   easierAfter: Change[];
+  /** The elements the hint names by a label. */
+  labels: { label: string; layer: "cells" | "edges"; index: number }[];
 }
 
 /** The boards where the hints decide something by a technique, along the hints through the puzzle. */
@@ -113,7 +180,7 @@ export function instancesOf<P extends Problem>(def: PuzzleDefinition<P>, problem
       const after = state;
       const easier = def.techniques.filter((t) => t.difficulty < chosen.technique.difficulty);
       const easierAfter = easier.flatMap((t) => [...t.find(problem, after)].flatMap((d) => d.changes.filter((ch) => after[ch.layer][ch.index] === 0)));
-      found.push({ puzzle, technique: step.techniqueId, state: before, changes: step.changes, message: step.message, reasons: step.reasons.map((h) => `${h.kind}:${h.index}`), easierAfter });
+      found.push({ puzzle, technique: step.techniqueId, state: before, changes: step.changes, message: step.message, reasons: step.reasons.map((h) => `${h.kind}:${h.index}`), easierAfter, labels: step.reasons.flatMap((h) => (h.label ? [{ label: h.label, layer: h.kind === "edge" ? ("edges" as const) : ("cells" as const), index: h.index }] : [])) });
       lastMove = step.changes;
       if (def.check(problem, state).solved) break;
       continue;
@@ -294,6 +361,7 @@ export function leftOf(
   records: { inst: Instance; outcome: Outcome }[],
   sequence: Instance[],
   elementsOf: (puzzle: string, change: Change) => number[],
+  loose = false,
 ): Map<string, { inst: Instance; cells: number[] }[]> {
   // Keeping the board connected comes into a technique's reasoning where it matters and not
   // elsewhere, which makes no other way of its own.
@@ -320,6 +388,7 @@ export function leftOf(
     const following = sequence.filter((i) => i.puzzle === inst.puzzle);
     const at = following.indexOf(inst);
     const left = (cell: number, chained: boolean) => {
+      if (loose) return true;
       const next = following.findIndex((i, k) => k > at && i.changes.some((ch) => elementsOf(i.puzzle, ch).includes(cell)));
       if (next < 0) return true;
       // What an easier technique decides right after the hint is no matter, however late the hints show it.
@@ -330,11 +399,21 @@ export function leftOf(
       if (following[next].technique === inst.technique && following[next].reasons.some((r) => inst.reasons.includes(r))) return true;
       return chained && next - at > FOLLOW_UP;
     };
-    const steps = (outcome.deciding ?? []).filter((step) => step.chained || way(step.kinds) === usualKinds.get(inst.technique));
+    const steps = (outcome.deciding ?? []).filter((step) => loose || step.chained || way(step.kinds) === usualKinds.get(inst.technique));
     const cells = [...new Set(steps.flatMap((step) => step.more.filter((f) => left(f.element, step.chained)).map((f) => f.element)))];
     if (cells.length) flagged.set(inst.technique, [...(flagged.get(inst.technique) ?? []), { inst, cells }]);
   }
   return flagged;
+}
+
+/** Hints shown per technique for a suggestion, for telling whether it holds. */
+const EXAMPLES = 2;
+
+/** A suggestion of `adviceOf`, with hints it rests on: those deciding less, with the cells left, or those of each technique sharing a form. */
+export interface Flag {
+  kind: "shared" | "more" | "long";
+  line: string;
+  cases: { inst: Instance; cells?: number[] }[];
 }
 
 /**
@@ -348,15 +427,17 @@ export function adviceOf(
   elementsOf: (puzzle: string, change: Change) => number[],
   nameOf: (id: string) => string,
   principlesOf: (id: string) => string[],
-): string[] {
+  loose = false,
+): { lines: string[]; flags: Flag[] } {
   const lines: string[] = [];
+  const flags: Flag[] = [];
   const totals = new Map<string, number>();
   for (const { inst } of records) totals.set(inst.technique, (totals.get(inst.technique) ?? 0) + 1);
-  const byForm = new Map<string, Map<string, { length: number; used: number; combined: boolean }[]>>();
+  const byForm = new Map<string, Map<string, { inst: Instance; length: number; used: number; combined: boolean }[]>>();
   for (const { inst, outcome } of records) {
     for (const form of new Set(outcome.detail ?? [])) {
-      const byTechnique = byForm.get(form) ?? new Map<string, { length: number; used: number; combined: boolean }[]>();
-      const hint = { length: inst.message.length, used: outcome.used, combined: outcome.form?.includes("+") ?? false };
+      const byTechnique = byForm.get(form) ?? new Map<string, { inst: Instance; length: number; used: number; combined: boolean }[]>();
+      const hint = { inst, length: inst.message.length, used: outcome.used, combined: outcome.form?.includes("+") ?? false };
       byTechnique.set(inst.technique, [...(byTechnique.get(inst.technique) ?? []), hint]);
       byForm.set(form, byTechnique);
     }
@@ -382,26 +463,29 @@ export function adviceOf(
   lines.push("", "the same reasoning told by several techniques (one principle to explain them by?):");
   for (const [form, byTechnique] of shared.filter(([, byTechnique]) => !told(byTechnique))) {
     lines.push(`  ${form}`, `      ${[...byTechnique].map(([id, hints]) => `${nameOf(id)} ${hints.length}/${totals.get(id)} (hint ${median(hints.map((h) => h.length))} chars, ${median(hints.map((h) => h.used))} steps)`).join(", ")}`);
+    flags.push({ kind: "shared", line: lines.slice(-2).join("\n"), cases: [...byTechnique.values()].flatMap((hints) => hints.slice(0, EXAMPLES).map((h) => ({ inst: h.inst }))) });
   }
   lines.push("", "hints deciding less than their reasoning does (decide those cells in the same hint?):");
-  for (const [id, found] of leftOf(records, sequence, elementsOf)) {
+  for (const [id, found] of leftOf(records, sequence, elementsOf, loose)) {
     const first = found[0];
     const told = [...new Set(first.inst.changes.flatMap((ch) => elementsOf(first.inst.puzzle, ch)))];
     lines.push(`  ${nameOf(id)}: ${found.length}/${totals.get(id)}, ${median(found.map((f) => f.cells.length))} more each; e.g. ${first.inst.puzzle}: decides ${told.join(" ")}, also ${first.cells.join(" ")}`);
+    flags.push({ kind: "more", line: lines.at(-1)!, cases: found.slice(0, EXAMPLES) });
   }
   lines.push("", "hints much longer than another technique's for the same reasoning (explain it the shorter way?):");
   for (const [form, byTechnique] of shared) {
     const medians = [...byTechnique].map(([id, hints]) => ({ id, length: median(hints.map((h) => h.length)), used: median(hints.map((h) => h.used)) }));
     for (const long of medians) {
       for (const short of medians) {
-        if (long.length >= LONG_RATIO * short.length * Math.max(1, long.used / short.used)) {
+        if (long.length >= LONG_RATIO * short.length * (loose ? 1 : Math.max(1, long.used / short.used))) {
           lines.push(`  ${nameOf(long.id)}: ${long.length} chars against ${nameOf(short.id)} ${short.length}, resting on ${long.used} and ${short.used} steps, for ${form}`);
+          flags.push({ kind: "long", line: lines.at(-1)!, cases: [long.id, short.id].flatMap((id) => byTechnique.get(id)!.slice(0, EXAMPLES).map((h) => ({ inst: h.inst }))) });
           break;
         }
       }
     }
   }
-  return lines;
+  return { lines, flags };
 }
 
 if (import.meta.main) {
@@ -420,7 +504,7 @@ if (import.meta.main) {
     maxRelateLevel: Number(option("relate") ?? 0),
   };
   const instances: Instance[] = [];
-  const readings = new Map<string, { reading: Reading; def: PuzzleDefinition<Problem> }>();
+  const readings = new Map<string, { reading: Reading; def: PuzzleDefinition<Problem>; problem: Problem }>();
   for (const { name, url } of targetsOf(args.filter((a) => !a.startsWith("--")))) {
     const parsed = parsePzprUrl(url);
     const def = parsed && findPuzzleByPzprId(parsed.pid);
@@ -428,7 +512,7 @@ if (import.meta.main) {
     const problem = def.decode(parsed);
     const reading = readingOf(parsed.pid, problem);
     if (!reading) continue;
-    readings.set(name, { reading, def: def as PuzzleDefinition<Problem> });
+    readings.set(name, { reading, def: def as PuzzleDefinition<Problem>, problem });
     instances.push(...instancesOf(def, problem, name, 20000));
   }
   const tally = new Map<string, { total: number; found: number; used: number; by: Map<string, number>; forms: Map<string, number> }>();
@@ -475,6 +559,38 @@ if (import.meta.main) {
     const nameOf = (id: string) => anyDef?.techniques.find((x) => x.id === id)?.name ?? id;
     const elementsOf = (puzzle: string, change: Change) => readings.get(puzzle)!.reading.facts(change).map((f) => f.element);
     const principlesOf = (id: string) => [id, ...(anyDef?.techniques.find((x) => x.id === id)?.principles ?? [])];
-    for (const line of adviceOf(records, instances, elementsOf, nameOf, principlesOf)) console.log(line);
+    const { lines, flags } = adviceOf(records, instances, elementsOf, nameOf, principlesOf, args.includes("--loose"));
+    for (const line of lines) console.log(line);
+    const out = option("flags");
+    if (out) {
+      const describe = ({ inst, cells }: Flag["cases"][number]) => {
+        const { reading, problem } = readings.get(inst.puzzle)!;
+        const decided = [...new Set(inst.changes.flatMap((ch) => elementsOf(inst.puzzle, ch)))];
+        const marks = new Map<number, string>([...decided.map((e) => [e, "?"] as const), ...(cells ?? []).map((e) => [e, "+"] as const)]);
+        const named = (layer: "cells" | "edges", index: number) => {
+          const element = reading.facts({ layer, index, value: 2 })[0]?.element;
+          return element === undefined ? cellName(problem, index) : reading.name(element);
+        };
+        const labels = new Map<string, string[]>();
+        for (const { label, layer, index } of inst.labels) labels.set(label, [...(labels.get(label) ?? []), named(layer, index)]);
+        const following = instances.filter((i) => i.puzzle === inst.puzzle);
+        const at = following.indexOf(inst);
+        const later = (cells ?? []).map((e) => {
+          const next = following.findIndex((i, k) => k > at && i.changes.some((ch) => elementsOf(i.puzzle, ch).includes(e)));
+          return next < 0 ? `  ${reading.name(e)}: no later hint decides it` : `  ${reading.name(e)}: decided ${next - at} hints later by ${nameOf(following[next].technique)}: ${following[next].message}`;
+        });
+        return [
+          `technique: ${nameOf(inst.technique)}`,
+          `puzzle: ${inst.puzzle}`,
+          `board before the hint (? marks what the hint decides${cells ? ", + what the analysis says the same reasoning decides too" : ""}):`,
+          reading.draw(inst.state, marks),
+          `the hint decides (? in the hint): ${decided.map((e) => reading.name(e)).join(" ")}`,
+          ...[...labels].map(([label, names]) => `${label} in the hint: ${[...new Set(names)].join(" ")}`),
+          `hint: ${inst.message}`,
+          ...(cells ? ["the elements marked +, and the hint that decides each later:", ...later] : []),
+        ].join("\n");
+      };
+      writeFileSync(out, flags.map((flag) => `${JSON.stringify({ kind: flag.kind, line: flag.line, cases: flag.cases.map(describe) })}\n`).join(""));
+    }
   }
 }
