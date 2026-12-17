@@ -145,10 +145,17 @@ export function transcript(puzzle: Puzzle, index: number, state: BoardState, las
     `shared board: ?${query}#${encodeBoard(def, problem, state, lastMove, { level: hintLevels(hint) })}`,
     ...(reading ? ["board before the hint (? marks what the hint decides):", reading.draw(state, marks)] : []),
   ];
+  const placed = hint.type === "hypothesis" ? hint.hypothesis.steps.length : 0;
+  // A case of the contradiction shows its own board, which no step of the hypothesis puts.
+  const differences = (from: BoardState, to: BoardState) =>
+    (["cells", "edges"] as const).flatMap((layer) => to[layer].flatMap((value, index) => (value === from[layer][index] ? [] : [{ layer, index, value }])));
   for (let level = 1; level <= hintLevels(hint); level++) {
     const steps = hintSteps(hint, level);
+    let afterSteps: BoardState | undefined;
     for (let step = steps > 0 ? 0 : steps; step <= steps; step++) {
       const view = presentHint(def, problem, state, hint, level, steps > 0 ? step : undefined);
+      if (step === placed) afterSteps = view.hypotheticalState;
+      const shown = step > placed && afterSteps && view.hypotheticalState ? told(differences(afterSteps, view.hypotheticalState)) : "";
       const labels = new Map<string, string[]>();
       for (const h of view.highlights) if (h.label) labels.set(h.label, [...(labels.get(h.label) ?? []), nameOf(layerOf(h), h.index)]);
       lines.push(
@@ -156,7 +163,8 @@ export function transcript(puzzle: Puzzle, index: number, state: BoardState, las
         `[level ${level}${steps > 0 ? `, step ${step} of ${steps}` : ""}] ${plain(def, view.title)}`,
         ...view.paragraphs.map((p) => plain(def, p)),
         ...(labels.size ? [`labels: ${[...labels].map(([label, at]) => `${label}=${[...new Set(at)].join(" ")}`).join(", ")}`] : []),
-        ...(hint.type === "hypothesis" && steps > 0 && step > 0 && step <= hint.hypothesis.steps.length ? [`the step puts on the board: ${told(hint.hypothesis.steps[step - 1].changes)}`] : []),
+        ...(hint.type === "hypothesis" && steps > 0 && step > 0 && step <= placed ? [`the step puts on the board: ${told(hint.hypothesis.steps[step - 1].changes)}`] : []),
+        ...(shown ? [`the case shows on the board: ${shown}`] : []),
       );
     }
   }
