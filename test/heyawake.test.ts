@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Grid } from "../src/core/grid.ts";
-import { BLACK, WHITE, createHeyawakeProblem, decodeHeyawake, encodeHeyawake } from "../src/puzzles/heyawake/model.ts";
+import { BLACK, WHITE, createHeyawakeProblem, decodeHeyawake, encodeHeyawake, type HeyawakeProblem } from "../src/puzzles/heyawake/model.ts";
 import { heyawakeTechniques } from "../src/puzzles/heyawake/techniques.ts";
 import { assessAssumption, chooseDeduction, findHint, followAssessment, hintFromHypothesis, propagate, solve } from "../src/core/engine.ts";
 import { parsePzprUrl } from "../src/core/pzpr-url.ts";
@@ -398,6 +398,23 @@ it("puts no ! over a contradiction whose places its message names by letters", (
   expect(view.highlights.filter((h) => h.label === "!")).toEqual([]);
   expect(view.highlights.filter((h) => h.label === "H").map((h) => h.index)).toEqual([9, 25]);
   expect(view.paragraphs.some((p) => typeof p === "string" && p.startsWith("矛盾: H、B は"))).toBe(true);
+});
+
+it("counts the ways of a room an assumption is in as its words tell, and says what the ways announced are of", () => {
+  const url = "heyawake/8/8/8i4h4969icj0001jpv0300s0250g21320g";
+  for (const [code, announced] of [
+    ["1Zdw3tHeHuNPYFw2aVJObb", "そう仮定すると、枠で囲んだ部屋に黒マスを隣り合わせずに置く方法は 1 通りだけになります。その置き方を確かめると矛盾が見つかるはずです。"],
+    ["1ZTrm4ZCQkJdJIg7guetnf", "そう仮定すると、枠で囲んだ部屋に黒マスを隣り合わせずに置く方法は 3 通りになります。それぞれを確かめると矛盾が見つかるはずです。"],
+  ]) {
+    const { def, problem, state, lastMove } = loadBoard("gen", `${url}#${code}`);
+    const hint = findHint(def, problem, state, { lastMove });
+    if (hint.type !== "hypothesis") throw new Error(hint.type);
+    expect(presentHint(def, problem, state, hint, 1).paragraphs.join("")).not.toContain("置き方の少ない部屋");
+    const tried = presentHint(def, problem, state, hint, 2);
+    expect(tried.paragraphs.at(-1)).toBe(announced);
+    const { rooms, roomOf } = problem as HeyawakeProblem;
+    expect(tried.highlights.filter((h) => h.role === "focus").map((h) => h.index)).toEqual(rooms[roomOf[hint.hypothesis.assumption.index]].cells);
+  }
 });
 
 function chosenHint(url: string, board: string) {

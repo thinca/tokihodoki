@@ -165,6 +165,11 @@ export interface Contradiction {
    * breaks a rule: each puts its changes on the board and tells the rule they break.
    */
   cases?: ContradictionCase[];
+  /**
+   * What the cases are the ways of, told before 方法 with the places framed by `highlights`
+   * (「枠で囲んだ部屋に黒マスを隣り合わせずに置く」), so that a hint announcing them says what it counts.
+   */
+  casesAre?: string;
 }
 
 export interface ContradictionCase {

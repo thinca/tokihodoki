@@ -39,9 +39,19 @@ export function hintLevels(hint: Hint): number {
   }
 }
 
-function contradictionFoundIn(steps: number, cases: number): string {
+function contradictionFoundIn(steps: number, contradiction: Contradiction): string {
+  const cases = contradiction.cases?.length ?? 0;
+  if (cases > 0 && contradiction.casesAre) {
+    const count = cases === 1 ? "1 通りだけ" : `${cases} 通り`;
+    return `${steps > 0 ? `${steps} 手ほど進めると` : "そう仮定すると"}、${contradiction.casesAre}方法は ${count}になります。${cases === 1 ? "その置き方" : "それぞれ"}を確かめると矛盾が見つかるはずです。`;
+  }
   if (cases > 0) return `${steps > 0 ? `${steps} 手ほど進めて、` : ""}${cases === 1 ? "残る 1 通りの置き方を確かめる" : `${cases} 通りの場合を順に確かめる`}と矛盾が見つかるはずです。`;
   return steps > 0 ? `${steps} 手ほど進めると矛盾が見つかるはずです。` : "すぐに矛盾が見つかるはずです。";
+}
+
+/** The places the ways a level announces are of, framed with no label, as its text calls them by the frame. */
+function casesFrame(contradiction: Contradiction): Highlight[] {
+  return contradiction.cases?.length && contradiction.casesAre ? contradiction.highlights.map((h) => ({ ...h, role: "focus" as const, label: undefined })) : [];
 }
 
 /** How many steps the level goes through, one at a time. */
@@ -327,9 +337,9 @@ export function presentHint(
             `${ASSUMPTION_LABEL} を${describe(def, assumption.layer, assumption.value)}だと仮定して、基本ルールや定石で進めてみましょう。`,
             ...firstStepParagraph(def, steps[0]),
             // Counted as the steps of the next level, which shows the contradiction after the last one.
-            contradictionFoundIn(steps.length, hypothesis.contradiction.cases?.length ?? 0),
+            contradictionFoundIn(steps.length, hypothesis.contradiction),
           ],
-          highlights: assumed,
+          highlights: [...casesFrame(hypothesis.contradiction), ...assumed],
           techniqueIds: [],
         };
       }

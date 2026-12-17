@@ -55,15 +55,17 @@ function findContradiction(problem: HeyawakeProblem, state: BoardState): Contrad
   // A room may be left no placement while each rule alone still holds, as when its black cells
   // would have to touch or to cut the white cells apart. Only a few ways can be checked by hand.
   const cases = brokenCases(facts);
+  const casesAre = "枠で囲んだ部屋に黒マスを隣り合わせずに置く";
   return {
     message:
       cases.length === 0
         ? "枠で囲んだ部屋には、黒マスを隣り合わせずに置く場所がありません。"
         : cases.length === 1
-          ? "枠で囲んだ部屋に黒マスを隣り合わせずに置く方法は 1 通りだけですが、その置き方はルールに反します。"
-          : `枠で囲んだ部屋に黒マスを隣り合わせずに置く方法は ${cases.length} 通りありますが、${cases.length === 2 ? "どちら" : "どれ"}もルールに反します。`,
+          ? `${casesAre}方法は 1 通りだけですが、その置き方はルールに反します。`
+          : `${casesAre}方法は ${cases.length} 通りありますが、${cases.length === 2 ? "どちら" : "どれ"}もルールに反します。`,
     highlights: roomCells(),
     cases,
+    casesAre,
   };
 }
 
@@ -84,13 +86,39 @@ function check(problem: HeyawakeProblem, state: BoardState): CheckResult {
   return { solved: errors.length === 0, errors };
 }
 
+/** How many ways `need` black cells fit apart in the undecided cells of the room, counted up to `limit` and one more. */
+function apartWays(problem: HeyawakeProblem, state: BoardState, room: number, need: number, limit: number): number {
+  const { grid } = problem;
+  const open = problem.rooms[room].cells.filter((c) => state.cells[c] === UNKNOWN && !grid.cellNeighbors[c].some((n) => state.cells[n] === BLACK));
+  const chosen: number[] = [];
+  let count = 0;
+  const walk = (from: number) => {
+    if (count > limit) return;
+    if (chosen.length === need) {
+      count++;
+      return;
+    }
+    for (let i = from; i <= open.length - (need - chosen.length); i++) {
+      if (chosen.some((x) => grid.cellNeighbors[open[i]].includes(x))) continue;
+      chosen.push(open[i]);
+      walk(i + 1);
+      chosen.pop();
+    }
+  };
+  walk(0);
+  return count;
+}
+
 /**
  * Why the cell is worth assuming, from what the compiled engine ordered the candidates by: rooms
  * with few placements first, then cells with many decided around them.
  */
 function describeAssumption(problem: HeyawakeProblem, state: BoardState, assumption: Change): { message: string; highlights: Highlight[] } | null {
-  const [decided, room, need, count] = engineOf(problem).candidateInfo(Uint8Array.from(state.cells), assumption.index);
-  if (room >= 0 && count >= 0 && count <= FEW_WAYS) {
+  const [decided, room, need] = engineOf(problem).candidateInfo(Uint8Array.from(state.cells), assumption.index);
+  // Not the engine's count, which also leaves out the placements cutting the white cells apart or
+  // running across three rooms, which the text does not tell.
+  const count = room >= 0 ? apartWays(problem, state, room, need, FEW_WAYS) : -1;
+  if (count >= 0 && count <= FEW_WAYS) {
     return {
       message: `仮 のマスを含む A の部屋に、黒マスを隣り合わせずにあと ${need} 個置く方法は ${count} 通りしかありません。置き方の少ない部屋は、仮定を試しやすい場所です。`,
       highlights: labeled("A", cellHighlights(problem.rooms[room].cells, "reason")),
