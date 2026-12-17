@@ -302,7 +302,7 @@ describe("heyawake patterns", () => {
     ]);
   });
 
-  it("tells the white cells a wall of pairs splits apart", () => {
+  it("tells a wall of pairs by the sides of the board it reaches", () => {
     const rows = ["aaaaaaa", "aaaaaaa", "bbbbbbb", "ccccccc", "ccccccc"];
     const problem = problemOf(rows, [-1, -1, -1]);
     const stateOf = (decided: string[]) => ({
@@ -310,14 +310,13 @@ describe("heyawake patterns", () => {
       edges: [],
       notes: [],
     });
-    const labels = (highlights: { label?: string; index: number }[], label: string) => highlights.filter((h) => h.label === label).map((h) => h.index);
     const technique = heyawakeTechniques.find((t) => t.id === "heyawake.pair-wall")!;
     const [deduction] = technique.find(problem, stateOf(["...o...", "o.o.o..", "#o#o#o.", "o.o.o..", "...o..."]));
-    expect(deduction.message).toContain("黒マスと組でできた壁で白マス D と E が分断されてしまいます");
-    expect([...labels(deduction.reasons, "D"), ...labels(deduction.reasons, "E")]).toEqual([11, 25]);
+    expect(deduction.message).toContain("黒マスと組でできた壁が盤面の左端から右端まで続いて白マスを分断してしまいます");
+    expect(deduction.reasons.filter((h) => !h.label).map((h) => h.index).sort((a, b) => a - b)).toEqual([14, 16, 18]);
     const contradiction = heyawake.findContradiction(problem, stateOf(["...o...", "o.o.o.o", "#o#o#o#", "o.o.o.o", "...o..."]))!;
-    expect(contradiction.message).toContain("この壁と黒マス F、G、H、I が斜めにつながって、白マス D と E を分断しています");
-    expect(contradiction.highlights.filter((h) => /^[F-I]$/.test(h.label ?? "")).map((h) => h.index)).toEqual([20, 18, 16, 14]);
+    expect(contradiction.message).toContain("この壁と黒マス D、E、F、G が斜めにつながって、盤面の左端から右端まで続いて白マスを分断しています");
+    expect(contradiction.highlights.filter((h) => /^[D-G]$/.test(h.label ?? "")).map((h) => h.index)).toEqual([20, 18, 16, 14]);
   });
 
   it("tells the cascade past its first step by what each cell makes black", () => {
@@ -327,7 +326,7 @@ describe("heyawake patterns", () => {
     const technique = heyawakeTechniques.find((t) => t.id === "heyawake.pair-wall")!;
     const deduction = [...technique.find(problem, state)].find((d) => d.changes.some((ch) => ch.index === problem.grid.cell(4, 3)))!;
     expect(deduction.message).toContain("? を黒マスにすると、A が白マスになるので B が、C が白マスになるので D が黒マスになります。同じように、B から F、F から H、H から J が黒マスになります。");
-    expect(deduction.message).toContain("白マス K と A が分断されてしまいます");
+    expect(deduction.message).toContain("すると斜めにつながった黒マスが白マス A を囲んで分断してしまいます");
     expect(deduction.reasons.filter((h) => h.label === "A")).toHaveLength(1);
   });
 
@@ -635,21 +634,7 @@ it("first tells what to look for in the shape the hint points at", () => {
   );
 });
 
-it("names as split apart by a wall white cells the board already shows white", () => {
-  const splitCells = (url: string) => {
-    const { def, problem, state, lastMove } = loadBoard("gen", url);
-    const hint = findHint(def, problem, state, { lastMove });
-    if (hint.type !== "deduction") throw new Error(hint.type);
-    expect(hint.deduction.techniqueId).toBe("heyawake.pair-wall");
-    const view = presentHint(def, problem, state, hint, hintLevels(hint) - 1);
-    const [, k, l] = /白マス (\S+) と (\S+) が/.exec(view.paragraphs.flat().join(""))!;
-    return [k, l].map((label) => state.cells[view.highlights.find((h) => h.label === label)!.index]);
-  };
-  expect(splitCells("heyawake/8/8/30p69icb2om003o0e3vg0s000g1g4i031#1IEbifrR4z1KBfO1pBgNMwxV")).toEqual([WHITE, WHITE]);
-  expect(splitCells("heyawake/8/8/2gk510928i4g03o0u3o0u3v00g02231g0g#1Mb_hm5Oiz4xjj8H7Ku_h")).toEqual([WHITE, WHITE]);
-});
-
-it("calls the assumed cell 仮 and tells a cell a step decided by the one letter its other role gives it", () => {
+it("calls the assumed cell 仮 in a contradiction and stacks no letters on a cell", () => {
   const replay = (url: string) => {
     const { def, problem, state, lastMove } = loadBoard("gen", url);
     const hint = findHint(def, problem, state, { lastMove });
@@ -663,8 +648,8 @@ it("calls the assumed cell 仮 and tells a cell a step decided by the one letter
   };
   const wall = replay("heyawake/8/8/28icj4p68200u3o00070vrvg052i23g#1OVenPgZpbHXSOj2mu54JB");
   expect(wall.paragraphs.slice(1, 3)).toEqual([
-    ["1 手目", "（", "基本ルール「", { technique: "heyawake.adjacent" }, "」", "）", ": 黒マス 仮 の上下左右の ? と D を黒マスにすると、黒マスが隣り合ってしまいます。"],
-    "矛盾: A、B はそれぞれ 2 マスの組で、どちらも両方を白マスにすると 3 つの部屋にまたがるので、どちらかが黒マスです。A、B は、組のどちらが黒マスになっても黒マスやほかの組と斜めにつながるので、つながって壁になります。この壁と黒マス 仮、F、G、H、I、J が斜めにつながって、白マス C と D を分断しています。",
+    ["1 手目", "（", "基本ルール「", { technique: "heyawake.adjacent" }, "」", "）", ": 黒マス 仮 の上下左右の ? を黒マスにすると、黒マスが隣り合ってしまいます。"],
+    "矛盾: A、B はそれぞれ 2 マスの組で、どちらも両方を白マスにすると 3 つの部屋にまたがるので、どちらかが黒マスです。A、B は、組のどちらが黒マスになっても黒マスやほかの組と斜めにつながるので、つながって壁になります。この壁と黒マス 仮、C、D、E、F、G が斜めにつながって、盤面の上端から左端まで続いて白マスを分断しています。",
   ]);
   expect(stacked(wall)).toEqual([]);
 });
@@ -797,9 +782,9 @@ describe("the black cells a hint tells cut the white cells apart", () => {
   it("names every black cell a wall of pairs goes on through to split the white cells", () => {
     const wall = view("heyawake/8/8/2gk510928i4g03o0u3o0u3v00g02231g0g#1Z51YFrsn2fWDln3uPVxcX", 3, 2);
     expect(wall.paragraphs).toContain(
-      "矛盾: D、E、F、G はそれぞれ 2 マスの組で、どれも両方を白マスにすると 3 つの部屋にまたがるので、どちらかが黒マスです。D、E、F、G は、組のどちらが黒マスになっても黒マスやほかの組と斜めにつながるので、つながって壁になります。この壁と黒マス A、仮、J、K が斜めにつながって、白マス H と I を分断しています。",
+      "矛盾: D、E、F、G はそれぞれ 2 マスの組で、どれも両方を白マスにすると 3 つの部屋にまたがるので、どちらかが黒マスです。D、E、F、G は、組のどちらが黒マスになっても黒マスやほかの組と斜めにつながるので、つながって壁になります。この壁と黒マス A、仮、H、I が斜めにつながって、盤面の左端から右端まで続いて白マスを分断しています。",
     );
-    expect([..."AJK"].map((label) => labeledCells(wall, label))).toEqual([["r7c5"], ["r5c7"], ["r4c8"]]);
+    expect([..."AHI"].map((label) => labeledCells(wall, label))).toEqual([["r7c5"], ["r5c7"], ["r4c8"]]);
     expect(labeledCells(wall, "仮")).toEqual(["r6c6"]);
   });
 });

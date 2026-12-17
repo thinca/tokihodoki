@@ -938,14 +938,45 @@ function pairHighlights(pairs: NamedPair[], role: Highlight["role"]): Highlight[
   return pairs.flatMap(({ pair, letter }) => labeled(letter, cellHighlights(pair, role)));
 }
 
-/** Highlights of the white cells split apart, labeled from the `first` letter on unless `known` names them already, and their names. */
-function splitWhites(split: number[], first: number, role: Highlight["role"], known = new Map<number, string>()) {
-  let next = first;
-  const names = split.map((c) => known.get(c) ?? letter(next++));
-  return {
-    highlights: split.flatMap((c, i) => (known.has(c) ? [] : labeled(names[i], cellHighlights([c], role)))),
-    names: `白マス ${names[0]} と ${names[1]}`,
+/** Which of the two white cells split apart lies on the smaller side, which a wall reaching few sides closes in. */
+function enclosedOf(grid: Grid, state: BoardState, pairs: NamedPair[], split: number[]): number {
+  const walled = new Set(pairs.flatMap(({ pair }) => pair));
+  const size = (from: number) => {
+    const seen = new Set([from]);
+    const stack = [from];
+    while (stack.length > 0) {
+      for (const n of grid.cellNeighbors[stack.pop()!]) {
+        if (state.cells[n] === BLACK || walled.has(n) || seen.has(n)) continue;
+        seen.add(n);
+        stack.push(n);
+      }
+    }
+    return seen.size;
   };
+  return size(split[1]) < size(split[0]) ? split[1] : split[0];
+}
+
+/**
+ * How a wall of black cells and pairs splits the white cells, told by the sides of the board it
+ * reaches rather than by two white cells it splits, which may lie far apart on a large board. A
+ * pair reaches a side only with both its cells on it, as either may be the black one.
+ */
+function wallSplits(grid: Grid, blacks: number[], pairs: NamedPair[], enclosed: string): string {
+  const sides = [
+    ["上端", (r: number) => r === 0],
+    ["下端", (r: number) => r === grid.rows - 1],
+    ["左端", (_: number, c: number) => c === 0],
+    ["右端", (_: number, c: number) => c === grid.cols - 1],
+  ] as const;
+  const on = (cell: number, at: (r: number, c: number) => boolean) => {
+    const { r, c } = grid.cellPosition(cell);
+    return at(r, c);
+  };
+  const reached = sides.filter(([, at]) => blacks.some((b) => on(b, at)) || pairs.some(({ pair }) => pair.every((c) => on(c, at)))).map(([name]) => name);
+  if (reached.length === 0) return `白マス ${enclosed} を囲んで分断し`;
+  if (reached.length === 1) return `盤面の${reached[0]}と合わせて白マス ${enclosed} を囲んで分断し`;
+  if (reached.length === 2) return `盤面の${reached[0]}から${reached[1]}まで続いて白マスを分断し`;
+  return `盤面の${reached.join("・")}につながって白マスを分断し`;
 }
 
 /**
@@ -991,6 +1022,7 @@ function explainCascade(cell: number, flat: number[]) {
     highlights: named.flatMap((c) => labeled(names.get(c)!, cellHighlights([c], "reason"))),
     letters: named.length,
     names,
+    blacks: causes.map((c) => c.black),
   };
 }
 
@@ -1001,13 +1033,16 @@ function explainCascade(cell: number, flat: number[]) {
  */
 export function wallContradiction(grid: Grid, state: BoardState, flat: number[], split: number[]): { message: string; highlights: Highlight[] } {
   const pairs = namePairs(flat, 0);
-  const whites = splitWhites(split, pairs.length, "error");
   const blacks = blacksAlongWall(grid, state, pairs, split[0]);
-  const blackLetters = blacks.map((_, i) => letter(pairs.length + 2 + i));
-  const cut = blacks.length > 0 ? `この壁と黒マス ${blackLetters.join("、")} が斜めにつながって、${whites.names} を分断しています` : `この壁で${whites.names} が分断されています`;
+  const blackLetters = blacks.map((_, i) => letter(pairs.length + i));
+  const enclosed = enclosedOf(grid, state, pairs, split);
+  const enclosedLetter = letter(pairs.length + blacks.length);
+  const splits = wallSplits(grid, blacks, pairs, enclosedLetter);
+  const named = splits.includes(`白マス ${enclosedLetter}`) ? labeled(enclosedLetter, cellHighlights([enclosed], "error")) : [];
+  const cut = blacks.length > 0 ? `この壁と黒マス ${blackLetters.join("、")} が斜めにつながって、${splits}ています` : `この壁は${splits}ています`;
   return {
     message: [...whyPairs(pairs), ...wallOfNamedPairs(pairs), cut].join("。") + "。",
-    highlights: [...pairHighlights(pairs, "error"), ...whites.highlights, ...blacks.flatMap((c, i) => labeled(blackLetters[i], cellHighlights([c], "error")))],
+    highlights: [...pairHighlights(pairs, "error"), ...blacks.flatMap((c, i) => labeled(blackLetters[i], cellHighlights([c], "error"))), ...named],
   };
 }
 
@@ -1079,10 +1114,15 @@ const pairWall = compiled(
   (problem, { facts: [[x], causes, wallPairs, split] }, lookFor, state) => {
     const cascade = explainCascade(x, causes);
     const walls = namePairs(wallPairs, cascade.letters);
-    const whites = splitWhites(split, cascade.letters + walls.length, "reason", cascade.names);
     const known = [...whyPairs(walls), ...wallOfNamedPairs(walls), ...cascade.sentences];
     const then = cascade.letters > 0 ? "すると" : "? を黒マスにすると、";
-    const cut = walls.length > 0 ? "黒マスと組でできた壁で" : "斜めにつながった黒マスで";
+    const placed: BoardState = { ...state, cells: state.cells.map((v, c) => (c === x || cascade.blacks.includes(c) ? BLACK : v)) };
+    const blacks = blacksAlongWall(problem.grid, placed, walls.length > 0 ? walls : [{ pair: [x, x], letter: "", run: false }], split[0]);
+    const enclosed = enclosedOf(problem.grid, placed, walls, split);
+    const enclosedName = cascade.names.get(enclosed) ?? letter(cascade.letters + walls.length);
+    const splits = wallSplits(problem.grid, blacks, walls, enclosedName);
+    const named = splits.includes(`白マス ${enclosedName}`) && !cascade.names.has(enclosed) ? labeled(enclosedName, cellHighlights([enclosed], "reason")) : [];
+    const cut = `${walls.length > 0 ? "黒マスと組でできた壁" : "斜めにつながった黒マス"}が${splits}てしまいます`;
     return {
       pointers: pointTo(
         walls.some(({ pair }) => pair.some((c) => touchesBlackDiagonally(problem.grid, state, c)))
@@ -1091,9 +1131,9 @@ const pairWall = compiled(
         cellHighlights([x], "focus"),
         "枠で囲んだマスを黒マスにしたとき、まわりの組がどうつながるか見てみましょう。",
       ),
-      reasons: [...cascade.highlights, ...pairHighlights(walls, "reason"), ...whites.highlights],
-      guide: [...known, `? を黒マスにしたとき、${whites.names} がつながったままでいられるか考えてみましょう`].join("。"),
-      message: [...known, `${then}${cut}${whites.names} が分断されてしまいます`].join("。"),
+      reasons: [...cascade.highlights, ...pairHighlights(walls, "reason"), ...cellHighlights(blacks.filter((b) => state.cells[b] === BLACK), "reason"), ...named],
+      guide: [...known, `? を黒マスにしたとき、白マスがつながったままでいられるか考えてみましょう`].join("。"),
+      message: [...known, `${then}${cut}`].join("。"),
     };
   },
 );

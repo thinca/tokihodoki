@@ -95,8 +95,8 @@ function labelFirstError(highlights: Highlight[]): Highlight[] {
 }
 
 /**
- * Renames the letters of the contradiction that the step shown with it already uses, in its message
- * as well. A place of a letter naming several that the step names already is told by the step's
+ * Letters the places of the contradiction from the first letter the step shown with it leaves free,
+ * in its message as well. A place of a letter naming several that the step names already is told by the step's
  * name beside the letter, and a letter naming the one place a letter of the step names is told by
  * that letter, as one place carries one label.
  */
@@ -115,10 +115,9 @@ function relabelApart(contradiction: Contradiction, shownWith: Highlight[]): Con
     highlights = highlights.map((h) => (h.label === l && named.has(placeOf(h)) ? { ...h, label: undefined } : h));
   }
   const left = new Set(highlights.flatMap((h) => (h.label ? [h.label] : [])));
-  const clashing = own.filter((l) => taken.has(l) && left.has(l));
-  if (clashing.length === 0 && alsoNamed.size === 0) return contradiction;
+  if (own.length === 0) return contradiction;
   // The letters left are given again in their order from the first free one, so that the message
-  // still lists them in the order of the alphabet.
+  // still lists them in the order of the alphabet with none skipped.
   const renamed = new Map<string, string>();
   let code = "A".charCodeAt(0);
   for (const l of own.filter((l) => left.has(l))) {
