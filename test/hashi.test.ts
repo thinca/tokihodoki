@@ -6,7 +6,7 @@ import { Grid } from "../src/core/grid.ts";
 import type { Change, InputAction, InputContext } from "../src/core/types.ts";
 import { findHint } from "../src/core/engine.ts";
 import { hintLevels, hintSteps, presentHint } from "../src/core/hint-presenter.ts";
-import { loadBoard } from "./hint-views.ts";
+import { hintsOf, loadBoard } from "./hint-views.ts";
 
 it("tells every link of an island that counting gives bridges to in one hint", () => {
   const def = findPuzzleByPzprId("hashikake")!;
@@ -119,12 +119,13 @@ it("decides by counting apart what the same caps give at the other end of the ca
 });
 
 it("labels the whole group a link counting apart would close off, not only its two ends", () => {
-  const { def, problem, state, lastMove } = loadBoard("gen", "hashikake/10/10/g2h1g2g3j3i2l1g3j3l4r4g5h5g4u1g3g2j3i1i4i4i2#1NkDHxcmDVQFJy");
-  const hint = findHint(def, problem, state, { lastMove });
+  const board = loadBoard("gen", "hashikake/10/10/g2h1g2g3j3i2l1g3j3l4r4g5h5g4u1g3g2j3i1i4i4i2#1NkDHxcmDVQFJy");
+  const { problem } = board;
+  const hint = [...hintsOf(board, 2)][1].hint;
   if (hint.type !== "deduction") throw new Error(hint.type);
   expect(hint.deduction.techniqueId).toBe("hashi.count-apart");
   expect(hint.deduction.message).toBe(
-    "B に 2 本の橋をかけると、A と C の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、B には多くても 1 本しかかけられません。そのため、A の 5 と B のもう一方の端の 3 に、それぞれ ? 以外の方向からかけられる橋を数えると、数字に足りない分を ? にかけるしかないので、? には盤面に示した本数の橋が必要です",
+    "B に 2 本の橋をかけると、A と C の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、B には多くても 1 本しかかけられません。そのため、A の 4 と B のもう一方の端の 2 に、それぞれ ? 以外の方向からかけられる橋を数えると、数字に足りない分を ? にかけるしかないので、? には盤面に示した本数の橋が必要です",
   );
   const closed = hint.deduction.reasons
     .filter((h) => h.label === "C")
@@ -133,8 +134,7 @@ it("labels the whole group a link counting apart would close off, not only its t
       return `r${r + 1}c${c + 1}`;
     })
     .sort();
-  expect(closed).toEqual(expect.arrayContaining(["r3c7", "r6c4", "r8c5", "r8c7", "r10c10"]));
-  expect(closed).not.toContain("r6c9");
+  expect(closed).toEqual(["r1c5", "r1c7", "r1c9", "r4c9", "r8c9"]);
 });
 
 it("marks with ! all of what the contradiction of an assumption breaks, and names what it rests on", () => {
@@ -173,8 +173,16 @@ it("first points at an isolation by the count of bridges it takes on the board",
     return presentHint(def, problem, state, hint, 1).paragraphs[0];
   };
   expect(firstLevel("hashikake/10/10/g2i3h3r3g1w3i5h5g2k2j1g1r4g4g4h4g3g1j1g2g2g2g#1BW_zKZU6AQt9e5YQL1")).toBe(
-    "2 本かけると島が孤立してしまう方向を持つ島を探して、橋の数を数え合わせてみましょう。2 と 2 の間が代表例です。",
+    "2 本かけると、橋でつながった島のまとまりが孤立してしまう方向を持つ島を探して、橋の数を数え合わせてみましょう。",
   );
+});
+
+it("first shows counting apart where it closes off the fewest islands", () => {
+  const { def, problem, state, lastMove } = loadBoard("gen", "hashikake/10/10/h1g3h2r3g4g5h4p1g2s4g3i4g3h2g2l1i2g2k2k2h4h2g#1STQubpX4w1fFwqNop1");
+  const hint = findHint(def, problem, state, { lastMove });
+  if (hint.type !== "deduction") throw new Error(hint.type);
+  expect(hint.deduction.techniqueId).toBe("hashi.count-apart");
+  expect(hint.deduction.reasons.filter((h) => h.label === "C")).toHaveLength(2);
 });
 
 it("first points at an island whose number comes close to the most bridges it can take, not at few ways", () => {

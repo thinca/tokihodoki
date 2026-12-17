@@ -197,8 +197,16 @@ const dividedRoom = compiled(
       counts.length > 1
         ? `白マスで ${counts.length} つに区切られた B のそれぞれに隣り合わせずに置ける最大の数 ${counts.join(" 個、")} 個の合計`
         : "B に隣り合わせずに置ける最大の数";
+    const pointers =
+      counts.length > 1
+        ? pointTo(lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋で、黒マスを置ける場所がどう区切られているか見てみましょう。")
+        : pointTo(
+            "黒マスを置ける場所が狭まって、足りない黒マスを隣り合わせずに置く余裕がなくなった部屋を探してみましょう。",
+            cellHighlights(room.cells, "focus"),
+            "枠で囲んだ部屋で、黒マスを置ける場所がどこに残っているか見てみましょう。",
+          );
     return {
-      pointers: pointTo(lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋で、黒マスを置ける場所がどう区切られているか見てみましょう。"),
+      pointers,
       reasons: [...labeled("A", cellHighlights(room.cells, "reason")), ...labeled("B", cellHighlights(open, "reason"))],
       guide: `A の部屋に足りない黒マスは ${need} 個です。黒マスを置ける B に、隣り合わせずに最大でいくつ置けるか数えて、そこから ? がどうなるか考えてみましょう`,
       message: `A の部屋に足りない黒マス ${need} 個は、${capacity}と同じなので、B には最大の数だけ黒マスを置くしかありません`,
@@ -807,6 +815,11 @@ export function wallContradiction(flat: number[], split: number[]): { message: s
   };
 }
 
+function touchesBlackDiagonally(grid: Grid, state: BoardState, cell: number): boolean {
+  const { r, c } = grid.cellPosition(cell);
+  return [grid.cell(r - 1, c - 1), grid.cell(r - 1, c + 1), grid.cell(r + 1, c - 1), grid.cell(r + 1, c + 1)].some((n) => n >= 0 && state.cells[n] === BLACK);
+}
+
 const pairWall = compiled(
   {
     id: "heyawake.pair-wall",
@@ -826,7 +839,7 @@ const pairWall = compiled(
     source: WIKI_HEYAWAKE,
     difficulty: 6,
   },
-  (_problem, { facts: [[x], causes, wallPairs, split] }, lookFor) => {
+  (problem, { facts: [[x], causes, wallPairs, split] }, lookFor, state) => {
     const cascade = explainCascade(x, causes);
     const walls = namePairs(wallPairs, cascade.letters);
     const whites = splitWhites(split, cascade.letters + walls.length, "reason", cascade.names);
@@ -834,7 +847,13 @@ const pairWall = compiled(
     const then = cascade.letters > 0 ? "すると" : "? を黒マスにすると、";
     const cut = walls.length > 0 ? "黒マスと組でできた壁で" : "斜めにつながった黒マスで";
     return {
-      pointers: pointTo(lookFor, cellHighlights([x], "focus"), "枠で囲んだマスを黒マスにしたとき、まわりの組がどうつながるか見てみましょう。"),
+      pointers: pointTo(
+        walls.some(({ pair }) => pair.some((c) => touchesBlackDiagonally(problem.grid, state, c)))
+          ? lookFor
+          : "黒マスにすると、どちらかが黒マスになる 2 マスの組と斜めにつながって、白マスを分ける壁ができるマスを探してみましょう。",
+        cellHighlights([x], "focus"),
+        "枠で囲んだマスを黒マスにしたとき、まわりの組がどうつながるか見てみましょう。",
+      ),
       reasons: [...cascade.highlights, ...pairHighlights(walls, "reason"), ...whites.highlights],
       guide: [...known, `? を黒マスにしたとき、${whites.names} がつながったままでいられるか考えてみましょう`].join("。"),
       message: [...known, `${then}${cut}${whites.names} が分断されてしまいます`].join("。"),
@@ -963,6 +982,7 @@ const besideFoot = compiled(
   },
   (problem, { changes, facts: [[r], ...ways] }, lookFor) => {
     const room = problem.rooms[r];
+    const square = room.clue === 2;
     const targets = changes.map((ch) => ch.index);
     const shutIn = "黒マスにすると部屋の白マスが黒マスや盤面の端に閉じ込められる";
     const besides = ways.map((way) => targets.filter((c) => problem.grid.cellNeighbors[c].some((n) => way.includes(n))));
@@ -978,11 +998,15 @@ const besideFoot = compiled(
     });
     const why = [besides.some((b) => b.length > 0) ? "黒マスの隣になる" : null, besides.some((b) => b.length < targets.length) ? shutIn : null].filter((w) => w !== null).join("か、");
     return {
-      pointers: pointTo(lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋の形と、盤面の端との位置を見てみましょう。"),
+      pointers: pointTo(
+        square ? "1 辺が盤面の端に接する 2×2 の部屋で、2 が書かれたものを探してみましょう。" : lookFor,
+        cellHighlights(room.cells, "focus"),
+        "枠で囲んだ部屋の形と、盤面の端との位置を見てみましょう。",
+      ),
       reasons: labeled("A", cellHighlights(room.cells, "reason")),
       cases,
       guide: "A の部屋の黒マスは互い違いに入るしかなく、置き方は 2 通りです。それぞれの置き方で、? を黒マスにできるか考えてみましょう",
-      message: `A は短い辺が盤面の端に接する 2×${room.clue} の部屋の ${room.clue} なので、黒マスは互い違いに入るしかなく、置き方は 2 通りです。どちらの置き方でも、? は${why}ので、白マスです`,
+      message: `A は${square ? " 1 辺" : "短い辺"}が盤面の端に接する 2×${room.clue} の部屋の ${room.clue} なので、黒マスは互い違いに入るしかなく、置き方は 2 通りです。どちらの置き方でも、? は${why}ので、白マスです`,
       tellsValue: true,
     };
   },

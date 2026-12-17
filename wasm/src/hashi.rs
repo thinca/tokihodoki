@@ -416,6 +416,12 @@ fn count_apart(p: &Hashi, s: &State) -> Vec<Raw> {
             });
         }
     }
+    // A player sees the pattern first where it closes off the fewest islands, as between two 2s;
+    // the larger groups are left for after those.
+    found.retain(|d| !d.changes.is_empty());
+    if let Some(least) = found.iter().map(|d| d.facts[2].len()).min() {
+        found.retain(|d| d.facts[2].len() == least);
+    }
     found
 }
 

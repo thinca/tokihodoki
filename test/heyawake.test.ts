@@ -2,11 +2,12 @@ import { describe, expect, it } from "vitest";
 import { Grid } from "../src/core/grid.ts";
 import { BLACK, WHITE, createHeyawakeProblem, decodeHeyawake, encodeHeyawake } from "../src/puzzles/heyawake/model.ts";
 import { heyawakeTechniques } from "../src/puzzles/heyawake/techniques.ts";
-import { chooseDeduction, propagate, solve } from "../src/core/engine.ts";
+import { chooseDeduction, findHint, propagate, solve } from "../src/core/engine.ts";
 import { parsePzprUrl } from "../src/core/pzpr-url.ts";
 import { decodeBoard } from "../src/core/board-code.ts";
 import { heyawake } from "../src/puzzles/heyawake/index.ts";
 import { hintLevels, presentHint } from "../src/core/hint-presenter.ts";
+import { loadBoard } from "./hint-views.ts";
 
 describe("heyawake decoding", () => {
   const body = "lll155007rs12222j";
@@ -440,4 +441,23 @@ it("tells where each way of a room puts its black cells and what ? becomes", () 
   const views = hint.deduction.cases!.map((_, i) => presentHint(heyawake as never, problem, state, hint as never, level, i + 1));
   expect(views.map((v) => v.paragraphs)).toEqual(views.map((_, i) => [`置き方 ${i + 1}: 黒マスを B に置くと、? は黒マスになります。`]));
   expect(views.map((view) => view.highlights.filter((h) => h.label === "B").map((h) => h.index))).toEqual([[2], [3]]);
+});
+
+it("first tells what to look for in the shape the hint points at", () => {
+  const firstLevel = (url: string, techniqueId: string) => {
+    const { def, problem, state, lastMove } = loadBoard("gen", url);
+    const hint = findHint(def, problem, state, { lastMove });
+    if (hint.type !== "deduction") throw new Error(hint.type);
+    expect(hint.deduction.techniqueId).toBe(techniqueId);
+    return presentHint(def, problem, state, hint, 1).paragraphs[0];
+  };
+  expect(firstLevel("heyawake/8/8/a2hjcr6pkl5003vg0000fg00120g15g02g#1QPcAYrny6r7zEnXxl9-zGYbh", "heyawake.beside-foot")).toBe(
+    "1 辺が盤面の端に接する 2×2 の部屋で、2 が書かれたものを探してみましょう。",
+  );
+  expect(firstLevel("heyawake/8/8/a2hjcr6pkl5003vg0000fg00120g15g02g#1CZb9J062JCJYMpo2HnaUf", "heyawake.divided-room")).toBe(
+    "黒マスを置ける場所が狭まって、足りない黒マスを隣り合わせずに置く余裕がなくなった部屋を探してみましょう。",
+  );
+  expect(firstLevel("heyawake/8/8/g40118aaikl003vvo0vg0000g2323g0g0#1P19hraoSIPQttJl", "heyawake.pair-wall")).toBe(
+    "黒マスにすると、どちらかが黒マスになる 2 マスの組と斜めにつながって、白マスを分ける壁ができるマスを探してみましょう。",
+  );
 });
