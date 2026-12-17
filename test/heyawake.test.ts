@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Grid } from "../src/core/grid.ts";
 import { BLACK, WHITE, createHeyawakeProblem, decodeHeyawake, encodeHeyawake } from "../src/puzzles/heyawake/model.ts";
 import { heyawakeTechniques } from "../src/puzzles/heyawake/techniques.ts";
-import { chooseDeduction, findHint, propagate, solve } from "../src/core/engine.ts";
+import { assessAssumption, chooseDeduction, findHint, followAssessment, hintFromHypothesis, propagate, solve } from "../src/core/engine.ts";
 import { parsePzprUrl } from "../src/core/pzpr-url.ts";
 import { decodeBoard } from "../src/core/board-code.ts";
 import { heyawake } from "../src/puzzles/heyawake/index.ts";
@@ -72,6 +72,10 @@ describe("heyawake patterns", () => {
 
   it("tells the cells of a room whose black would leave no room for the rest in one hint", () => {
     expect(deduce("heyawake.room-placement", ["aaa", "aaa", "aaa"], [4], ["...", "..o", "..."])).toEqual([".o.", "o..", ".o."]);
+  });
+
+  it("whitens at once every cell whose black leaves a room only a way breaking a rule", () => {
+    expect(deduce("heyawake.room-placement", ["aaa", "aaa", "aaa"], [4])).toEqual([".o.", "o.o", ".o."]);
   });
 
   it("rules out the ways of a room breaking a rule beyond it along with what the room alone decides", () => {
@@ -527,6 +531,20 @@ it("tells each cell leaving a room too few places for its black cells as the one
   ]);
 });
 
+it("whitens the middles of the sides of a 3×3 room of 4 in one hint, as any of them black leaves only the way cutting off the center", () => {
+  const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/8/8/30p69icb2om003o0e3vg0s000g1g4i031#1DjDRe1574wK5qwFhQFLWWk5");
+  const hint = findHint(def, problem, state, { lastMove });
+  if (hint.type !== "deduction") throw new Error(hint.type);
+  const cell = (r: number, c: number) => (r - 1) * 8 + (c - 1);
+  expect(hint.deduction.techniqueId).toBe("heyawake.room-placement");
+  expect(hint.deduction.changes.map((ch) => [ch.index, ch.value])).toEqual([cell(3, 3), cell(4, 2), cell(4, 4), cell(5, 3)].map((c) => [c, WHITE]));
+  expect(hint.deduction.message).toBe(
+    "? のどれを黒マスにしても、A の部屋に黒マスを隣り合わせずに置く方法は ? をすべて黒マスにする 1 通りしかなく、その置き方では白マスが分断されてしまいます",
+  );
+  const [, broken] = caseSteps("heyawake/8/8/30p69icb2om003o0e3vg0s000g1g4i031#1DjDRe1574wK5qwFhQFLWWk5", "heyawake.room-placement");
+  expect(broken).toEqual({ text: "白マスが分断されてしまいます（盤面の !）。", labels: { "!": ["r4c3"] } });
+});
+
 it("decides all a room settles in the ways the rules beyond it leave, not only those the room alone settles", () => {
   const { hint } = chosenHint("?heyawake/8/8/lldb8m5ldbag0007uu3o003013g22231g21g", "1GmQ93Eijr3AMbPdkJZ");
   expect(hint.technique.id).toBe("heyawake.room-placement");
@@ -608,13 +626,15 @@ it("calls the assumed cell 仮 and tells a cell a step decided by the one letter
 });
 
 it("shows one contradiction where the black cells every way of a room puts break a rule already", () => {
-  const steps = (url: string) => {
-    const { def, problem, state, lastMove } = loadBoard("gen", url);
-    const hint = findHint(def, problem, state, { lastMove });
-    if (hint.type !== "hypothesis") throw new Error(hint.type);
-    return { hint: hint.hypothesis, view: presentHint(def, problem, state, hint, 3, hint.hypothesis.steps.length) };
-  };
-  const { hint, view } = steps("heyawake/8/8/28icj4p68200u3o00070vrvg052i23g#1DPXZ8-xjM6JzG_ernzEwh");
+  const board = loadBoard("gen", "heyawake/8/8/28icj4p68200u3o00070vrvg052i23g#1DPXZ8-xjM6JzG_ernzEwh");
+  const { problem, state } = board;
+  // Without the placements of rooms, which reach the contradiction on this board before the wall of pairs does.
+  const def = { ...board.def, native: undefined, techniques: board.def.techniques.filter((t) => t.id !== "heyawake.room-placement") };
+  const candidate = def.assumptionCandidates(problem, state).find((c) => c.layer === "cells" && c.index === 7)!;
+  const shown = hintFromHypothesis(def, problem, state, followAssessment(def, problem, state, assessAssumption(def, problem, state, candidate, 40)!));
+  if (shown.type !== "hypothesis") throw new Error(shown.type);
+  const hint = shown.hypothesis;
+  const view = presentHint(def, problem, state, shown, 3, hint.steps.length);
   expect(hint.steps.map((s) => s.techniqueId)).toEqual(["heyawake.divided-room", "heyawake.adjacent", "heyawake.pair-wall", "heyawake.divided-room"]);
   expect(hint.contradiction.cases ?? []).toEqual([]);
   expect(view.paragraphs).toContain("矛盾（盤面の !）: 白マスが分断されています。");

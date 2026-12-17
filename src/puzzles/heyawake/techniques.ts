@@ -244,11 +244,15 @@ export function brokenCases(facts: number[][]): ContradictionCase[] {
     const [rule, ...blacks] = facts[i];
     cases.push({
       changes: setAll(blacks, BLACK),
-      message: rule === 0 ? "白マスがまっすぐ 3 つの部屋にまたがってしまいます" : "白マスが分断されてしまいます",
+      message: brokenRule(rule),
       highlights: cellHighlights(facts[i + 1], "error"),
     });
   }
   return cases;
+}
+
+function brokenRule(rule: number): string {
+  return rule === 0 ? "白マスがまっすぐ 3 つの部屋にまたがってしまいます" : "白マスが分断されてしまいます";
 }
 
 /**
@@ -362,6 +366,8 @@ const roomPlacement = compiled(
       "部屋に黒マスを隣り合わせずに置く方法は限られます。考えられる置き方をすべて比べて、どの置き方でも黒マス（または白マス）になるマスを決めましょう。" +
       "置き方が少なければ、白マスが 3 つの部屋にまたがったり分断されたりする置き方を除いて比べることもできます。" +
       "例えば 3×3 の部屋の 5 は、四隅と中央が黒マスになります。" +
+      "あるマスを黒マスにすると置き方が 1 通りしか残らず、その置き方がルールに反するなら、そのマスは白マスです。" +
+      "3×3 の部屋の 4 で辺の中央のどれかを黒マスにすると、辺の中央 4 マスすべてが黒マスになる置き方しか残らず、中央の白マスが分断されるので、辺の中央はすべて白マスになります。" +
       "盤面の端に立てた 2×n の部屋の n で、互い違いの 2 通りの置き方のどちらでも部屋の両脇が白マスになる「足下の白」もこの考え方です。",
     example: () => heyawakeExample(["bbbbb", "baaab", "baaab", "baaab", "bbbbb"], { a: 5 }, ["top", "bottom", "left", "right"]),
     difficulty: 5,
@@ -395,6 +401,19 @@ const roomPlacement = compiled(
         assumingCases: several ? `? の ${cells.length} マスをひとつずつ${other}にしてみましょう。` : `? を${other}にしてみましょう。`,
         guide: `${several ? "? のどれかを" : "? を"}${other}にしたとき、A の部屋に残りの黒マスを隣り合わせずに置けるか考えてみましょう`,
         message: `${several ? "? のどれを" : "? を"}${other}に${several ? "しても" : "すると"}、A の部屋に残りの黒マス ${need} 個を隣り合わせずに置く場所が足りなくなります`,
+      };
+    }
+    if (kind === 3) {
+      const [cells, [rule, ...way]] = rest;
+      const others = way.filter((c) => !cells.includes(c));
+      const several = cells.length > 1;
+      const blackened = others.length > 0 ? "? と B をすべて" : "? をすべて";
+      return {
+        pointers,
+        reasons: [...reasons, ...labeled("B", cellHighlights(others, "reason"))],
+        cases: brokenCases(rest.slice(1)),
+        guide: `${several ? "? のどれかを" : "? を"}黒マスにしたとき、A の部屋に黒マスを隣り合わせずに置く方法が何通り残るか数えて、${others.length > 0 ? "B も含めた" : ""}その置き方がルールに反しないか確かめてみましょう`,
+        message: `${several ? "? のどれを黒マスにしても" : "? を黒マスにすると"}、A の部屋に黒マスを隣り合わせずに置く方法は ${blackened}黒マスにする 1 通りしかなく、その置き方では${brokenRule(rule)}`,
       };
     }
     const [ways, valid] = numbers;

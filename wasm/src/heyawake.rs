@@ -1736,7 +1736,9 @@ fn one_theorem(h: &Heyawake, s: &State) -> Vec<Raw> {
 /// - [0, room, ways], then each way: within the room alone, shown one by one;
 /// - [1, room, value tried, black cells left], the cells: cells whose other value leaves no way;
 /// - [2, room, ways, ways left], then for each way breaking a rule beyond the room, [rule, ...its
-///   black cells] and the cells where (`Broken`).
+///   black cells] and the cells where (`Broken`);
+/// - [3, room], the cells, [rule, ...black cells] and the cells where: cells whose black leaves the
+///   room one way only, which breaks a rule beyond it.
 fn room_placement(h: &Heyawake, s: &State) -> Vec<Raw> {
     let s = &s.cells;
     let reach = OnceCell::new();
@@ -1764,7 +1766,7 @@ fn room_placement(h: &Heyawake, s: &State) -> Vec<Raw> {
         let all: Vec<&Vec<usize>> = ways.iter().collect();
         let (blacks, whites) = decided(&all);
         let within = blacks.len() + whites.len();
-        if within > 0 && ways.len() > MAX_CHECKED_WAYS {
+        if ways.len() > MAX_CHECKED_WAYS {
             // The cells that leave no way with the same value tried come in one, as trying any of them shows the same.
             for (value, cells) in [(WHITE, &blacks), (BLACK, &whites)] {
                 let mut failing = Vec::new();
@@ -1789,12 +1791,28 @@ fn room_placement(h: &Heyawake, s: &State) -> Vec<Raw> {
                 facts.push(ints(&failing));
                 found.push(raw(failing.iter().map(|&c| (c, opposite)).collect(), facts));
             }
+            // A black cell leaving the room one way only, which breaks a rule beyond it, is white,
+            // and so is every other cell that way is the only one of, as black there leads to the same.
+            let mut alone: Vec<(&Vec<usize>, Vec<usize>)> = Vec::new();
+            for &c in &unknown {
+                let mut with = ways.iter().filter(|w| w.contains(&c));
+                let (Some(way), None) = (with.next(), with.next()) else { continue };
+                if way.len() < 2 {
+                    continue;
+                }
+                match alone.iter_mut().find(|(w, _)| *w == way) {
+                    Some((_, cells)) => cells.push(c),
+                    None => alone.push((way, vec![c])),
+                }
+            }
+            for (way, cells) in alone {
+                let Some(broken) = h.broken_rule(s, &reach, i, way) else { continue };
+                let facts = vec![vec![3, i as i32], ints(&cells), std::iter::once(broken.kind).chain(ints(way)).collect(), ints(&broken.cells)];
+                found.push(raw(set_all(&cells, WHITE), facts));
+            }
             continue;
         }
-        // Ruling out ways by rules beyond the room takes checking them one by one, so only a few.
-        if ways.len() > MAX_CHECKED_WAYS {
-            continue;
-        }
+        // Ruling out every way by rules beyond the room takes checking them one by one, so only a few.
         let broken: Vec<Option<Broken>> = ways.iter().map(|w| h.broken_rule(s, &reach, i, w)).collect();
         let valid: Vec<&Vec<usize>> = ways.iter().zip(&broken).filter(|(_, b)| b.is_none()).map(|(w, _)| w).collect();
         let (left_blacks, left_whites) = if valid.is_empty() { (vec![], vec![]) } else { decided(&valid) };
