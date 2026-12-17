@@ -77,6 +77,7 @@ const islandCount = compiled(
         ...reasonsOf(raw),
       ],
       guide: `A の ${clue} に、${each ? "それぞれの " : ""}? 以外の方向から${looks}何本の橋をかけられるか数えてみましょう`,
+      tellsValue: true,
       message: !each
         ? conclude(fromOthers(clue, others), `? には${needed(need, exact === 1)}`)
         : alike
@@ -165,6 +166,7 @@ const countApart = compiled(
       reasons: [...labeled("A", islandHighlights(problem, [island], "reason")), ...labeled("B", linkHighlights(capped, "reason")), ...reasonsOf(raw)],
       guide: `B に何本までかけると島が孤立してしまうか考えて、A の ${clue} に ? 以外の方向から何本の橋をかけられるか数えてみましょう`,
       message: `${why}。そのため ${fromOthers(clue, others)}なので、? には${needed(need, exact === 1)}`,
+      tellsValue: true,
     };
   },
 );

@@ -29,7 +29,9 @@ The reason a hint gives must be true as stated, not just lead to the right concl
 
 - A sentence must tell the player something they cannot already see.
   Bad: 「? は「黒マス」・「白マス」に決まります」, which names every possible value.
-  When the values differ from place to place, refer to the board, which then shows what goes where.
+  When the values differ from place to place, refer to the board, which then shows what goes where, without naming the values.
+- Do not tell again what `?` becomes when the sentence before already tells it (`tellsValue`).
+  Bad: 「…? には 2 本の橋が必要です。? は「橋」に決まります。」
 - Do not end with a fragment that restates the result.
   Bad: 「…2 つのシマがつながってしまいます。黒マス。」
 

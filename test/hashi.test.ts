@@ -5,6 +5,7 @@ import { BRIDGE, NONE, createHashiProblem, drawn, firstOf, secondOf, type HashiP
 import { Grid } from "../src/core/grid.ts";
 import type { Change, InputAction, InputContext } from "../src/core/types.ts";
 import { findHint } from "../src/core/engine.ts";
+import { hintLevels, presentHint } from "../src/core/hint-presenter.ts";
 import { loadBoard } from "./hint-views.ts";
 
 it("tells every link of an island that counting gives bridges to in one hint", () => {
@@ -48,6 +49,15 @@ it("tells what keeps the other links of an island from two bridges", () => {
     "B にはすでにほかの橋がかかっていて、あと 1 本しかかけられません。C の 1 には 1 本しかかけられません。そのため A の 3 に ? 以外の方向からかけられる橋は多くても 2 本なので、? には少なくとも 1 本の橋が必要です",
   );
   expect(left.reasons.filter((h) => h.label === "B")).toHaveLength(1);
+});
+
+it("ends with what the link needs, without naming the bridge again", () => {
+  const { def, problem, state, lastMove } = loadBoard("gen", "hashikake/10/10/g2i3h3r3g1w3i5h5g2k2j1g1r4g4g4h4g3g1j1g2g2g2g#1Opjy_l7pIAdw");
+  const hint = findHint(def, problem, state, { lastMove });
+  const view = presentHint(def, problem, state, hint, hintLevels(hint));
+  expect(view.paragraphs).toEqual([
+    "B の数字はすでに満たされていて、B へはこれ以上橋をかけられません。そのため A の 2 に橋をかけられるのは ? の方向だけなので、? には 2 本の橋が必要です。",
+  ]);
 });
 
 it("tells the most the other links of an island can take and what the link needs in one sentence", () => {

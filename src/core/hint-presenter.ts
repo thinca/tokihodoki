@@ -132,12 +132,10 @@ function describe(def: PuzzleDefinition<Problem>, layer: Layer, value: number): 
 export function explainDeduction(def: PuzzleDefinition<Problem>, deduction: Deduction): { paragraphs: string[]; highlights: Highlight[]; showsBoard: boolean } {
   const values = [...new Set(deduction.changes.map((ch) => describe(def, ch.layer, ch.value)))];
   const showsBoard = values.length > 1;
-  const decided = showsBoard
-    ? `${TARGET_LABEL} は、盤面に示したとおり${values.length === 2 ? values.join("と") : values.join("・")}に決まります。`
-    : `${TARGET_LABEL} は${values[0]}に決まります。`;
+  const decided = deduction.tellsValue ? [] : [showsBoard ? `${TARGET_LABEL} は盤面に示したとおりに決まります。` : `${TARGET_LABEL} は${values[0]}に決まります。`];
   return {
     showsBoard,
-    paragraphs: [`${deduction.message}。`, decided],
+    paragraphs: [`${deduction.message}。`, ...decided],
     highlights: [...deduction.reasons, ...labelAll(highlightsOfChanges(deduction.changes, "target"), TARGET_LABEL)],
   };
 }

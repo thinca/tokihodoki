@@ -66,6 +66,8 @@ export interface Deduction {
   guide: string;
   /** Concrete explanation for this occurrence. */
   message: string;
+  /** Whether the message already tells what `?` becomes, so that no sentence follows to tell it again. */
+  tellsValue?: boolean;
   /**
    * Hints that lead to this deduction before the technique is named, the vaguest first. How to
    * narrow down depends on the puzzle and the technique. Without them, the hint tells what to look

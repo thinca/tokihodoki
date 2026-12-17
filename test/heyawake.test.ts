@@ -278,7 +278,7 @@ it("shows on the board where a hint decides black and white cells", () => {
   const deduction = [...technique.find(problem, state)][0];
   const hint = { type: "deduction" as const, deduction, technique, followsLastMove: false };
   const view = presentHint(heyawake as never, problem, state, hint as never, hintLevels(hint as never));
-  expect(view.paragraphs).toContain("? は、盤面に示したとおり「黒マス」と「白マス」に決まります。");
+  expect(view.paragraphs).toContain("? は盤面に示したとおりに決まります。");
   expect(view.previewsChanges).toBe(true);
   expect(deduction.changes.every((ch) => view.hypotheticalState!.cells[ch.index] === ch.value)).toBe(true);
 });
