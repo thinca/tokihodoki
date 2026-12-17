@@ -373,6 +373,10 @@ fn count_apart(p: &Hashi, s: &State) -> Vec<Raw> {
             }
             let capped: Vec<usize> = p.links_of[i].iter().copied().filter(|&m| m != l && p.most_apart(e, m, &group) < p.most(e, m)).collect();
             let caps: Vec<i32> = capped.iter().map(|&m| p.most_apart(e, m, &group)).collect();
+            // A link that any bridge would close off is crossed out by `isolating` first, and the count goes on without it.
+            if caps.contains(&0) {
+                continue;
+            }
             let cap = if caps.iter().all(|&c| c == caps[0]) { caps[0] } else { -1 };
             let mut closed: Vec<usize> = Vec::new();
             for &m in &capped {
@@ -386,11 +390,7 @@ fn count_apart(p: &Hashi, s: &State) -> Vec<Raw> {
             closed.sort_unstable();
             let mut around = vec![i];
             around.extend(&closed);
-            // A link that would close off its islands with any bridge takes none, which the count tells as well.
             let mut changes = p.up_to(e, l, need);
-            if cap == 0 {
-                changes.extend(capped.iter().filter(|&&m| e[first(m)] == UNKNOWN).map(|&m| edge(first(m), NONE)));
-            }
             let mut far: Vec<usize> = Vec::new();
             for &m in &capped {
                 let j = p.other_end(m, i);

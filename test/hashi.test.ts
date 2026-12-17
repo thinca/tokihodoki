@@ -27,9 +27,17 @@ it("tells the count of bridges a link can take no more of than it needs", () => 
   expect(messages([1, -1, 2, ...blank, -1, -1, 1], "hashi.island-count")).toContain(
     "A の 1 に橋をかけられるのは ? の方向だけなので、? にはちょうど 1 本の橋が必要です",
   );
-  expect(messages([1, -1, 1, -1, 2, -1, -1, -1, -1, -1, 2, -1, 2, -1, -1], "hashi.count-apart", 5)).toContain(
-    "B に 1 本でも橋をかけると、A と C の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、B には橋をかけられません。そのため A の 1 に橋をかけられるのは ? の方向だけなので、? にはちょうど 1 本の橋が必要です",
-  );
+});
+
+it("leaves a link any bridge would close off to 孤立させる橋 rather than counting apart around it", () => {
+  const def = findPuzzleByPzprId("hashikake")!;
+  // The 1s in the top row would close each other off with any bridge.
+  const problem = createHashiProblem(new Grid(5, 3), [1, -1, 1, -1, 2, -1, -1, -1, -1, -1, 2, -1, 2, -1, -1]);
+  const state = def.createState(problem);
+  const pair = problem.links.findIndex((link) => link.horizontal && link.from === 0);
+  const changed = (id: string) => [...def.techniques.find((t) => t.id === id)!.find(problem, state)].flatMap((d) => d.changes.map((ch) => ch.index));
+  expect(changed("hashi.isolating")).toContain(firstOf(pair));
+  expect(changed("hashi.count-apart")).not.toContain(firstOf(pair));
 });
 
 it("tells what keeps the other links of an island from two bridges", () => {
@@ -94,8 +102,7 @@ it("decides by counting apart what the same caps give at the other end of the ca
   expect(capped.guide).toBe(
     "B に何本までかけると、A と C の島が孤立してしまうか考えて、A の 2 と B のもう一方の端の 3 に、それぞれ ? 以外の方向から何本の橋をかけられるか数えてみましょう",
   );
-  expect(decided("hashikake/10/10/g2i3h3r3g1w3i5h5g2k2j1g1r4g4g4h4g3g1j1g2g2g2g#1eZ71Jmc6q9-xDkGZ5").links).toEqual(["r5c2-r7c2", "r7c4-r9c4"]);
-  expect(decided("hashikake/10/10/1h1h2g3q3g3h3h3j1l3r2g4h2g4g3g1s1h1i4i22h1l#1NXj3QLm-wXZOb1oF").links).toEqual(["r3c6-r3c9", "r6c6-r6c9"]);
+  expect(decided("hashikake/10/10/g2i3h3r3g1w3i5h5g2k2j1g1r4g4g4h4g3g1j1g2g2g2g#1eZ71Jmc6q9-xDkGZ5").links).toEqual(["r5c6-r9c6", "r7c4-r9c4"]);
 });
 
 it("labels the whole group a link counting apart would close off, not only its two ends", () => {
@@ -144,25 +151,6 @@ it("marks with ! all of what the contradiction of an assumption breaks, and name
   expect(reached.at("!")).toEqual(["r1c10", "r3c6", "r3c8", "r5c10", "r5c6", "r7c10", "r7c8", "r9c10", "r9c3", "r9c5", "r9c8"]);
 });
 
-it("labels a link counting apart crosses out by B alone, leaving ? to the link that needs bridges", () => {
-  const { def, problem, state, lastMove } = loadBoard("gen", "hashikake/10/10/g2i3h3r3g1w3i5h5g2k2j1g1r4g4g4h4g3g1j1g2g2g2g#1CV840EDTxcwZRC");
-  const hint = findHint(def, problem, state, { lastMove });
-  if (hint.type !== "deduction") throw new Error(hint.type);
-  expect(hint.deduction.techniqueId).toBe("hashi.count-apart");
-  const levels = hintLevels(hint);
-  for (const level of [levels - 1, levels]) {
-    const labels = new Map<string, Set<string>>();
-    for (const h of presentHint(def, problem, state, hint, level).highlights) {
-      if (!h.label) continue;
-      const place = `${h.kind}:${h.index}`;
-      labels.set(place, (labels.get(place) ?? new Set()).add(h.label));
-    }
-    expect([...labels.values()].map((set) => [...set].sort())).toEqual(expect.arrayContaining([["?"], ["A"], ["B"]]));
-    expect([...labels.values()].every((set) => set.size === 1)).toBe(true);
-    expect([...labels.values()].filter((set) => set.has("?"))).toHaveLength(1);
-  }
-});
-
 it("first points at an isolation by the count of bridges it takes on the board", () => {
   const firstLevel = (url: string) => {
     const { def, problem, state, lastMove } = loadBoard("gen", url);
@@ -171,9 +159,6 @@ it("first points at an isolation by the count of bridges it takes on the board",
     expect(hint.deduction.techniqueId).toBe("hashi.count-apart");
     return presentHint(def, problem, state, hint, 1).paragraphs[0];
   };
-  expect(firstLevel("hashikake/10/10/g2i3h3r3g1w3i5h5g2k2j1g1r4g4g4h4g3g1j1g2g2g2g#1CV840EDTxcwZRC")).toBe(
-    "1 本でも橋をかけると島が孤立してしまう方向を持つ島を探して、橋の数を数え合わせてみましょう。1 と 1 の間が代表例です。",
-  );
   expect(firstLevel("hashikake/10/10/g2i3h3r3g1w3i5h5g2k2j1g1r4g4g4h4g3g1j1g2g2g2g#1BW_zKZU6AQt9e5YQL1")).toBe(
     "2 本かけると島が孤立してしまう方向を持つ島を探して、橋の数を数え合わせてみましょう。2 と 2 の間が代表例です。",
   );
