@@ -1404,10 +1404,10 @@ fn stepping_stones(h: &Heyawake, s: &State) -> Vec<Raw> {
     found
 }
 
-/// facts: [[1 if horizontal], the white cells of the run]
+/// facts: [[1 if horizontal], the white cells of the run]; the cells the same run rules out come in one
 fn three_rooms(h: &Heyawake, s: &State) -> Vec<Raw> {
     let s = &s.cells;
-    let mut found = Vec::new();
+    let mut found: Vec<(Vec<usize>, bool, Vec<usize>, Vec<usize>)> = Vec::new();
     for c in 0..h.grid.cell_count {
         if s[c] != UNKNOWN {
             continue;
@@ -1418,11 +1418,19 @@ fn three_rooms(h: &Heyawake, s: &State) -> Vec<Raw> {
                 continue;
             }
             let others: Vec<usize> = cells.into_iter().filter(|&x| x != c).collect();
-            found.push(raw(vec![(c, BLACK)], vec![vec![i32::from(horizontal)], ints(&others)]));
+            let mut run = others.clone();
+            run.sort_unstable();
+            match found.iter_mut().find(|(_, along, cells, _)| *along == horizontal && *cells == run) {
+                Some((ends, ..)) => ends.push(c),
+                None => found.push((vec![c], horizontal, run, others)),
+            }
             break;
         }
     }
     found
+        .into_iter()
+        .map(|(ends, horizontal, _, others)| raw(set_all(&ends, BLACK), vec![vec![i32::from(horizontal)], ints(&others)]))
+        .collect()
 }
 
 /// facts: [[room, need], the cells left for black cells, the most each part takes]
@@ -1672,19 +1680,12 @@ fn room_placement(h: &Heyawake, s: &State) -> Vec<Raw> {
                 unknown.iter().copied().filter(|c| valid.iter().all(|w| !w.contains(c))).collect(),
             )
         };
-        // Within the room alone first. A few ways are shown one by one; with more, a cell is decided
-        // only where the other value leaves no way at all, which shows at once.
+        // A few ways are shown one by one; with more, a cell is decided only where the other value
+        // leaves no way at all within the room, which shows at once.
         let all: Vec<&Vec<usize>> = ways.iter().collect();
         let (blacks, whites) = decided(&all);
-        if !blacks.is_empty() || !whites.is_empty() {
-            if ways.len() <= MAX_CHECKED_WAYS {
-                let mut changes = set_all(&blacks, BLACK);
-                changes.extend(set_all(&whites, WHITE));
-                let mut facts = vec![vec![0, i as i32, ways.len() as i32]];
-                facts.extend(ways.iter().map(|w| ints(w)));
-                found.push(raw(changes, facts));
-                continue;
-            }
+        let within = blacks.len() + whites.len();
+        if within > 0 && ways.len() > MAX_CHECKED_WAYS {
             // The cells that leave no way with the same value tried come in one, as trying any of them shows the same.
             for (value, cells) in [(WHITE, &blacks), (BLACK, &whites)] {
                 let mut failing = Vec::new();
@@ -1717,15 +1718,20 @@ fn room_placement(h: &Heyawake, s: &State) -> Vec<Raw> {
         }
         let broken: Vec<Option<Broken>> = ways.iter().map(|w| h.broken_rule(s, &reach, i, w)).collect();
         let valid: Vec<&Vec<usize>> = ways.iter().zip(&broken).filter(|(_, b)| b.is_none()).map(|(w, _)| w).collect();
-        if valid.is_empty() {
+        let (left_blacks, left_whites) = if valid.is_empty() { (vec![], vec![]) } else { decided(&valid) };
+        // Comparing the ways left decides at once what the room alone would leave to the next hint.
+        if left_blacks.len() + left_whites.len() <= within {
+            if within > 0 {
+                let mut changes = set_all(&blacks, BLACK);
+                changes.extend(set_all(&whites, WHITE));
+                let mut facts = vec![vec![0, i as i32, ways.len() as i32]];
+                facts.extend(ways.iter().map(|w| ints(w)));
+                found.push(raw(changes, facts));
+            }
             continue;
         }
-        let (blacks, whites) = decided(&valid);
-        if blacks.is_empty() && whites.is_empty() {
-            continue;
-        }
-        let mut changes = set_all(&blacks, BLACK);
-        changes.extend(set_all(&whites, WHITE));
+        let mut changes = set_all(&left_blacks, BLACK);
+        changes.extend(set_all(&left_whites, WHITE));
         let mut facts = vec![vec![2, i as i32, ways.len() as i32, valid.len() as i32]];
         for (w, b) in ways.iter().zip(&broken) {
             if let Some(b) = b {

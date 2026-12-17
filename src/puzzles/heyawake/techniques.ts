@@ -138,12 +138,15 @@ const threeRooms = compiled(
     source: WIKI_HEYAWAKE,
     difficulty: 3,
   },
-  (_problem, { facts: [[horizontal], run] }, lookFor) => ({
-    pointers: pointTo(lookFor, cellHighlights(run, "focus"), "枠で囲んだ白マスの並びが、いくつの部屋にまたがりそうか見てみましょう。"),
-    reasons: labeled("A", cellHighlights(run, "reason")),
-    guide: `? を白マスにすると、A の白マスと合わせていくつの部屋にまたがるか数えてみましょう`,
-    message: `? を白マスにすると、A の白マスと${horizontal ? "横" : "縦"}につながって 3 つの部屋にまたがってしまいます`,
-  }),
+  (_problem, { changes, facts: [[horizontal], run] }, lookFor) => {
+    const both = changes.length > 1;
+    return {
+      pointers: pointTo(lookFor, cellHighlights(run, "focus"), "枠で囲んだ白マスの並びが、いくつの部屋にまたがりそうか見てみましょう。"),
+      reasons: labeled("A", cellHighlights(run, "reason")),
+      guide: `${both ? "それぞれの " : ""}? を白マスにすると、A の白マスと合わせていくつの部屋にまたがるか数えてみましょう`,
+      message: `${both ? "どちらの ? を白マスにしても" : "? を白マスにすると"}、A の白マスと${horizontal ? "横" : "縦"}につながって 3 つの部屋にまたがってしまいます`,
+    };
+  },
 );
 
 const connectivity = compiled(

@@ -73,6 +73,23 @@ describe("heyawake patterns", () => {
     expect(deduce("heyawake.room-placement", ["aaa", "aaa", "aaa"], [4], ["...", "..o", "..."])).toEqual([".o.", "o..", ".o."]);
   });
 
+  it("rules out the ways of a room breaking a rule beyond it along with what the room alone decides", () => {
+    expect(deduce("heyawake.room-placement", ["aaaa", "bbbb", "cccc"], [2, -1, -1], [".o..", "...o", "...o"])).toEqual(["#.o#", "....", "...."]);
+  });
+
+  it("shades both ends of a white run in one hint when either would run through three rooms", () => {
+    const problem = problemOf(["abcd"], [-1, -1, -1, -1]);
+    const state = { cells: [0, WHITE, WHITE, 0], edges: [], notes: [] };
+    const found = [...heyawakeTechniques.find((t) => t.id === "heyawake.three-rooms")!.find(problem, state)];
+    expect(found.map((d) => d.changes.map((ch) => [ch.index, ch.value]))).toEqual([
+      [
+        [0, BLACK],
+        [3, BLACK],
+      ],
+    ]);
+    expect(found[0].message).toBe("どちらの ? を白マスにしても、A の白マスと横につながって 3 つの部屋にまたがってしまいます");
+  });
+
   it("keeps black cells of a room from shutting in a white cell", () => {
     expect(deduce("heyawake.room-placement", ["baa", "ccc"], [-1, 1, -1], ["o..", "#.."])).toEqual([".o#", "..."]);
   });
@@ -360,14 +377,28 @@ it("tells apart the ? each way of a room whitens beside its black cells and thos
   expect(labeledCells(views[1], "C")).toEqual(["r3c4", "r4c3"]);
 });
 
-it("tells where each way of a room puts its black cells and what ? becomes", () => {
-  const { problem, state, hint } = chosenHint("?heyawake/8/8/lldb8m5ldbag0007uu3o003013g22231g21g", "1GmQ93Eijr3AMbPdkJZ");
+it("decides all a room settles in the ways the rules beyond it leave, not only those the room alone settles", () => {
+  const { hint } = chosenHint("?heyawake/8/8/lldb8m5ldbag0007uu3o003013g22231g21g", "1GmQ93Eijr3AMbPdkJZ");
   expect(hint.technique.id).toBe("heyawake.room-placement");
+  const cells = (r: number, c: number) => (r - 1) * 8 + (c - 1);
+  expect(hint.deduction.changes.map((ch) => [ch.index, ch.value]).sort(([a], [b]) => a - b)).toEqual([
+    [cells(1, 8), BLACK],
+    [cells(2, 7), WHITE],
+    [cells(2, 8), WHITE],
+    [cells(3, 8), BLACK],
+  ]);
+  expect(hint.deduction.message).toBe("A の部屋に黒マスを隣り合わせずに置く方法は 3 通りですが、2 通りはルールに反するので、残るのは 1 通りだけです");
+});
+
+it("tells where each way of a room puts its black cells and what ? becomes", () => {
+  const problem = problemOf(["aaaa", "bbbb"], [2, -1]);
+  const state = { cells: [0, WHITE, 0, 0, 0, 0, 0, 0], edges: [], notes: [] };
+  const technique = heyawake.techniques.find((t) => t.id === "heyawake.room-placement")!;
+  const [deduction] = [...technique.find(problem, state)];
+  const hint = { type: "deduction" as const, deduction, technique, followsLastMove: false };
+  expect(deduction.changes).toEqual([{ layer: "cells", index: 0, value: BLACK }]);
   const level = hintLevels(hint as never) - 1;
   const views = hint.deduction.cases!.map((_, i) => presentHint(heyawake as never, problem, state, hint as never, level, i + 1));
-  expect(views.map((v) => v.paragraphs)).toEqual(views.map((_, i) => [`置き方 ${i + 1}: 黒マスを B に置くと、? は白マスになります。`]));
-  for (const [i, view] of views.entries()) {
-    const way = hint.deduction.cases![i].changes.map((ch) => ch.index);
-    expect(view.highlights.filter((h) => h.label === "B").map((h) => h.index)).toEqual(way);
-  }
+  expect(views.map((v) => v.paragraphs)).toEqual(views.map((_, i) => [`置き方 ${i + 1}: 黒マスを B に置くと、? は黒マスになります。`]));
+  expect(views.map((view) => view.highlights.filter((h) => h.label === "B").map((h) => h.index))).toEqual([[2], [3]]);
 });
