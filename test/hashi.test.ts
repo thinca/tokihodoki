@@ -20,14 +20,14 @@ it("tells every link of an island that counting gives bridges to in one hint", (
 it("tells the count of bridges a link can take no more of than it needs", () => {
   const def = findPuzzleByPzprId("hashikake")!;
   const blank = [-1, -1, -1];
-  const messages = (clues: number[], id: string) => {
-    const problem = createHashiProblem(new Grid(3, 3), clues);
+  const messages = (clues: number[], id: string, width = 3) => {
+    const problem = createHashiProblem(new Grid(width, 3), clues);
     return [...def.techniques.find((t) => t.id === id)!.find(problem, def.createState(problem))].map((d) => d.message);
   };
   expect(messages([1, -1, 2, ...blank, -1, -1, 1], "hashi.island-count")).toContain(
     "A の 1 に橋をかけられるのは ? の方向だけなので、? にはちょうど 1 本の橋が必要です",
   );
-  expect(messages([1, -1, 1, ...blank, 2, -1, 2], "hashi.count-apart")).toContain(
+  expect(messages([1, -1, 1, -1, 2, -1, -1, -1, -1, -1, 2, -1, 2, -1, -1], "hashi.count-apart", 5)).toContain(
     "B に 1 本でも橋をかけると、A と C の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、B には橋をかけられません。そのため A の 1 に橋をかけられるのは ? の方向だけなので、? にはちょうど 1 本の橋が必要です",
   );
 });
@@ -66,8 +66,36 @@ it("tells the most the other links of an island can take and what the link needs
   if (hint.type !== "deduction") throw new Error(hint.type);
   expect(hint.deduction.techniqueId).toBe("hashi.count-apart");
   expect(hint.deduction.message).toBe(
-    "B に 2 本の橋をかけると、A と C の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、B には多くても 1 本しかかけられません。そのため A の 2 に ? 以外の方向からかけられる橋は多くても 1 本なので、? には少なくとも 1 本の橋が必要です",
+    "B に 2 本の橋をかけると、A と C の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、B には多くても 1 本しかかけられません。そのため、A の 2 と B のもう一方の端の 3 に、それぞれ ? 以外の方向からかけられる橋を数えると、数字に足りない分を ? にかけるしかないので、? には盤面に示した本数の橋が必要です",
   );
+});
+
+it("decides by counting apart what the same caps give at the other end of the capped link too", () => {
+  const decided = (url: string) => {
+    const { def, problem, state, lastMove } = loadBoard("gen", url);
+    const hint = findHint(def, problem, state, { lastMove });
+    if (hint.type !== "deduction") throw new Error(hint.type);
+    expect(hint.deduction.techniqueId).toBe("hashi.count-apart");
+    const hashi = problem as HashiProblem;
+    const at = (island: number) => {
+      const { r, c } = hashi.grid.cellPosition(hashi.islands[island]);
+      return `r${r + 1}c${c + 1}`;
+    };
+    const links = hint.deduction.changes
+      .filter((change) => change.value === BRIDGE)
+      .map((change) => hashi.links.find((_, l) => firstOf(l) === change.index))
+      .filter((link) => link !== undefined)
+      .map((link) => `${at(link.from)}-${at(link.to)}`)
+      .sort();
+    return { links, guide: hint.deduction.guide };
+  };
+  const capped = decided("hashikake/10/10/g2i3h3r3g1w3i5h5g2k2j1g1r4g4g4h4g3g1j1g2g2g2g#1BW_zKZU6AQt9e5YQL1");
+  expect(capped.links).toEqual(["r1c2-r1c6", "r3c2-r5c2"]);
+  expect(capped.guide).toBe(
+    "B に何本までかけると、A と C の島が孤立してしまうか考えて、A の 2 と B のもう一方の端の 3 に、それぞれ ? 以外の方向から何本の橋をかけられるか数えてみましょう",
+  );
+  expect(decided("hashikake/10/10/g2i3h3r3g1w3i5h5g2k2j1g1r4g4g4h4g3g1j1g2g2g2g#1eZ71Jmc6q9-xDkGZ5").links).toEqual(["r5c2-r7c2", "r7c4-r9c4"]);
+  expect(decided("hashikake/10/10/1h1h2g3q3g3h3h3j1l3r2g4h2g4g3g1s1h1i4i22h1l#1NXj3QLm-wXZOb1oF").links).toEqual(["r3c6-r3c9", "r6c6-r6c9"]);
 });
 
 it("labels the whole group a link counting apart would close off, not only its two ends", () => {
@@ -76,7 +104,7 @@ it("labels the whole group a link counting apart would close off, not only its t
   if (hint.type !== "deduction") throw new Error(hint.type);
   expect(hint.deduction.techniqueId).toBe("hashi.count-apart");
   expect(hint.deduction.message).toBe(
-    "B に 2 本の橋をかけると、A と C の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、B には多くても 1 本しかかけられません。そのため A の 5 に ? 以外の方向からかけられる橋は多くても 4 本なので、? には少なくとも 1 本の橋が必要です",
+    "B に 2 本の橋をかけると、A と C の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、B には多くても 1 本しかかけられません。そのため、A の 5 と B のもう一方の端の 3 に、それぞれ ? 以外の方向からかけられる橋を数えると、数字に足りない分を ? にかけるしかないので、? には盤面に示した本数の橋が必要です",
   );
   const closed = hint.deduction.reasons
     .filter((h) => h.label === "C")

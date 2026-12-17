@@ -154,8 +154,10 @@ const countApart = compiled(
     difficulty: 5,
   },
   (problem, raw, lookFor) => {
-    const [[island, , need, others, cap, exact], capped, closed] = raw.facts;
+    const [[island, , need, others, cap, exact], capped, closed, far] = raw.facts;
     const clue = clueOf(problem, island);
+    const farEnd = closed.length === 1 && far.length === 1 ? "C の" : "B のもう一方の端の";
+    const both = far.length > 0 ? `A の ${clue} と ${farEnd}${far.length === 1 ? ` ${clueOf(problem, far[0])} ` : "島"}` : "";
     const single = capped.length === 1;
     const group = single ? "A と C の島" : "A と、C のうちそれでつながる島";
     const isolates = `${group}の数字がどれも満たされて、そのまとまりが孤立してしまうので`;
@@ -179,8 +181,10 @@ const countApart = compiled(
         ...labeled("C", islandHighlights(problem, closed, "reason")),
         ...reasonsOf(raw),
       ],
-      guide: `B ${single ? "" : "のそれぞれ"}に何本までかけると、${group}が孤立してしまうか考えて、A の ${clue} に ? 以外の方向から何本の橋をかけられるか数えてみましょう`,
-      message: `${why}。そのため ${fromOthers(clue, others)}なので、? には${needed(need, exact === 1)}`,
+      guide: `B ${single ? "" : "のそれぞれ"}に何本までかけると、${group}が孤立してしまうか考えて、${both ? `${both}に、それぞれ ` : `A の ${clue} に `}? 以外の方向から何本の橋をかけられるか数えてみましょう`,
+      message: both
+        ? `${why}。そのため、${both}に、それぞれ ? 以外の方向からかけられる橋を数えると、数字に足りない分を ? にかけるしかないので、? には盤面に示した本数の橋が必要です`
+        : `${why}。そのため ${fromOthers(clue, others)}なので、? には${needed(need, exact === 1)}`,
       tellsValue: true,
     };
   },

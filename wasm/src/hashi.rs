@@ -359,7 +359,8 @@ fn isolating(p: &Hashi, s: &State) -> Vec<Raw> {
 
 /// facts: [[island, link, need, others, the most each capped link takes or -1 if they differ, whether
 /// the link takes no more than it needs], the capped links, the islands besides the island that the
-/// capped links would close off]
+/// capped links would close off, the islands at the other ends of the capped links where counting
+/// with the same caps gives bridges too]
 fn count_apart(p: &Hashi, s: &State) -> Vec<Raw> {
     let e = &s.edges;
     let group = p.drawn_groups(e);
@@ -390,10 +391,28 @@ fn count_apart(p: &Hashi, s: &State) -> Vec<Raw> {
             if cap == 0 {
                 changes.extend(capped.iter().filter(|&&m| e[first(m)] == UNKNOWN).map(|&m| edge(first(m), NONE)));
             }
+            let mut far: Vec<usize> = Vec::new();
+            for &m in &capped {
+                let j = p.other_end(m, i);
+                let plain_j = p.needs(e, j, |k| p.most(e, k));
+                for (k, need_j, _) in p.needs(e, j, |k| if capped.contains(&k) { p.most_apart(e, k, &group) } else { p.most(e, k) }) {
+                    if capped.contains(&k) || plain_j.iter().find(|n| n.0 == k).map_or(0, |n| n.1) >= need_j {
+                        continue;
+                    }
+                    for change in p.up_to(e, k, need_j) {
+                        if !changes.contains(&change) {
+                            changes.push(change);
+                        }
+                    }
+                    if !far.contains(&j) {
+                        far.push(j);
+                    }
+                }
+            }
             found.push(Raw {
                 changes,
                 reasons: p.decided(e, p.links_among(&around)),
-                facts: vec![vec![i as i32, l as i32, need, others, cap, i32::from(p.most(e, l) == need)], ints(&capped), ints(&closed)],
+                facts: vec![vec![i as i32, l as i32, need, others, cap, i32::from(p.most(e, l) == need)], ints(&capped), ints(&closed), ints(&far)],
             });
         }
     }
