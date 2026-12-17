@@ -70,7 +70,7 @@ function wayFrom(problem: HashiProblem, island: number, link: number): string {
   return horizontal ? (from === island ? "右" : "左") : from === island ? "下" : "上";
 }
 
-/** Which ways from island A the bridges labeled `label` close, by crossing the links that go there. */
+/** Which ways from island A the bridges labeled `label` close, by crossing the links that go there, up to "かけられ". */
 function crossedWays(problem: HashiProblem, island: number, bridges: number[], label: string): string {
   const ways = waysAlong(
     problem,
@@ -78,8 +78,8 @@ function crossedWays(problem: HashiProblem, island: number, bridges: number[], l
     problem.linksOf[island].filter((link) => problem.crossingsOf[link].some((other) => bridges.includes(other))),
   );
   return ways.length === 1
-    ? `A から${ways[0]}へは、${label} の橋が交差していて橋をかけられません`
-    : `A から${ways.map((way) => `${way}へ`).join("も")}も、それぞれ ${label} の橋が交差していて橋をかけられません`;
+    ? `A から${ways[0]}へは、${label} の橋が交差していて橋をかけられ`
+    : `A から${ways.map((way) => `${way}へ`).join("も")}も、それぞれ ${label} の橋が交差していて橋をかけられ`;
 }
 
 const islandCount = compiled(
@@ -98,15 +98,16 @@ const islandCount = compiled(
     const clue = clueOf(problem, island);
     const each = links > 1;
     const limits = [
-      { places: reached, edges: false, look: "の数字", why: (x: string) => `${x} の数字はすでに満たされていて、${x} へはこれ以上橋をかけられません` },
-      { places: rest, edges: false, look: "にすでにかかった橋", why: (x: string) => `${x} にはすでにほかの橋がかかっていて、あと 1 本しかかけられません` },
-      { places: ones, edges: false, look: "の 1", why: (x: string) => `${x} の 1 には 1 本しかかけられません` },
+      { places: reached, edges: false, look: "の数字", why: (x: string) => `${x} の数字はすでに満たされていて、${x} へはこれ以上橋をかけられ` },
+      { places: rest, edges: false, look: "にすでにかかった橋", why: (x: string) => `${x} にはすでにほかの橋がかかっていて、あと 1 本しかかけられ` },
+      { places: ones, edges: false, look: "の 1", why: (x: string) => `${x} の 1 には 1 本しかかけられ` },
       { places: crossing, edges: true, look: "の交差する橋", why: (x: string) => crossedWays(problem, island, crossing, x) },
     ]
       .filter((limit) => limit.places.length > 0)
       .map((limit, n) => ({ ...limit, label: String.fromCharCode("B".charCodeAt(0) + n) }));
-    const why = limits.map((limit) => `${limit.why(limit.label)}。`).join("");
-    const conclude = (claim: string, result: string) => `${limits.length > 0 ? `${why}そのため ` : ""}${claim}なので、${result}`;
+    const why = limits.map((limit) => `${limit.why(limit.label)}ません。`).join("");
+    const because = limits.map((limit) => `${limit.why(limit.label)}ず、`).join("");
+    const conclude = (claim: string, result: string) => `${because}${claim}なので、${result}`;
     const listed = limits.map((limit) => `${limit.label} ${limit.look}`).join("、");
     const looks = limits.length > 0 ? `（${listed}${/[0-9]$/.test(listed) ? " " : ""}も考えて）` : "";
     return {

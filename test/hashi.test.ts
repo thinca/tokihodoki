@@ -40,7 +40,7 @@ it("counts first an island that only its own links give bridges to before naming
   expect(one.message).toBe("A の 1 に橋をかけられるのは ? の方向だけなので、? にはちょうど 1 本の橋が必要です");
   const after = { ...state, edges: state.edges.map((v, e) => one.changes.find((c) => c.index === e)?.value ?? v) };
   expect(deciding(after, 6)?.message).toBe(
-    "B の数字はすでに満たされていて、B へはこれ以上橋をかけられません。C の 1 には 1 本しかかけられません。そのため A の 3 に ? 以外の方向からかけられる橋は多くても 2 本なので、? には少なくとも 1 本の橋が必要です",
+    "B の数字はすでに満たされていて、B へはこれ以上橋をかけられず、C の 1 には 1 本しかかけられず、A の 3 に ? 以外の方向からかけられる橋は多くても 2 本なので、? には少なくとも 1 本の橋が必要です",
   );
 });
 
@@ -72,7 +72,7 @@ it("tells the links of an island counted alike as both when there are two", () =
   const hint = findHint(def, problem, state, { lastMove });
   if (hint.type !== "hypothesis") throw new Error(hint.type);
   expect(hint.hypothesis.steps[0].message).toBe(
-    "B の数字はすでに満たされていて、B へはこれ以上橋をかけられません。そのため 5 の A では、どちらの ? についても、それ以外の方向からかけられる橋は多くても 3 本なので、? にはそれぞれ 2 本の橋が必要です",
+    "B の数字はすでに満たされていて、B へはこれ以上橋をかけられず、5 の A では、どちらの ? についても、それ以外の方向からかけられる橋は多くても 3 本なので、? にはそれぞれ 2 本の橋が必要です",
   );
 });
 
@@ -122,11 +122,11 @@ it("tells what keeps the other links of an island from two bridges", () => {
   const reached = counts("hashikake/10/10/g2i3h3r3g1w3i5h5g2k2j1g1r4g4g4h4g3g1j1g2g2g2g#1Opjy_l7pIAdw");
   expect(reached.guide).toBe("A の 2 に、? 以外の方向から（B の数字も考えて）何本の橋をかけられるか数えてみましょう");
   expect(reached.message).toBe(
-    "B の数字はすでに満たされていて、B へはこれ以上橋をかけられません。そのため A の 2 に橋をかけられるのは ? の方向だけなので、? には 2 本の橋が必要です",
+    "B の数字はすでに満たされていて、B へはこれ以上橋をかけられず、A の 2 に橋をかけられるのは ? の方向だけなので、? には 2 本の橋が必要です",
   );
   const left = counts("hashikake/10/10/g2h1g2g3j3i2l1g3j3l4r4g5h5g4u1g3g2j3i1i4i4i2#1OsRM1NM4");
   expect(left.message).toBe(
-    "B にはすでにほかの橋がかかっていて、あと 1 本しかかけられません。C の 1 には 1 本しかかけられません。そのため A の 3 に ? 以外の方向からかけられる橋は多くても 2 本なので、? には少なくとも 1 本の橋が必要です",
+    "B にはすでにほかの橋がかかっていて、あと 1 本しかかけられず、C の 1 には 1 本しかかけられず、A の 3 に ? 以外の方向からかけられる橋は多くても 2 本なので、? には少なくとも 1 本の橋が必要です",
   );
   expect(left.reasons.filter((h) => h.label === "B")).toHaveLength(1);
 });
@@ -136,7 +136,7 @@ it("ends with what the link needs, without naming the bridge again", () => {
   const hint = findHint(def, problem, state, { lastMove });
   const view = presentHint(def, problem, state, hint, hintLevels(hint));
   expect(view.paragraphs).toEqual([
-    "B の数字はすでに満たされていて、B へはこれ以上橋をかけられません。そのため A の 2 に橋をかけられるのは ? の方向だけなので、? には 2 本の橋が必要です。",
+    "B の数字はすでに満たされていて、B へはこれ以上橋をかけられず、A の 2 に橋をかけられるのは ? の方向だけなので、? には 2 本の橋が必要です。",
   ]);
 });
 
@@ -312,7 +312,7 @@ it("tells a bridge crossing the other link of an island", () => {
   const technique = def.techniques.find((t) => t.id === "hashi.island-count")!;
   const messages = [...technique.find(problem, state)].map((d) => d.message);
   expect(messages).toContain(
-    "B の 1 には 1 本しかかけられません。A から右へは、C の橋が交差していて橋をかけられません。そのため A の 2 に ? 以外の方向からかけられる橋は多くても 1 本なので、? には少なくとも 1 本の橋が必要です",
+    "B の 1 には 1 本しかかけられず、A から右へは、C の橋が交差していて橋をかけられず、A の 2 に ? 以外の方向からかけられる橋は多くても 1 本なので、? には少なくとも 1 本の橋が必要です",
   );
 });
 
@@ -321,7 +321,16 @@ it("tells each way from an island that a crossing bridge closes", () => {
   const hint = findHint(def, problem, state, { lastMove });
   if (hint.type !== "deduction") throw new Error(hint.type);
   expect(hint.deduction.message).toBe(
-    "A から上へも左へも、それぞれ B の橋が交差していて橋をかけられません。そのため A の 2 に橋をかけられるのは ? の方向だけなので、? には 2 本の橋が必要です",
+    "A から上へも左へも、それぞれ B の橋が交差していて橋をかけられず、A の 2 に橋をかけられるのは ? の方向だけなので、? には 2 本の橋が必要です",
+  );
+});
+
+it("tells in one sentence a crossing bridge and the bridges it leaves an island to take", () => {
+  const { def, problem, state, lastMove } = loadBoard("gen", "hashikake/10/10/2h4g4g1q21j3h2q1h3i3g6u2h3g3h5i2q21h2h3g3g#1DKYo_zXRD7Cg4");
+  const hint = findHint(def, problem, state, { lastMove });
+  if (hint.type !== "deduction") throw new Error(hint.type);
+  expect(hint.deduction.message).toBe(
+    "A から下へは、B の橋が交差していて橋をかけられず、A の 2 に橋をかけられるのは ? の方向だけなので、? には 2 本の橋が必要です",
   );
 });
 
