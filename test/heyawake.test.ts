@@ -782,9 +782,12 @@ describe("the black cells a hint tells cut the white cells apart", () => {
   it("names every black cell a wall of pairs goes on through to split the white cells", () => {
     const wall = view("heyawake/8/8/2gk510928i4g03o0u3o0u3v00g02231g0g#1Z51YFrsn2fWDln3uPVxcX", 3, 2);
     expect(wall.paragraphs).toContain(
-      "矛盾: D、E、F、G はそれぞれ 2 マスの組で、どれも両方を白マスにすると 3 つの部屋にまたがるので、どちらかが黒マスです。D、E、F、G は、組のどちらが黒マスになっても黒マスやほかの組と斜めにつながるので、つながって壁になります。この壁と黒マス A、仮、H、I が斜めにつながって、盤面の左端から右端まで続いて白マスを分断しています。",
+      "矛盾: E、F、G、H はそれぞれ 2 マスの組で、どれも両方を白マスにすると 3 つの部屋にまたがるので、どちらかが黒マスです。E、F、G、H は、組のどちらが黒マスになっても黒マスやほかの組と斜めにつながるので、つながって壁になります。この壁と黒マス A、仮、I、J が斜めにつながって、盤面の左端から右端まで続いて白マスを分断しています。",
     );
-    expect([..."AHI"].map((label) => labeledCells(wall, label))).toEqual([["r7c5"], ["r5c7"], ["r4c8"]]);
+    expect(wall.paragraphs).toContainEqual(
+      expect.arrayContaining([expect.stringContaining("B が黒マスだと、C の部屋の黒マスは数字の数だけそろい、残りのマスが白マスになって、D の部屋に黒マスをルールに反しないように置けなくなるので、A が黒マス、B が白マスです。")]),
+    );
+    expect([..."AIJCD"].map((label) => labeledCells(wall, label))).toEqual([["r7c5"], ["r5c7"], ["r4c8"], ["r5c5"], ["r5c8"]]);
     expect(labeledCells(wall, "仮")).toEqual(["r6c6"]);
   });
 });

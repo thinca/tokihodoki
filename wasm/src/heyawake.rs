@@ -2236,7 +2236,8 @@ fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
             .collect();
         // What a way breaks by itself: 1 black cells side by side, 2 white cells cut apart, 3 white
         // cells through three rooms, 4 a room left without a way to place its black cells, told after
-        // the cells as the cells of the room.
+        // the cells as the cells of the room, then by the rule its one way breaks when it has none
+        // left to place.
         let broken: Vec<i32> = ways
             .iter()
             .zip(&placements)
@@ -2279,8 +2280,16 @@ fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
                 facts.extend(h.shut_already(&ways[k]));
             }
             if broken[k] == 4 {
-                let stuck = placements[k].iter().position(|q| q.as_ref().is_some_and(|q| q.is_empty())).map_or(rooms[0], |j| rooms[j]);
-                facts.push(ints(&h.rooms[stuck].cells));
+                let j = placements[k].iter().position(|q| q.as_ref().is_some_and(|q| q.is_empty())).unwrap_or(0);
+                facts.push(ints(&h.rooms[rooms[j]].cells));
+                // A room its number fills already has its rest white, which the hint tells along
+                // with the rule that breaks, as no black cells are left to place.
+                if let Some([only]) = checked[k][j].as_deref() {
+                    if only.blacks.is_empty() {
+                        facts.push(vec![only.rule]);
+                        facts.push(ints(&only.cells));
+                    }
+                }
             }
             found.push(raw(changes, facts));
             continue;

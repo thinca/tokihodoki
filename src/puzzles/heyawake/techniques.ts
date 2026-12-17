@@ -827,24 +827,33 @@ const twoWays = compiled(
       const beyond = outside.length > 0;
       const over = broken === 4 ? overfilled(problem, badCells, bad, (room) => blacksIn(room, badCells)) : undefined;
       const stuck = broken === 4 && !over ? stuckRoom(rest[0], [...a, ...b, ...runs], caseLetters[0]) : undefined;
+      // A room the way fills already breaks a rule with its rest white, which [rule] and the cells
+      // where tell after the room.
+      const [filledRule, filledWhere] = stuck && rest[1] ? [rest[1][0], rest[2]] : [undefined, []];
+      const filledRest = filledRule === undefined ? [] : rest[0].filter((c) => state.cells[c] === UNKNOWN && !a.includes(c) && !b.includes(c));
+      const leftRoom = filledRule === LEAVES_ROOM ? stuckRoom(filledWhere, [...a, ...b, ...runs, ...rest[0]], caseLetters[1]) : undefined;
       const breaks = over
         ? `、${over}`
-        : stuck
-          ? `、${caseLetters[0]} の部屋に残りの黒マスをルールに反しないように置けなくなる`
-          : ["", "黒マスが隣り合ってしまう", "白マスが分断されてしまう", "白マスが 3 つの部屋にまたがってしまう", "部屋に残りの黒マスをルールに反しないように置けなくなる"][broken];
+        : filledRule !== undefined
+          ? `、${caseLetters[0]} の部屋の黒マスは数字の数だけそろい、残りのマスが白マスになって、${
+              filledRule === LEAVES_ROOM ? `${caseLetters[1]} の部屋に黒マスをルールに反しないように置けなくなる` : filledRule === 0 ? "白マスがまっすぐ 3 つの部屋にまたがってしまう" : "白マスが分断されてしまう"
+            }`
+          : stuck
+            ? `、${caseLetters[0]} の部屋に残りの黒マスをルールに反しないように置けなくなる`
+            : ["", "黒マスが隣り合ってしまう", "白マスが分断されてしまう", "白マスが 3 つの部屋にまたがってしまう", "部屋に残りの黒マスをルールに反しないように置けなくなる"][broken];
       const filled = outside.every((ch) => ch.value === WHITE && problem.rooms[problem.roomOf[ch.index]].clue === blacksIn(problem.roomOf[ch.index], goodCells));
       const cut = broken === 2 ? shutIn(rest, [[bad, failing === 0 ? a : b]], caseLetters) : undefined;
       return {
         pointers,
-        reasons: [...reasons, ...(stuck ?? [])],
+        reasons: [...reasons, ...(stuck ?? []), ...(leftRoom ?? [])],
         cases: [
           {
-            changes: [...setAll(failing === 0 ? a : b, BLACK), ...setAll(failing === 0 ? b : a, WHITE)],
+            changes: [...setAll(failing === 0 ? a : b, BLACK), ...setAll(failing === 0 ? b : a, WHITE), ...setAll(filledRest, WHITE)],
             message: `${bad} が黒マスだと${cut ? `、${cut.words.replace(/される$/, "されてしまう")}` : breaks}ので、成り立ちません`,
-            highlights: cut?.highlights ?? stuck ?? [],
+            highlights: cut?.highlights ?? [...(stuck ?? []), ...(filledRule === undefined ? [] : (leftRoom ?? brokenWhere(filledRule, filledWhere)))],
           },
         ],
-        guide: `${follow}。${bad} を黒マスにしたとき${stuck ? ` ${caseLetters[0]} の部屋に残りの黒マスを置けるか` : "ルールに反しないか"}確かめて、そこから ${beyond ? "?" : "A と B"} がどうなるか考えてみましょう`,
+        guide: `${follow}。${bad} を黒マスにしたとき${leftRoom ? `、${caseLetters[0]} の部屋の残りのマスが白マスになっても ${caseLetters[1]} の部屋に黒マスを置けるか` : filledRule !== undefined ? ` ${caseLetters[0]} の部屋の残りのマスがどうなるか` : stuck ? ` ${caseLetters[0]} の部屋に残りの黒マスを置けるか` : "ルールに反しないか"}確かめて、そこから ${beyond ? "?" : "A と B"} がどうなるか考えてみましょう`,
         message: `${tied}。${bad} が黒マスだと${breaks}ので、${good} が黒マス、${bad} が白マスです${
           !beyond ? "" : filled ? `。${good} が黒マスなので、? のある部屋の黒マスは数字の数だけそろい、? は白マスです` : `。? は、そのうえで ? のある${placing(leaving)}いたときのとおりに決まります`
         }`,
