@@ -97,10 +97,12 @@ function labelFirstError(highlights: Highlight[]): Highlight[] {
 /**
  * Renames the letters of the contradiction that the step shown with it already uses, in its message
  * as well. A place of a letter naming several that the step names already is told by the step's
- * name beside the letter, as one place carries one label.
+ * name beside the letter, and a letter naming the one place a letter of the step names is told by
+ * that letter, as one place carries one label.
  */
 function relabelApart(contradiction: Contradiction, shownWith: Highlight[]): Contradiction {
   const named = new Map(shownWith.flatMap((h): [string, string][] => (h.label && /^[A-Z]$/.test(h.label) ? [[placeOf(h), h.label]] : [])));
+  const namesOne = (label: string) => new Set(shownWith.filter((h) => h.label === label).map(placeOf)).size === 1;
   const taken = new Set(shownWith.flatMap((h) => (h.label ? [h.label] : [])));
   const own = [...new Set(contradiction.highlights.flatMap((h) => (h.label && /^[A-Z]$/.test(h.label) ? [h.label] : [])))];
   const alsoNamed = new Map<string, string[]>();
@@ -108,7 +110,7 @@ function relabelApart(contradiction: Contradiction, shownWith: Highlight[]): Con
   for (const l of own) {
     const places = highlights.filter((h) => h.label === l);
     const names = [...new Set(places.flatMap((h) => named.get(placeOf(h)) ?? []))];
-    if (places.length < 2 || names.length === 0) continue;
+    if (names.length === 0 || (places.length < 2 && !namesOne(names[0]))) continue;
     alsoNamed.set(l, names);
     highlights = highlights.map((h) => (h.label === l && named.has(placeOf(h)) ? { ...h, label: undefined } : h));
   }

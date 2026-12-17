@@ -44,7 +44,7 @@ pub struct Heyawake {
 type Pair = (usize, usize);
 
 /// A way to place black cells that breaks a rule beyond the room: 0 for white cells through three
-/// rooms, 1 for white cells cut apart, with where.
+/// rooms, 1 for white cells cut apart, with where: the white run, or the black cells cutting.
 struct Broken {
     kind: i32,
     cells: Vec<usize>,
@@ -464,12 +464,19 @@ impl Heyawake {
         [vec![i32::from(border)], ints(&whites), ints(&walls)]
     }
 
-    /// Adds the white cells of the smallest group cut off from the rest and the black cells around
-    /// them but `skip`, telling whether they reach the border of the board.
+    /// Adds the white cells of the smallest group cut off from the rest and the black cells closing
+    /// them in but `skip`, telling whether they reach the border of the board.
     fn cut_off(&self, s: &[u8], skip: &[usize], whites: &mut Vec<usize>, walls: &mut Vec<usize>) -> bool {
         let Some(smallest) = self.shut_group(s) else { return false };
+        self.close_in(s, &smallest, skip, whites, walls)
+    }
+
+    /// Adds the white cells of the group `smallest` and the black cells closing them in but `skip`,
+    /// telling whether they reach the border of the board.
+    fn close_in(&self, s: &[u8], smallest: &[usize], skip: &[usize], whites: &mut Vec<usize>, walls: &mut Vec<usize>) -> bool {
         let mut border = false;
         let mut seen = vec![false; self.grid.cell_count];
+        let mut around = Vec::new();
         seen[smallest[0]] = true;
         let mut stack = vec![smallest[0]];
         while let Some(c) = stack.pop() {
@@ -479,16 +486,33 @@ impl Heyawake {
             }
             for &m in self.neighbors(c) {
                 if s[m] == BLACK {
-                    if !skip.contains(&m) {
-                        push_once(walls, m);
-                    }
+                    push_once(&mut around, m);
                 } else if !seen[m] {
                     seen[m] = true;
                     stack.push(m);
                 }
             }
         }
+        for m in around {
+            if !skip.contains(&m) && self.closes_in(s, &seen, m) {
+                push_once(walls, m);
+            }
+        }
         border
+    }
+
+    /// Whether the black cell beside the part `inside` of the board stands between it and the rest,
+    /// rather than within it.
+    fn closes_in(&self, s: &[u8], inside: &[bool], black: usize) -> bool {
+        self.neighbors(black).iter().any(|&n| s[n] != BLACK && !inside[n])
+    }
+
+    /// The black cells closing in the smallest group cut off from the rest.
+    fn cut_wall(&self, s: &[u8]) -> Option<Vec<usize>> {
+        let shut = self.shut_group(s)?;
+        let mut walls = Vec::new();
+        self.close_in(s, &shut, &[], &mut Vec::new(), &mut walls);
+        Some(walls)
     }
 
     /// `adjacentBlacks`.
@@ -606,7 +630,7 @@ impl Heyawake {
         if self.keeps_whites(s, reach.get_or_init(|| self.reach(s)), room, blacks) {
             return None;
         }
-        self.shut_group(&self.with_placement(s, room, blacks)).map(|shut| Broken { kind: 1, cells: shut })
+        self.cut_wall(&self.with_placement(s, room, blacks)).map(|wall| Broken { kind: 1, cells: wall })
     }
 
     fn reach(&self, s: &[u8]) -> Reach {

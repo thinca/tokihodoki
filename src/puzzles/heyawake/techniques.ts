@@ -250,14 +250,22 @@ export function brokenCases(facts: number[][]): ContradictionCase[] {
     cases.push({
       changes: setAll(blacks, BLACK),
       message: brokenRule(rule),
-      highlights: cellHighlights(facts[i + 1], "error"),
+      highlights: brokenWhere(rule, facts[i + 1]),
     });
   }
   return cases;
 }
 
+const CUT_APART = "白マスが黒マスの並びで分断されてしまいます";
+
 function brokenRule(rule: number): string {
-  return rule === 0 ? "白マスがまっすぐ 3 つの部屋にまたがってしまいます" : "白マスが分断されてしまいます";
+  return rule === 0 ? "白マスがまっすぐ 3 つの部屋にまたがってしまいます" : CUT_APART;
+}
+
+/** Highlights of where a placement breaks the rule, the whole row of black cells cutting the white cells apart marked as one. */
+function brokenWhere(rule: number, cells: number[]): Highlight[] {
+  const highlights = cellHighlights(cells, "error");
+  return rule === 0 ? highlights : labeled("!", highlights);
 }
 
 /**
@@ -695,11 +703,11 @@ function settlingCases(
           ? `${label} が黒マスのとき、? のある部屋の黒マスは数字の数だけそろうので、`
           : `${label} が黒マスで、${others.length > 0 ? `部屋の黒マスを ${placedLabel} に置くと` : "部屋の黒マスを盤面のように置くと"}、`;
       const broken =
-        rule === LEAVES_ROOM ? "まわりの部屋に黒マスをルールに反しないように置けなくなります" : rule === 0 ? "白マスがまっすぐ 3 つの部屋にまたがってしまいます" : "白マスが分断されてしまいます";
+        rule === LEAVES_ROOM ? "まわりの部屋に黒マスをルールに反しないように置けなくなります" : brokenRule(rule);
       return {
         changes: [...tied, ...undecided.map((index) => ({ layer: "cells" as const, index, value: blacks.includes(index) ? BLACK : WHITE }))],
         message: `${placed}${rule === KEPT ? `? は${becomes}` : broken}`,
-        highlights: [...labeled(placedLabel, cellHighlights(others, "reason")), ...(rule === KEPT ? [] : cellHighlights(cells, "error"))],
+        highlights: [...labeled(placedLabel, cellHighlights(others, "reason")), ...(rule === KEPT ? [] : rule === LEAVES_ROOM ? cellHighlights(cells, "error") : brokenWhere(rule, cells))],
       };
     });
   });
@@ -909,12 +917,11 @@ function whyPairs(pairs: NamedPair[]): string[] {
   ];
 }
 
-/** Sentences telling that the pairs make a wall with black cells, naming the black cells as `blacks` when given. */
-function wallOfNamedPairs(pairs: NamedPair[], blacks = ""): string[] {
-  const black = blacks ? `黒マス ${blacks} ` : "黒マス";
+/** Sentences telling that the pairs make a wall with black cells. */
+function wallOfNamedPairs(pairs: NamedPair[]): string[] {
   if (pairs.length === 0) return [];
-  if (pairs.length === 1) return [`${pairs[0].letter} は、組のどちらが黒マスになっても${black}と斜めにつながるので、壁の一部になります`];
-  return [`${letters(pairs)} は、組のどちらが黒マスになっても${black}やほかの組と斜めにつながるので、つながって壁になります`];
+  if (pairs.length === 1) return [`${pairs[0].letter} は、組のどちらが黒マスになっても黒マスと斜めにつながるので、壁の一部になります`];
+  return [`${letters(pairs)} は、組のどちらが黒マスになっても黒マスやほかの組と斜めにつながるので、つながって壁になります`];
 }
 
 function pairHighlights(pairs: NamedPair[], role: Highlight["role"]): Highlight[] {
@@ -980,18 +987,55 @@ function explainCascade(cell: number, flat: number[]) {
 /**
  * The contradiction of white cells cut apart by a wall of pairs whichever cell of each is black,
  * from the pairs as (cell, cell, whether of a run) each and the two white cells split apart. The
- * black cells both cells of a pair touch diagonally are named, as the wall goes through them.
+ * black cells the wall goes on through are named, so that the text tells the whole of it.
  */
 export function wallContradiction(grid: Grid, state: BoardState, flat: number[], split: number[]): { message: string; highlights: Highlight[] } {
   const pairs = namePairs(flat, 0);
   const whites = splitWhites(split, pairs.length, "error");
-  const blackOf = (cell: number) => diagonalCells(grid, cell).filter((n) => state.cells[n] === BLACK);
-  const blacks = [...new Set(pairs.flatMap(({ pair: [a, b] }) => blackOf(a).filter((n) => blackOf(b).includes(n))))];
+  const blacks = blacksAlongWall(grid, state, pairs, split[0]);
   const blackLetters = blacks.map((_, i) => letter(pairs.length + 2 + i));
+  const cut = blacks.length > 0 ? `この壁と黒マス ${blackLetters.join("、")} が斜めにつながって、${whites.names} を分断しています` : `この壁で${whites.names} が分断されています`;
   return {
-    message: [...whyPairs(pairs), ...wallOfNamedPairs(pairs, blackLetters.join("、")), `この壁で${whites.names} が分断されています`].join("。") + "。",
+    message: [...whyPairs(pairs), ...wallOfNamedPairs(pairs), cut].join("。") + "。",
     highlights: [...pairHighlights(pairs, "error"), ...whites.highlights, ...blacks.flatMap((c, i) => labeled(blackLetters[i], cellHighlights([c], "error")))],
   };
+}
+
+/**
+ * The black cells standing between the white cell `from` and the rest with the pairs, in the order
+ * they go on from the last pair.
+ */
+function blacksAlongWall(grid: Grid, state: BoardState, pairs: NamedPair[], from: number): number[] {
+  const walled = new Set(pairs.flatMap(({ pair }) => pair));
+  const open = (c: number) => state.cells[c] !== BLACK && !walled.has(c);
+  const inside = new Set([from]);
+  const stack = [from];
+  const around = new Set<number>();
+  while (stack.length > 0) {
+    const c = stack.pop()!;
+    for (const n of grid.cellNeighbors[c]) {
+      if (state.cells[n] === BLACK) around.add(n);
+      else if (open(n) && !inside.has(n)) {
+        inside.add(n);
+        stack.push(n);
+      }
+    }
+  }
+  const left = [...around].filter((b) => grid.cellNeighbors[b].some((n) => state.cells[n] !== BLACK && !inside.has(n)));
+  const apart = (a: number, b: number) => {
+    const [p, q] = [grid.cellPosition(a), grid.cellPosition(b)];
+    return Math.max(Math.abs(p.r - q.r), Math.abs(p.c - q.c));
+  };
+  const ordered: number[] = [];
+  let last: number[] = pairs[pairs.length - 1].pair;
+  while (left.length > 0) {
+    const near = (c: number) => Math.min(...last.map((l) => apart(c, l)));
+    const best = left.reduce((b, c) => (near(c) < near(b) ? c : b));
+    left.splice(left.indexOf(best), 1);
+    ordered.push(best);
+    last = [best];
+  }
+  return ordered;
 }
 
 function diagonalCells(grid: Grid, cell: number): number[] {

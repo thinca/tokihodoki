@@ -248,7 +248,7 @@ describe("heyawake patterns", () => {
     const cell = (r: number, c: number) => problem.grid.cell(r, c);
     expect(deduction.cases?.map((c) => [blacksOf(c), c.message])).toEqual([
       [[cell(0, 1), cell(1, 2), cell(2, 0)].sort((x, y) => x - y), "A が黒マスで、部屋の黒マスを D に置くと、? は白マスになります"],
-      [[cell(0, 2), cell(1, 1), cell(2, 0)].sort((x, y) => x - y), "A が黒マスで、部屋の黒マスを D に置くと、白マスが分断されてしまいます"],
+      [[cell(0, 2), cell(1, 1), cell(2, 0)].sort((x, y) => x - y), "A が黒マスで、部屋の黒マスを D に置くと、白マスが黒マスの並びで分断されてしまいます"],
       [[cell(2, 1)], "B が黒マスのとき、? は黒マスの隣なので白マスです"],
     ]);
     expect(deduction.cases?.[1].highlights.filter((h) => h.role === "error").length).toBeGreaterThan(0);
@@ -311,7 +311,8 @@ describe("heyawake patterns", () => {
     expect(deduction.message).toContain("黒マスと組でできた壁で白マス D と E が分断されてしまいます");
     expect([...labels(deduction.reasons, "D"), ...labels(deduction.reasons, "E")]).toEqual([11, 25]);
     const contradiction = heyawake.findContradiction(problem, stateOf(["...o...", "o.o.o.o", "#o#o#o#", "o.o.o.o", "...o..."]))!;
-    expect(contradiction.message).toContain("この壁で白マス D と E が分断されています");
+    expect(contradiction.message).toContain("この壁と黒マス F、G、H、I が斜めにつながって、白マス D と E を分断しています");
+    expect(contradiction.highlights.filter((h) => /^[F-I]$/.test(h.label ?? "")).map((h) => h.index)).toEqual([20, 18, 16, 14]);
   });
 
   it("tells the cascade past its first step by what each cell makes black", () => {
@@ -375,10 +376,10 @@ it("goes through the ways a room placement rules out", () => {
   const state = { cells: [WHITE, 0, 0, BLACK, 0, 0], edges: [], notes: [] };
   const [deduction] = technique.find(problem, state);
   expect(deduction.changes).toEqual([{ layer: "cells", index: 2, value: BLACK }, { layer: "cells", index: 1, value: WHITE }]);
-  expect(deduction.cases?.map((c) => c.message)).toEqual(["白マスが分断されてしまいます"]);
+  expect(deduction.cases?.map((c) => c.message)).toEqual(["白マスが黒マスの並びで分断されてしまいます"]);
   const hint = { type: "deduction" as const, deduction, technique, followsLastMove: false };
   expect(hintLevels(hint as never)).toBe(5);
-  expect(presentHint(heyawake as never, problem, state, hint as never, 4, 1).paragraphs[0]).toBe("白マスが分断されてしまいます（盤面の !）。");
+  expect(presentHint(heyawake as never, problem, state, hint as never, 4, 1).paragraphs[0]).toBe("白マスが黒マスの並びで分断されてしまいます（盤面の !）。");
 });
 
 it("names the room a contradiction of its number is about by !", () => {
@@ -396,8 +397,8 @@ it("puts no ! over a contradiction whose places its message names by letters", (
   if (hint.type !== "hypothesis") throw new Error(hint.type);
   const view = presentHint(def, problem, state, hint, 3, hint.hypothesis.steps.length);
   expect(view.highlights.filter((h) => h.label === "!")).toEqual([]);
-  expect(view.highlights.filter((h) => h.label === "H").map((h) => h.index)).toEqual([9, 25]);
-  expect(view.paragraphs.some((p) => typeof p === "string" && p.startsWith("矛盾: H、B は"))).toBe(true);
+  expect(view.highlights.filter((h) => h.label === "J").map((h) => h.index)).toEqual([9, 25]);
+  expect(view.paragraphs.some((p) => typeof p === "string" && p.startsWith("矛盾: J、B は"))).toBe(true);
 });
 
 it("counts the ways of a room an assumption is in as its words tell, and says what the ways announced are of", () => {
@@ -563,10 +564,10 @@ it("whitens the middles of the sides of a 3×3 room of 4 in one hint, as any of 
   expect(hint.deduction.techniqueId).toBe("heyawake.room-placement");
   expect(hint.deduction.changes.map((ch) => [ch.index, ch.value])).toEqual([cell(3, 3), cell(4, 2), cell(4, 4), cell(5, 3)].map((c) => [c, WHITE]));
   expect(hint.deduction.message).toBe(
-    "? のどれを黒マスにしても、A の部屋に黒マスを隣り合わせずに置く方法は ? をすべて黒マスにする 1 通りしかなく、その置き方では白マスが分断されてしまいます",
+    "? のどれを黒マスにしても、A の部屋に黒マスを隣り合わせずに置く方法は ? をすべて黒マスにする 1 通りしかなく、その置き方では白マスが黒マスの並びで分断されてしまいます",
   );
   const [, broken] = caseSteps("heyawake/8/8/30p69icb2om003o0e3vg0s000g1g4i031#1DjDRe1574wK5qwFhQFLWWk5", "heyawake.room-placement");
-  expect(broken).toEqual({ text: "白マスが分断されてしまいます（盤面の !）。", labels: { "!": ["r4c3"] } });
+  expect(broken).toEqual({ text: "白マスが黒マスの並びで分断されてしまいます（盤面の !）。", labels: { "!": ["r3c3", "r5c3", "r4c2", "r4c4"] } });
 });
 
 it("decides all a room settles in the ways the rules beyond it leave, not only those the room alone settles", () => {
@@ -658,7 +659,7 @@ it("calls the assumed cell 仮 and tells a cell a step decided by the one letter
   const wall = replay("heyawake/8/8/28icj4p68200u3o00070vrvg052i23g#1OVenPgZpbHXSOj2mu54JB");
   expect(wall.paragraphs.slice(1, 3)).toEqual([
     ["1 手目", "（", "基本ルール「", { technique: "heyawake.adjacent" }, "」", "）", ": 黒マス 仮 の上下左右の ? と D を黒マスにすると、黒マスが隣り合ってしまいます。"],
-    "矛盾: A、B はそれぞれ 2 マスの組で、どちらも両方を白マスにすると 3 つの部屋にまたがるので、どちらかが黒マスです。A、B は、組のどちらが黒マスになっても黒マス 仮 やほかの組と斜めにつながるので、つながって壁になります。この壁で白マス C と D が分断されています。",
+    "矛盾: A、B はそれぞれ 2 マスの組で、どちらも両方を白マスにすると 3 つの部屋にまたがるので、どちらかが黒マスです。A、B は、組のどちらが黒マスになっても黒マスやほかの組と斜めにつながるので、つながって壁になります。この壁と黒マス 仮、F、G、H、I、J が斜めにつながって、白マス C と D を分断しています。",
   ]);
   expect(stacked(wall)).toEqual([]);
 });
@@ -767,4 +768,33 @@ it("tells once what ? black breaks when it breaks the same in both ways", () => 
   expect(hint.deduction.message).toBe(
     "黒マスが隣り合わないことと、白マスが C の白マスと並んで 3 つの部屋にまたがらないことから、A と B は一方がすべて黒マス、もう一方がすべて白マスです。? を黒マスにすると、A と B のどちらが黒マスでも、黒マスが隣り合うか白マスが分断されるので、? は白マスです",
   );
+});
+
+describe("the black cells a hint tells cut the white cells apart", () => {
+  const view = (board: string, level: number, step: number) => {
+    const { def, problem, state, lastMove } = loadBoard("gen", board);
+    const hint = findHint(def, problem, state, { lastMove });
+    return presentHint(def, problem, state, hint, level, step);
+  };
+
+  it("leaves out of the wall a black cell standing inside the white cells it shuts in", () => {
+    const shut = view("heyawake/8/8/hsf7pufgt18001s0003sfs0012h13g3g0#1IQg2BxIiTLMT-Lail5SVTJ_", 4, 3);
+    expect(shut.paragraphs[0]).toContain("白マス C が ?・B・D と盤面の端に囲まれて分断される");
+    expect(labeledCells(shut, "D")).toEqual(["r1c7", "r2c6", "r3c7", "r4c6", "r5c5", "r6c4"]);
+  });
+
+  it("marks the row of black cells a placement cuts the white cells apart with", () => {
+    const cut = view("heyawake/8/8/20g410a2gk50u07v03vgu00002g4430h#1alx5X1C-a-9QDV2BCbjbz", 4, 1);
+    expect(cut.paragraphs).toEqual(["白マスが黒マスの並びで分断されてしまいます（盤面の !）。"]);
+    expect(labeledCells(cut, "!")).toEqual(["r3c6", "r3c8", "r4c1", "r4c3", "r4c5", "r4c7", "r5c2", "r5c4"]);
+  });
+
+  it("names every black cell a wall of pairs goes on through to split the white cells", () => {
+    const wall = view("heyawake/8/8/2gk510928i4g03o0u3o0u3v00g02231g0g#1Z51YFrsn2fWDln3uPVxcX", 3, 2);
+    expect(wall.paragraphs).toContain(
+      "矛盾: K、L、C、D はそれぞれ 2 マスの組で、どれも両方を白マスにすると 3 つの部屋にまたがるので、どちらかが黒マスです。K、L、C、D は、組のどちらが黒マスになっても黒マスやほかの組と斜めにつながるので、つながって壁になります。この壁と黒マス A、仮、I、J が斜めにつながって、白マス E と F を分断しています。",
+    );
+    expect([..."AIJ"].map((label) => labeledCells(wall, label))).toEqual([["r7c5"], ["r5c7"], ["r4c8"]]);
+    expect(labeledCells(wall, "仮")).toEqual(["r6c6"]);
+  });
 });
