@@ -75,6 +75,7 @@ const adjacent = compiled(
     description: "黒マスは縦横に隣り合いません。黒マスの上下左右は白マスになります。",
     difficulty: 1,
     mergesAfterMove: true,
+    madeAtOnce: true,
   },
   (_problem, { facts: [[c]] }, lookFor) => ({
     pointers: pointTo(lookFor, cellHighlights([c], "focus"), "枠で囲んだ黒マスの上下左右を見てみましょう。"),

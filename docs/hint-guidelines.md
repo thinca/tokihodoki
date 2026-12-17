@@ -82,6 +82,8 @@ The reason a hint gives must be true as stated, not just lead to the right concl
 - Prefer the assumption that reaches a contradiction in fewer steps, when a player can follow both alike.
 - Keep a step that makes the board easier to read even if the contradiction does not strictly need it.
   - An example is marking the cells beside a new black cell white, which shows how few places are left.
+  - Only marks a player puts down at once after a move are such steps (`madeAtOnce`).
+    - Bad: in Hashikake, counting the bridges of an island the contradiction does not go through.
   - Judge this by readability, not by step count alone.
 - Steps that a single move asks for in the same way make one hint.
   An example is whitening around every black cell a move placed at once (`mergesAfterMove`).

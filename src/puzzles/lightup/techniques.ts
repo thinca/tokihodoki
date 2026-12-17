@@ -55,6 +55,7 @@ const seen = compiled(
     description: "電球どうしは照らし合ってはいけません。電球の光が届くマスには、電球を置けません。",
     difficulty: 1,
     mergesAfterMove: true,
+    madeAtOnce: true,
   },
   (_problem, { facts: [[c]] }, lookFor) => ({
     pointers: pointTo(lookFor, cellHighlights([c], "focus"), "枠で囲んだ電球の光が届くマスを見てみましょう。"),

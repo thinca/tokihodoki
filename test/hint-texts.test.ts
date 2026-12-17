@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FEW_WAYS } from "../src/puzzles/common.ts";
 import { puzzles } from "../src/puzzles/registry.ts";
+import { needlessStep } from "../scripts/check-hypotheses.ts";
 import { boards, hintViews, hintsOf, labelsIn, plainText, wordingProblems } from "./hint-views.ts";
 
 describe.each(boards())("hints on $name", (board) => {
@@ -43,6 +44,16 @@ describe.each(boards())("hints on $name", (board) => {
         return contradiction !== null && !contradiction.cases;
       });
       return early < 0 ? [] : [`hint ${index}: contradiction after step ${early + 1} of ${steps.length}`];
+    });
+    expect(problems).toEqual([]);
+  });
+
+  it("tell only the steps an assumption needs, besides marks made at once", () => {
+    const puzzle = { name: board.name, url: "", def: board.def, problem: board.problem };
+    const problems = [...hintsOf(board)].flatMap(({ index, hint, state }) => {
+      if (hint.type !== "hypothesis") return [];
+      const step = needlessStep(puzzle, state, hint.hypothesis);
+      return step === null ? [] : [`hint ${index}: step ${step} of ${hint.hypothesis.steps.length} is not needed`];
     });
     expect(problems).toEqual([]);
   });

@@ -537,14 +537,14 @@ function simplifyHypothesis<P extends Problem>(def: PuzzleDefinition<P>, problem
 }
 
 /**
- * Puts back the deductions of the easiest techniques that follow from each step, such as the cells
- * next to a new black cell turning white, which a player makes at once although the contradiction
- * does not need them. Left out, they make the board of the replay look unlike the player's.
+ * Puts back the deductions that follow from each step by techniques a player makes at once
+ * (`madeAtOnce`), such as the cells next to a new black cell turning white, although the
+ * contradiction does not need them. Left out, they make the board of the replay look unlike the
+ * player's.
  */
 function withObviousSteps<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, hypothesis: Hypothesis): Hypothesis {
   const { assumption, steps } = hypothesis;
-  const easiest = Math.min(...def.techniques.map((t) => t.difficulty));
-  const obvious = def.techniques.filter((t) => t.difficulty === easiest);
+  const obvious = def.techniques.filter((t) => t.madeAtOnce);
   const board = cloneState(state);
   const kept: Deduction[] = [];
   let broken: Contradiction | null = null;

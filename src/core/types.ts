@@ -137,6 +137,12 @@ export interface Technique<P extends Problem> {
    * are shown for all, so they have to read the same.
    */
   mergesAfterMove?: boolean;
+  /**
+   * Whether a player makes its deductions at once after each move, without reading, as marks
+   * around what the move decided. An assumption keeps them where its contradiction does not need
+   * them, as the board of its replay would look unlike the player's without them.
+   */
+  madeAtOnce?: boolean;
   /** Yields deductions available on the given state. Every change must target an undecided element. */
   find(problem: P, state: BoardState): Iterable<Deduction>;
 }
