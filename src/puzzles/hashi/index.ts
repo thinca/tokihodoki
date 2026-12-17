@@ -44,6 +44,19 @@ function cutOff(group: number[]): number[] | null {
   return group.flatMap((g, i) => (g === smallest ? [i] : []));
 }
 
+/**
+ * The islands whose numbers keep the short island's links from more bridges, by what keeps them as
+ * the island count tells it, each with why, up to "かけられ".
+ */
+function cappingKinds(problem: HashiProblem, state: BoardState, islands: number[]): { islands: number[]; why: (names: string) => string }[] {
+  const left = (i: number) => clueOf(problem, i) - drawnAt(problem, state, i);
+  return [
+    { islands: islands.filter((i) => left(i) <= 0), why: (x: string) => `${x} の数字はすでに満たされていて、これ以上橋をかけられ` },
+    { islands: islands.filter((i) => left(i) > 0 && drawnAt(problem, state, i) > 0), why: (x: string) => `${x} にはすでにほかの橋がかかっていて、あと 1 本しかかけられ` },
+    { islands: islands.filter((i) => left(i) > 0 && drawnAt(problem, state, i) === 0), why: (x: string) => `${x} の 1 には 1 本しかかけられ` },
+  ].filter((kind) => kind.islands.length > 0);
+}
+
 /** The rule the board breaks, as the compiled engine finds it, with the links or islands where. */
 function findContradiction(problem: HashiProblem, state: BoardState): Contradiction | null {
   const [rule, ...at] = engineOf(problem).brokenBy(Uint8Array.from(state.edges));
@@ -56,18 +69,22 @@ function findContradiction(problem: HashiProblem, state: BoardState): Contradict
       return { message: "島にかかる橋が数字より多くなっています。", highlights: islandErrors(problem, at) };
     case 2: {
       const [short, count, ...rest] = at;
-      const capping = rest.slice(0, count);
+      const capping = cappingKinds(problem, state, rest.slice(0, count));
       const crossed = rest.slice(count);
-      const crossedLabel = capping.length > 0 ? "B" : "A";
+      const names = capping.flatMap((kind) => kind.islands).map((_, n) => String.fromCharCode("A".charCodeAt(0) + n));
+      const crossedLabel = String.fromCharCode("A".charCodeAt(0) + names.length);
+      let next = 0;
+      const limits = capping.map((kind) => kind.why(kind.islands.map(() => names[next++]).join(" と ")));
       const ways = waysAlong(problem, short, crossed);
-      const closedBy = `! から${ways.join("と")}の ${crossedLabel} には${ways.length > 1 ? "、それぞれ" : ""}ほかの橋が交差していてかけられない`;
-      const capped = "A の数字で本数が限られ";
-      const why = capping.length === 0 ? (crossed.length === 0 ? "" : `${closedBy}ため、`) : crossed.length === 0 ? `${capped}るため、` : `${capped}、${closedBy}ため、`;
+      if (crossed.length > 0) limits.push(`! から${ways.join("と")}の ${crossedLabel} には${ways.length > 1 ? "、それぞれ" : ""}ほかの橋が交差していてかけられ`);
+      const why = limits.map((limit, n) => `${limit}${n < limits.length - 1 ? "ず、" : "ないため、"}`).join("");
       return {
         message: `${why}! の島に数字の数だけ橋をかけられません。`,
         highlights: [
           ...labeled("!", islandErrors(problem, [short])),
-          ...labeled("A", cellHighlights(capping.map((i) => problem.islands[i]), "reason")),
+          ...capping
+            .flatMap((kind) => kind.islands)
+            .flatMap((island, n) => labeled(names[n], cellHighlights([problem.islands[island]], "reason"))),
           ...labeled(crossedLabel, crossed.map((l): Highlight => ({ kind: "edge", index: firstOf(l), role: "reason" }))),
         ],
       };

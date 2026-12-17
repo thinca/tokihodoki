@@ -234,9 +234,9 @@ it("marks with ! all of what the contradiction of an assumption breaks, and name
     return { text: view.paragraphs.find((p) => typeof p === "string" && p.startsWith("矛盾")), at };
   };
   const short = contradiction("hashikake/10/10/2h2g1g2g4z4h6i3g5p3g1g2g4h4p5h3h3g1q4g3g3g3i#1jfoUG81HAurTpS");
-  expect(short.text).toBe("矛盾（盤面の !）: C の数字で本数が限られるため、! の島に数字の数だけ橋をかけられません。");
+  expect(short.text).toBe("矛盾（盤面の !）: C と D の数字はすでに満たされていて、これ以上橋をかけられないため、! の島に数字の数だけ橋をかけられません。");
   expect(short.at("!")).toEqual(["r10c7"]);
-  expect(short.at("C")).toEqual(["r10c5", "r8c7"]);
+  expect([...short.at("C"), ...short.at("D")].sort()).toEqual(["r10c5", "r8c7"]);
   const closed = contradiction("hashikake/10/10/g1g3i1g1p1h3g4g4r3g1h2i2p4h3i3g2r2g3h4g34h2l#1F1gRKOHVjUErvWak");
   expect(closed.text).toBe("矛盾（盤面の !）: ! の島のまとまりは、ほかの島とつながれません。");
   expect(closed.at("!")).toEqual(["r10c1", "r10c4", "r3c1", "r5c1", "r7c1"]);
@@ -261,14 +261,20 @@ it("names the links that bridges across them close as a reason an island falls s
     return { text: view.paragraphs.map((p) => plainText(def, p)).find((p) => p.startsWith("矛盾")), at };
   };
   const below = contradiction("nTRIBHZILoSE");
-  expect(below.text).toBe("矛盾（盤面の !）: C の数字で本数が限られ、! から下の B にはほかの橋が交差していてかけられないため、! の島に数字の数だけ橋をかけられません。");
+  expect(below.text).toBe(
+    "矛盾（盤面の !）: C の数字はすでに満たされていて、これ以上橋をかけられず、! から下の B にはほかの橋が交差していてかけられないため、! の島に数字の数だけ橋をかけられません。",
+  );
   expect(below.at("B")).toEqual(["r4c7-r8c7"]);
   const above = contradiction("EXLpBl3rsM-fQ");
-  expect(above.text).toBe("矛盾（盤面の !）: C の数字で本数が限られ、! から上の D にはほかの橋が交差していてかけられないため、! の島に数字の数だけ橋をかけられません。");
+  expect(above.text).toBe(
+    "矛盾（盤面の !）: C の数字はすでに満たされていて、これ以上橋をかけられず、! から上の D にはほかの橋が交差していてかけられないため、! の島に数字の数だけ橋をかけられません。",
+  );
   expect(above.at("D")).toEqual(["r4c7-r8c7"]);
   const right = contradiction("r3-ZsItz8v2oI");
-  expect(right.text).toBe("矛盾（盤面の !）: D の数字で本数が限られ、! から右の E にはほかの橋が交差していてかけられないため、! の島に数字の数だけ橋をかけられません。");
-  expect(right.at("E")).toEqual(["r5c5-r5c9"]);
+  expect(right.text).toBe(
+    "矛盾（盤面の !）: D と E の数字はすでに満たされていて、これ以上橋をかけられず、! から右の F にはほかの橋が交差していてかけられないため、! の島に数字の数だけ橋をかけられません。",
+  );
+  expect(right.at("F")).toEqual(["r5c5-r5c9"]);
 });
 
 it("first points at an isolation by the count of bridges it takes on the board", () => {
@@ -476,9 +482,12 @@ it("tells by the name the step gives it an island the contradiction counts among
   if (hint.type !== "hypothesis") throw new Error(hint.type);
   const view = presentHint(def, problem, state, hint, hintLevels(hint), hintSteps(hint, hintLevels(hint)));
   const text = view.paragraphs.map((p) => plainText(def, p)).join("");
-  expect(text).toContain("B と C の数字で本数が限られる");
+  expect(text).toContain("B と D と C の数字はすでに満たされていて、これ以上橋をかけられないため、! の島に数字の数だけ橋をかけられません");
   expect(labelCountProblems(text, view.highlights)).toEqual([]);
   const places = new Map<number, string[]>();
   for (const h of view.highlights) if (h.label && h.kind === "cell") places.set(h.index, [...(places.get(h.index) ?? []), h.label]);
   expect([...places.values()].filter((labels) => labels.length > 1)).toEqual([]);
+  const islandsOf = new Map<string, Set<number>>();
+  for (const h of view.highlights) if (h.label && /^[A-Z]$/.test(h.label)) islandsOf.set(h.label, new Set([...(islandsOf.get(h.label) ?? []), h.index]));
+  expect([...islandsOf].filter(([, at]) => at.size > 1).map(([label]) => label)).toEqual([]);
 });
