@@ -1263,6 +1263,47 @@ impl Heyawake {
     /// The rule the board breaks, as `findContradiction` finds it: the rule, then what its message
     /// tells, laid out as `index.ts` reads it.
     pub fn broken_by(&self, s: &[u8]) -> Option<Vec<Vec<i32>>> {
+        if let Some(found) = self.broken_simply(s) {
+            return Some(found);
+        }
+        let reach = OnceCell::new();
+        for (i, room) in self.rooms.iter().enumerate() {
+            if room.clue <= 0 || Self::count_in(s, &room.cells, UNKNOWN) == 0 {
+                continue;
+            }
+            let Some(cases) = self.failed_placements(s, &reach, i, MAX_CHECKED_PLACEMENTS) else { continue };
+            // The black cells every way puts break a rule already, which the steps reach by placing
+            // them, so the ways would each show the same contradiction.
+            if self.common_blacks_break(s, &cases) {
+                continue;
+            }
+            let mut facts = vec![vec![6, i as i32]];
+            for (blacks, broken) in cases {
+                facts.push(std::iter::once(broken.kind).chain(ints(&blacks)).collect());
+                facts.push(ints(&broken.cells));
+            }
+            return Some(facts);
+        }
+        None
+    }
+
+    fn common_blacks_break(&self, s: &[u8], cases: &[(Vec<usize>, Broken)]) -> bool {
+        if cases.len() < 2 {
+            return false;
+        }
+        let common: Vec<usize> = cases[0].0.iter().copied().filter(|c| cases.iter().all(|(blacks, _)| blacks.contains(c))).collect();
+        if common.is_empty() {
+            return false;
+        }
+        let mut placed = s.to_vec();
+        for &c in &common {
+            placed[c] = BLACK;
+        }
+        self.broken_simply(&placed).is_some()
+    }
+
+    /// The rules `broken_by` tells a broken one of by the board alone, before trying the ways of a room.
+    fn broken_simply(&self, s: &[u8]) -> Option<Vec<Vec<i32>>> {
         if let Some((a, b)) = self.adjacent_blacks(s) {
             return Some(vec![vec![0, a as i32, b as i32]]);
         }
@@ -1283,27 +1324,15 @@ impl Heyawake {
             return Some(vec![vec![3], ints(&run)]);
         }
         if !self.whites_connected(s) {
-            let whites: Vec<usize> = (0..s.len()).filter(|&c| s[c] == WHITE).collect();
-            return Some(vec![vec![4], ints(&whites)]);
+            let groups = self.white_groups(s);
+            let shut = groups.into_iter().reduce(|a, b| if a.len() <= b.len() { a } else { b }).unwrap();
+            return Some(vec![vec![4], ints(&shut)]);
         }
         if let Some((pairs, (a, b))) = self.wall_of_pairs(s, None, None) {
             return Some(vec![vec![5], self.named_pairs(s, &pairs), vec![a as i32, b as i32]]);
         }
         if s.iter().all(|&v| v == WHITE) {
             return Some(vec![vec![7]]);
-        }
-        let reach = OnceCell::new();
-        for (i, room) in self.rooms.iter().enumerate() {
-            if room.clue <= 0 || Self::count_in(s, &room.cells, UNKNOWN) == 0 {
-                continue;
-            }
-            let Some(cases) = self.failed_placements(s, &reach, i, MAX_CHECKED_PLACEMENTS) else { continue };
-            let mut facts = vec![vec![6, i as i32]];
-            for (blacks, broken) in cases {
-                facts.push(std::iter::once(broken.kind).chain(ints(&blacks)).collect());
-                facts.push(ints(&broken.cells));
-            }
-            return Some(facts);
         }
         None
     }
