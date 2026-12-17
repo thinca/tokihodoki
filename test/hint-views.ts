@@ -109,5 +109,10 @@ export function labelCountProblems(text: string, highlights: { label?: string }[
   for (const h of highlights) if (h.label && /^[A-Z?]$/.test(h.label)) sizes.set(h.label, (sizes.get(h.label) ?? 0) + 1);
   return [...sizes]
     .filter(([label, size]) => size <= 2 && new RegExp(`残りの ${label} は|${label} のどれか|${label} は(すべて|どれも)|どの ${label}`.replaceAll("?", "\\?")).test(text))
-    .map(([label, size]) => `${label} of ${size}, told as many: ${text}`);
+    .map(([label, size]) => `${label} of ${size}, told as many: ${text}`)
+    .concat(
+      [...text.matchAll(/(?<![A-Z、] ?)([A-Z]) と ([A-Z]) の島の数字がどれも/g)]
+        .filter(([, a, b]) => sizes.get(a) === 1 && sizes.get(b) === 1)
+        .map(([, a, b]) => `${a} and ${b} of one island each, told as many: ${text}`),
+    );
 }

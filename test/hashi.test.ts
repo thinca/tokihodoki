@@ -6,7 +6,7 @@ import { Grid } from "../src/core/grid.ts";
 import type { Change, InputAction, InputContext, Problem, PuzzleDefinition } from "../src/core/types.ts";
 import { findHint } from "../src/core/engine.ts";
 import { hintLevels, hintSteps, presentHint } from "../src/core/hint-presenter.ts";
-import { hintsOf, loadBoard, plainText } from "./hint-views.ts";
+import { hintsOf, labelCountProblems, loadBoard, plainText } from "./hint-views.ts";
 
 /** The puzzle without crossing out a link that closes off islands, which comes before counting apart on some of these boards. */
 function withoutIsolating<P extends Problem>(def: PuzzleDefinition<P>): PuzzleDefinition<P> {
@@ -63,7 +63,7 @@ it("tells how many bridges both islands counted apart can take besides their lin
   const hint = findHint(def, problem, state, { lastMove });
   if (hint.type !== "deduction") throw new Error(hint.type);
   expect(hint.deduction.message).toBe(
-    "B に 2 本の橋をかけると、A と C の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、B には多くても 1 本しかかけられません。そのため、A の 2 と C の 2 に、それぞれ ? 以外の方向からかけられる橋は多くても 1 本なので、? にはそれぞれ少なくとも 1 本の橋が必要です",
+    "B に 2 本の橋をかけると、A と C の島の数字がどちらも満たされて、そのまとまりが孤立してしまうので、B には多くても 1 本しかかけられません。そのため、A の 2 と C の 2 に、それぞれ ? 以外の方向からかけられる橋は多くても 1 本なので、? にはそれぞれ少なくとも 1 本の橋が必要です",
   );
 });
 
@@ -428,7 +428,18 @@ it("names an island with its number reached that closes another way of an island
   const hint = findHint(def, problem, state, { lastMove });
   if (hint.type !== "deduction") throw new Error(hint.type);
   expect(hint.deduction.message).toBe(
-    "B に 2 本の橋をかけると、A と C の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、B には多くても 1 本しかかけられません。D の数字はすでに満たされていて、D へはこれ以上橋をかけられません。そのため、A の 2 と C の 2 に、それぞれ ? 以外の方向からかけられる橋は多くても 1 本なので、? にはそれぞれ少なくとも 1 本の橋が必要です",
+    "B に 2 本の橋をかけると、A と C の島の数字がどちらも満たされて、そのまとまりが孤立してしまうので、B には多くても 1 本しかかけられません。D の数字はすでに満たされていて、D へはこれ以上橋をかけられません。そのため、A の 2 と C の 2 に、それぞれ ? 以外の方向からかけられる橋は多くても 1 本なので、? にはそれぞれ少なくとも 1 本の橋が必要です",
   );
   expect(hint.deduction.reasons.filter((h) => h.label === "D").map((h) => h.index)).toEqual([60]);
+});
+
+it("tells the two islands a link counted apart would close off as both, not as every one", () => {
+  const { def, problem, state, lastMove } = loadBoard("gen", "hashikake/10/10/p1g2g5g4g2w2i2g3g5i3j1l2j1h3i2g2g1i2h3g3h3q#1Bdeiia6iAi5Q");
+  const hint = findHint(def, problem, state, { lastMove });
+  if (hint.type !== "deduction") throw new Error(hint.type);
+  expect(hint.deduction.techniqueId).toBe("hashi.count-apart");
+  const view = presentHint(def, problem, state, hint, hintLevels(hint));
+  const text = view.paragraphs.map((p) => plainText(def, p)).join("");
+  expect(text).toContain("A と C の島の数字がどちらも満たされて");
+  expect(labelCountProblems(text, view.highlights)).toEqual([]);
 });

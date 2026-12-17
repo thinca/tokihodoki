@@ -222,7 +222,8 @@ const countApart = compiled(
       : far.length === 1 && farOthers.length === 1
         ? `A の ${clue} に ? 以外の方向からかけられる橋は多くても ${others} 本、${farLabel} の ${clueOf(problem, far[0])} には多くても ${farOthers[0]} 本なので`
         : `${both}に、それぞれ ? 以外の方向からかけられる橋を数えると、数字に足りない分を ? にかけるしかないので`;
-    const isolates = `${group}の数字がどれも満たされて、そのまとまりが孤立してしまうので`;
+    const every = single && closed.length === 1 ? "どちらも" : "どれも";
+    const isolates = `${group}の数字が${every}満たされて、そのまとまりが孤立してしまうので`;
     const look =
       cap !== 1
         ? lookFor
@@ -234,7 +235,7 @@ const countApart = compiled(
         ? `B にはすでに ${cap} 本かかっていて、${cap + 1} 本目をかけると、${isolates}、B にはこれ以上かけられません`
         : cap > 0
           ? `B ${single ? "" : "のどれか"}に ${cap + 1} 本の橋をかけると、${isolates}、B には${single ? "" : "それぞれ"}多くても ${cap} 本しかかけられません`
-          : `B にはそれぞれ、${group}の数字がどれも満たされてそのまとまりが孤立してしまわない本数までしかかけられません`;
+          : `B にはそれぞれ、${group}の数字が${every}満たされてそのまとまりが孤立してしまわない本数までしかかけられません`;
     return {
       pointers: pointTo(look, islandHighlights(problem, [island], "focus"), "枠で囲んだ島に、どの方向から何本の橋をかけられるか考えてみましょう。"),
       reasons: [
