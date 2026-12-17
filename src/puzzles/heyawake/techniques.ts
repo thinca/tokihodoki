@@ -626,6 +626,19 @@ function brokenBy([beside, cutting]: number[], ending: "終止" | "連用"): str
 }
 
 /**
+ * Words telling that the black cells `black`, labeled `label`, take a room beyond its number,
+ * `count` telling the black cells of a room with them; undefined when they take none so.
+ */
+function overfilled(problem: HeyawakeProblem, black: number[], label: string, count: (room: number) => number): string | undefined {
+  const rooms = [...new Set(black.map((c) => problem.roomOf[c]))];
+  const room = rooms.find((r) => problem.rooms[r].clue >= 0 && count(r) > problem.rooms[r].clue);
+  if (room === undefined) return undefined;
+  const { clue } = problem.rooms[room];
+  const inside = black.filter((c) => problem.roomOf[c] === room).length;
+  return inside > 1 ? `数字 ${clue} の部屋に ${label} の ${inside} マスが入って、黒マスが ${clue} を超えてしまう` : `${label} の入る数字 ${clue} の部屋の黒マスが ${clue} を超えてしまう`;
+}
+
+/**
  * Cells tied by the rules so that either the ones of A are all black and those of B all white, or
  * the other way around, as found from implications between cells black or white. A cell that
  * would break a rule as black in both ways is white: the どっちにしても作戦 at its most general.
@@ -668,10 +681,17 @@ const twoWays = compiled(
     const reasons = [...labeled("A", cellHighlights(a, "reason")), ...labeled("B", cellHighlights(b, "reason"))];
     // Leaving a room around without a way rules out a placement too, which the hint has to tell.
     const placing = (around: number | undefined) => `部屋に残りの黒マスを${around ? "、ルールに反せず、まわりの部屋にも黒マスを置けるように" : "ルールに反しないように"}置`;
+    const blacksIn = (room: number, black: number[]) => problem.rooms[room].cells.filter((c) => state.cells[c] === BLACK || black.includes(c)).length;
     if (kind === 2) {
       const [bad, good] = failing === 0 ? ["A", "B"] : ["B", "A"];
-      const beyond = changes.some((ch) => !a.includes(ch.index) && !b.includes(ch.index));
-      const breaks = ["", "黒マスが隣り合ってしまう", "白マスが分断されてしまう", "白マスが 3 つの部屋にまたがってしまう", "部屋に残りの黒マスをルールに反しないように置けなくなる"][broken];
+      const [badCells, goodCells] = failing === 0 ? [a, b] : [b, a];
+      const outside = changes.filter((ch) => !a.includes(ch.index) && !b.includes(ch.index));
+      const beyond = outside.length > 0;
+      const over = broken === 4 ? overfilled(problem, badCells, bad, (room) => blacksIn(room, badCells)) : undefined;
+      const breaks = over
+        ? `、${over}`
+        : ["", "黒マスが隣り合ってしまう", "白マスが分断されてしまう", "白マスが 3 つの部屋にまたがってしまう", "部屋に残りの黒マスをルールに反しないように置けなくなる"][broken];
+      const filled = outside.every((ch) => ch.value === WHITE && problem.rooms[problem.roomOf[ch.index]].clue === blacksIn(problem.roomOf[ch.index], goodCells));
       const cut = broken === 2 ? shutIn(rest, [[bad, failing === 0 ? a : b]]) : undefined;
       return {
         pointers,
@@ -684,17 +704,26 @@ const twoWays = compiled(
           },
         ],
         guide: `${follow}。${bad} を黒マスにしたときルールに反しないか確かめて、そこから ${beyond ? "?" : "A と B"} がどうなるか考えてみましょう`,
-        message: `${tied}。${bad} が黒マスだと${breaks}ので、${good} が黒マス、${bad} が白マスです${beyond ? `。? は、そのうえで${placing(leaving)}いたときのとおりに決まります` : ""}`,
+        message: `${tied}。${bad} が黒マスだと${breaks}ので、${good} が黒マス、${bad} が白マスです${
+          !beyond ? "" : filled ? `。${good} が黒マスなので、? のある部屋の黒マスは数字の数だけそろい、? は白マスです` : `。? は、そのうえで${placing(leaving)}いたときのとおりに決まります`
+        }`,
         tellsValue: true,
       };
     }
     if (kind === 1) {
+      const ways = settlingWays(rest);
+      const filled = ways.every((rooms) => rooms.length > 0 && rooms.every(({ ways }) => ways.length === 1 && ways[0].rule === KEPT && ways[0].blacks.length === 0));
       return {
         pointers,
         reasons,
-        cases: settlingWays(rest).flatMap((rooms, i) => (i === 0 ? settlingCases(problem, state, "A", a, b, rooms, changes) : settlingCases(problem, state, "B", b, a, rooms, changes))),
-        guide: `${follow}。A と B のどちらが黒マスのときも、? のある部屋に残りの黒マスをどう置けるか${leaving ? "（まわりの部屋に黒マスを置けなくならないかも含めて）" : ""}考えてみましょう`,
-        message: `${tied}。どちらが黒マスでも、? のある${placing(leaving)}くと、? は同じになります`,
+        cases: ways.flatMap((rooms, i) => (i === 0 ? settlingCases(problem, state, "A", a, b, rooms, changes) : settlingCases(problem, state, "B", b, a, rooms, changes))),
+        guide: filled
+          ? `${follow}。A と B のどちらが黒マスのときも、? のある部屋に黒マスがいくつ入るか見てみましょう`
+          : `${follow}。A と B のどちらが黒マスのときも、? のある部屋に残りの黒マスをどう置けるか${leaving ? "（まわりの部屋に黒マスを置けなくならないかも含めて）" : ""}考えてみましょう`,
+        message: filled
+          ? `${tied}。どちらが黒マスでも、? のある部屋の黒マスは数字の数だけそろうので、? は白マスです`
+          : `${tied}。どちらが黒マスでも、? のある${placing(leaving)}くと、? は同じになります`,
+        tellsValue: filled,
       };
     }
     const flags = [rest[0], rest[4]];
@@ -1012,7 +1041,7 @@ const besideFoot = compiled(
     const room = problem.rooms[r];
     const square = room.clue === 2;
     const targets = changes.map((ch) => ch.index);
-    const shutIn = "黒マスにすると部屋の白マスが黒マスや盤面の端に閉じ込められる";
+    const shutIn = "黒マスにすると A の白マスが黒マスや盤面の端に閉じ込められる";
     const besides = ways.map((way) => targets.filter((c) => problem.grid.cellNeighbors[c].some((n) => way.includes(n))));
     const cases = ways.map((way, i) => {
       const beside = besides[i].length;

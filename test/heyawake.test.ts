@@ -152,7 +152,7 @@ describe("heyawake patterns", () => {
     );
     expect(messageOf("heyawake.beside-foot", ["bbaabb", "bbaabb", "bbaabb", "bbbbbb"], [-1, 3])).toBe(
       "A は短い辺が盤面の端に接する 2×3 の部屋の 3 なので、黒マスは互い違いに入るしかなく、置き方は 2 通りです。" +
-        "どちらの置き方でも、? は黒マスの隣になるか、黒マスにすると部屋の白マスが黒マスや盤面の端に閉じ込められるので、白マスです",
+        "どちらの置き方でも、? は黒マスの隣になるか、黒マスにすると A の白マスが黒マスや盤面の端に閉じ込められるので、白マスです",
     );
   });
 
@@ -204,7 +204,7 @@ describe("heyawake patterns", () => {
     const problem = heyawake.decode(parsePzprUrl("?heyawake/8/8/30o6928ikk5003ofu00f03o00g1h44g00")!);
     const rows = ["oooo....", "oooo....", ".....ooo", "........", "........", ".....ooo", "......oo", "oooo..oo"];
     const [deduction] = twoWaysOn(problem, rows).filter((d) => d.message.includes("どちらが黒マスでも"));
-    expect(deduction.message).toContain("? のある部屋に残りの黒マスをルールに反しないように置くと、? は同じになります");
+    expect(deduction.message).toContain("? のある部屋の黒マスは数字の数だけそろうので、? は白マスです");
     expect(deduction.changes.map((ch) => [ch.index, ch.value])).toEqual([[6, WHITE], [7, WHITE], [14, WHITE], [15, WHITE]]);
   });
 
@@ -464,6 +464,35 @@ it("tells cells tied in two ways of two cells each as one and the other", () => 
     expect(guide.slice(0, follow.length)).toBe(follow);
     expect(message.slice(0, tied.length)).toBe(tied);
   }
+});
+
+it("tells the room that two ways fill or overfill by its number rather than by placing the rest of its black cells", () => {
+  const texts = (url: string) => {
+    const { def, problem, state, lastMove } = loadBoard("gen", url);
+    const hint = findHint(def, problem, state, { lastMove });
+    if (hint.type !== "deduction") throw new Error(hint.type);
+    expect(hint.deduction.techniqueId).toBe("heyawake.two-ways");
+    const text = (level: number, step?: number) => presentHint(def, problem, state, hint, level, step).paragraphs.filter((p) => typeof p === "string")[0] as string;
+    return { guide: text(3), steps: hint.deduction.cases!.map((_, i) => text(4, i + 1)), message: text(hintLevels(hint)) };
+  };
+  const filled = texts("heyawake/8/8/30o61gc128i003o0fs7vv0000g14i0h#12FIx8ytEJmIh78aW_49");
+  expect(filled.guide).toMatch(/A と B のどちらが黒マスのときも、\? のある部屋に黒マスがいくつ入るか見てみましょう。$/);
+  expect(filled.message).toMatch(/どちらが黒マスでも、\? のある部屋の黒マスは数字の数だけそろうので、\? は白マスです。$/);
+  const overfilled = texts("heyawake/8/8/30o62cj4p69g000fvo003ge01g0j10g#1JYd7jui2Ki2gZxzJ");
+  expect(overfilled.steps).toEqual(["A が黒マスだと、数字 1 の部屋に A の 2 マスが入って、黒マスが 1 を超えてしまうので、成り立ちません。"]);
+  expect(overfilled.message).toMatch(
+    /A が黒マスだと、数字 1 の部屋に A の 2 マスが入って、黒マスが 1 を超えてしまうので、B が黒マス、A が白マスです。B が黒マスなので、\? のある部屋の黒マスは数字の数だけそろい、\? は白マスです。$/,
+  );
+});
+
+it("tells whose white cells a black cell beside a 2×n room would shut in", () => {
+  const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/8/8/30o61gc128i003o0fs7vv0000g14i0h#1IelwnT6sr_83fWRafPPdR");
+  const hint = findHint(def, problem, state, { lastMove });
+  if (hint.type !== "deduction") throw new Error(hint.type);
+  expect(hint.deduction.techniqueId).toBe("heyawake.beside-foot");
+  const view = presentHint(def, problem, state, hint, hintLevels(hint) - 1, 1);
+  expect(view.paragraphs[0]).toContain("黒マスにすると A の白マスが黒マスや盤面の端に閉じ込められる");
+  expect(view.highlights.some((h) => h.label === "A")).toBe(true);
 });
 
 it("decides all a room settles in the ways the rules beyond it leave, not only those the room alone settles", () => {
