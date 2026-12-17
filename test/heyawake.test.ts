@@ -154,7 +154,10 @@ describe("heyawake patterns", () => {
     expect(messageOf("heyawake.either-way", ["bbbbbb", "baaaab", "baaaab", "bbbbbb"], [-1, 4])).toBe(
       "A の部屋に黒マスを置く方法は 2 通りありますが、どちらの置き方でも、? は黒マスの隣になるか、黒マスにすると白マスが分断されるので、白マスになります",
     );
-    expect(messageOf("heyawake.beside-foot", ["bbaabb", "bbaabb", "bbaabb", "bbbbbb"], [-1, 3])).toBe(
+    expect(messageOf("heyawake.stepping-stones", ["bbbbbbb", "baaaaab", "bbbbbbb"], [-1, 3])).toBe(
+      "A は 5 マスが 1 列に並んだ、数字が 3 の部屋なので、黒マスを隣り合わせずに置くには、? のうち両端から 1 マスおきにするしかありません",
+    );
+    expect(messageOf("heyawake.beside-foot",["bbaabb", "bbaabb", "bbaabb", "bbbbbb"], [-1, 3])).toBe(
       "A は 2×3 の部屋の 3 なので、黒マスは互い違いに入るしかなく、置き方は 2 通りです。" +
         "A の短い辺は盤面の端に接しているので、どちらの置き方でも、? は黒マスの隣になるか、黒マスにすると A の白マスが黒マスや盤面の端に閉じ込められるので、白マスです",
     );

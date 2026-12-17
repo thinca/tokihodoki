@@ -1156,7 +1156,7 @@ const steppingStones = compiled(
       pointers: pointTo(lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋のマスの数と、数字を比べてみましょう。"),
       reasons: labeled("A", cellHighlights(room.cells, "reason")),
       guide: `A の ${room.cells.length} マスに、黒マスを隣り合わせずに ${room.clue} 個置く方法を確かめて、そこから ? がどうなるか考えてみましょう`,
-      message: `A は ${room.cells.length} マスが 1 列に並んだ部屋の ${room.clue} で、黒マスを隣り合わせずに置くには、? のうち両端から 1 マスおきにするしかありません`,
+      message: `A は ${room.cells.length} マスが 1 列に並んだ、数字が ${room.clue} の部屋なので、黒マスを隣り合わせずに置くには、? のうち両端から 1 マスおきにするしかありません`,
     };
   },
 );
