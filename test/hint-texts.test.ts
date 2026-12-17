@@ -18,13 +18,13 @@ describe.each(boards())("hints on $name", (board) => {
     expect(problems).toEqual([]);
   });
 
-  // A letter naming a room may well cover cells another letter names within it, and `?` and the
-  // marks of assumptions and contradictions go over what letters name; two letters each naming
-  // the one place are what reads as two places.
+  // A letter naming a room may well cover cells another letter names within it, and `!` goes over
+  // what letters name; a letter naming no more than the place `?`, `仮` or another letter names
+  // there reads as another place.
   it("give each place one letter", () => {
     const problems = views.flatMap(({ hint, level, step, view }) => {
-      const lettered = view.highlights.filter((h) => h.label && /^[A-Z]$/.test(h.label));
-      const single = lettered.filter((h) => lettered.filter((o) => o.label === h.label).length === 1);
+      const lettered = view.highlights.filter((h) => h.label && /^[A-Z?仮]$/.test(h.label));
+      const single = lettered.filter((h) => lettered.filter((o) => o.label === h.label).length === 1 || !/^[A-Z]$/.test(h.label!));
       const labels = new Map<string, Set<string>>();
       for (const h of single) labels.set(`${h.kind} ${h.index}`, (labels.get(`${h.kind} ${h.index}`) ?? new Set()).add(h.label!));
       const at = `hint ${hint}, level ${level}${step !== undefined ? `, step ${step}` : ""}`;

@@ -753,11 +753,12 @@ function whyPairs(pairs: NamedPair[]): string[] {
   ];
 }
 
-/** Sentences telling that the pairs make a wall with black cells. */
-function wallOfNamedPairs(pairs: NamedPair[]): string[] {
+/** Sentences telling that the pairs make a wall with black cells, naming the black cells as `blacks` when given. */
+function wallOfNamedPairs(pairs: NamedPair[], blacks = ""): string[] {
+  const black = blacks ? `黒マス ${blacks} ` : "黒マス";
   if (pairs.length === 0) return [];
-  if (pairs.length === 1) return [`${pairs[0].letter} は、組のどちらが黒マスになっても黒マスと斜めにつながるので、壁の一部になります`];
-  return [`${letters(pairs)} は、組のどちらが黒マスになっても黒マスやほかの組と斜めにつながるので、つながって壁になります`];
+  if (pairs.length === 1) return [`${pairs[0].letter} は、組のどちらが黒マスになっても${black}と斜めにつながるので、壁の一部になります`];
+  return [`${letters(pairs)} は、組のどちらが黒マスになっても${black}やほかの組と斜めにつながるので、つながって壁になります`];
 }
 
 function pairHighlights(pairs: NamedPair[], role: Highlight["role"]): Highlight[] {
@@ -822,20 +823,28 @@ function explainCascade(cell: number, flat: number[]) {
 
 /**
  * The contradiction of white cells cut apart by a wall of pairs whichever cell of each is black,
- * from the pairs as (cell, cell, whether of a run) each and the two white cells split apart.
+ * from the pairs as (cell, cell, whether of a run) each and the two white cells split apart. The
+ * black cells both cells of a pair touch diagonally are named, as the wall goes through them.
  */
-export function wallContradiction(flat: number[], split: number[]): { message: string; highlights: Highlight[] } {
+export function wallContradiction(grid: Grid, state: BoardState, flat: number[], split: number[]): { message: string; highlights: Highlight[] } {
   const pairs = namePairs(flat, 0);
   const whites = splitWhites(split, pairs.length, "error");
+  const blackOf = (cell: number) => diagonalCells(grid, cell).filter((n) => state.cells[n] === BLACK);
+  const blacks = [...new Set(pairs.flatMap(({ pair: [a, b] }) => blackOf(a).filter((n) => blackOf(b).includes(n))))];
+  const blackLetters = blacks.map((_, i) => letter(pairs.length + 2 + i));
   return {
-    message: [...whyPairs(pairs), ...wallOfNamedPairs(pairs), `この壁で${whites.names} が分断されています`].join("。") + "。",
-    highlights: [...pairHighlights(pairs, "error"), ...whites.highlights],
+    message: [...whyPairs(pairs), ...wallOfNamedPairs(pairs, blackLetters.join("、")), `この壁で${whites.names} が分断されています`].join("。") + "。",
+    highlights: [...pairHighlights(pairs, "error"), ...whites.highlights, ...blacks.flatMap((c, i) => labeled(blackLetters[i], cellHighlights([c], "error")))],
   };
 }
 
-function touchesBlackDiagonally(grid: Grid, state: BoardState, cell: number): boolean {
+function diagonalCells(grid: Grid, cell: number): number[] {
   const { r, c } = grid.cellPosition(cell);
-  return [grid.cell(r - 1, c - 1), grid.cell(r - 1, c + 1), grid.cell(r + 1, c - 1), grid.cell(r + 1, c + 1)].some((n) => n >= 0 && state.cells[n] === BLACK);
+  return [grid.cell(r - 1, c - 1), grid.cell(r - 1, c + 1), grid.cell(r + 1, c - 1), grid.cell(r + 1, c + 1)].filter((n) => n >= 0);
+}
+
+function touchesBlackDiagonally(grid: Grid, state: BoardState, cell: number): boolean {
+  return diagonalCells(grid, cell).some((n) => state.cells[n] === BLACK);
 }
 
 const pairWall = compiled(

@@ -107,6 +107,34 @@ function relabelApart(contradiction: Contradiction, shownWith: Highlight[]): Con
   };
 }
 
+function placeOf(h: Highlight): string {
+  return `${h.kind}:${h.index}`;
+}
+
+function replaceLabel(message: string, label: string, by: (label: string) => string, once = false): string {
+  return message.replace(new RegExp(`(?<![A-Za-z])${label.replace(/[?!]/, "\\$&")}(?![A-Za-z])`, once ? "" : "g"), by);
+}
+
+/** Letters naming exactly the places of `places`, each alone, as they would stack on what labels those places already. */
+function lettersOnlyAt(highlights: Highlight[], places: Set<string>): string[] {
+  const letters = [...new Set(highlights.flatMap((h) => (h.label && /^[A-Z]$/.test(h.label) ? [h.label] : [])))];
+  return letters.filter((l) => {
+    const own = highlights.filter((h) => h.label === l);
+    return own.length === 1 && places.has(placeOf(own[0]));
+  });
+}
+
+/** Calls the assumed place by its own label where a letter would name it again, as one place carries one label. */
+function nameAssumed<T extends { message: string; highlights: Highlight[] }>(told: T, assumed: Highlight[]): T {
+  const letters = lettersOnlyAt(told.highlights, new Set(assumed.map(placeOf)));
+  if (letters.length === 0) return told;
+  return {
+    ...told,
+    message: letters.reduce((message, l) => replaceLabel(message, l, () => ASSUMPTION_LABEL), told.message),
+    highlights: told.highlights.filter((h) => !(h.label && letters.includes(h.label))),
+  };
+}
+
 /**
  * Frames the places the text does not name without their labels, as when going through the ways
  * one by one names only what each way decides.
@@ -319,10 +347,24 @@ export function presentHint(
       const reached = played === steps.length;
       const finished = shown === total;
       const paragraphs: HintText[] = [`${ASSUMPTION_LABEL} を${describe(def, assumption.layer, assumption.value)}と仮定した場合の盤面です。`];
-      const lastTargets = last ? targetsOf(last) : [];
-      const contradiction = relabelApart(hypothesis.contradiction, [...(last?.reasons ?? []), ...lastTargets]);
+      const lastStep = last && nameAssumed({ message: last.message, highlights: last.reasons }, assumed);
+      const lastReasons = lastStep?.highlights ?? [];
+      let lastTargets = last ? targetsOf(last) : [];
+      const contradiction = nameAssumed(relabelApart(hypothesis.contradiction, [...lastReasons, ...lastTargets]), assumed);
+      let lastMessage = lastStep?.message ?? "";
+      // A place the step decides that the contradiction names by a letter is told by that letter
+      // alone, as one of what the step decides.
+      if (reached && cases.length === 0 && replaceLabel(lastMessage, TARGET_LABEL, () => "", true) !== lastMessage) {
+        const decided = lettersOnlyAt(contradiction.highlights, new Set(lastTargets.filter((h) => h.label === TARGET_LABEL).map(placeOf)));
+        if (decided.length > 0) {
+          const places = new Set(contradiction.highlights.filter((h) => h.label && decided.includes(h.label)).map(placeOf));
+          lastTargets = lastTargets.map((h) => (places.has(placeOf(h)) ? { ...h, label: undefined } : h));
+          const names = [...(lastTargets.some((h) => h.label === TARGET_LABEL) ? [TARGET_LABEL] : []), ...decided];
+          lastMessage = replaceLabel(lastMessage, TARGET_LABEL, () => names.join(" と "), true);
+        }
+      }
       const lastTechnique = last && techniqueOf(def, last);
-      if (last) paragraphs.push([`${played} 手目`, ...(lastTechnique ? ["（", ...named(lastTechnique), "）"] : []), `: ${last.message}。`]);
+      if (last) paragraphs.push([`${played} 手目`, ...(lastTechnique ? ["（", ...named(lastTechnique), "）"] : []), `: ${lastMessage}。`]);
       const marked = marksError(contradiction.highlights);
       if (reached && (cases.length === 0 || shownCase)) paragraphs.push(`矛盾${marked && !shownCase ? `（盤面の ${CONTRADICTION_LABEL}）` : ""}: ${contradiction.message}`);
       if (shownCase) paragraphs.push(caseParagraph(shownCase, caseIndex, cases.length));
@@ -335,7 +377,7 @@ export function presentHint(
       return {
         title: "仮定から矛盾を導く",
         paragraphs,
-        highlights: [...(last?.reasons ?? []), ...lastTargets, ...assumed, ...contradictionHighlights],
+        highlights: [...lastReasons, ...lastTargets, ...assumed, ...contradictionHighlights],
         hypotheticalState: board,
         applicable: finished ? conclusion : undefined,
         techniqueIds: [...new Set(steps.slice(0, played).map((s) => s.techniqueId))],

@@ -48,7 +48,7 @@ function findContradiction(problem: HeyawakeProblem, state: BoardState): Contrad
     case 4:
       return { message: "白マスが分断されています。", highlights: cellHighlights(facts[0], "error") };
     case 5:
-      return wallContradiction(facts[0], facts[1]);
+      return wallContradiction(problem.grid, state, facts[0], facts[1]);
     case 7:
       return { message: "盤面に黒マスが 1 つもありません。", highlights: [] };
   }

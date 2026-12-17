@@ -392,8 +392,8 @@ it("puts no ! over a contradiction whose places its message names by letters", (
   if (hint.type !== "hypothesis") throw new Error(hint.type);
   const view = presentHint(def, problem, state, hint, 3, hint.hypothesis.steps.length);
   expect(view.highlights.filter((h) => h.label === "!")).toEqual([]);
-  expect(view.highlights.filter((h) => h.label === "E").map((h) => h.index)).toEqual([9, 25]);
-  expect(view.paragraphs.some((p) => typeof p === "string" && p.startsWith("矛盾: E、B は"))).toBe(true);
+  expect(view.highlights.filter((h) => h.label === "H").map((h) => h.index)).toEqual([9, 25]);
+  expect(view.paragraphs.some((p) => typeof p === "string" && p.startsWith("矛盾: H、B は"))).toBe(true);
 });
 
 function chosenHint(url: string, board: string) {
@@ -498,4 +498,27 @@ it("first tells what to look for in the shape the hint points at", () => {
   expect(firstLevel("heyawake/8/8/g40118aaikl003vvo0vg0000g2323g0g0#1P19hraoSIPQttJl", "heyawake.pair-wall")).toBe(
     "黒マスにすると、どちらかが黒マスになる 2 マスの組と斜めにつながって、白マスを分ける壁ができるマスを探してみましょう。",
   );
+});
+
+it("calls the assumed cell 仮 and tells a cell a step decided by the one letter its other role gives it", () => {
+  const replay = (url: string) => {
+    const { def, problem, state, lastMove } = loadBoard("gen", url);
+    const hint = findHint(def, problem, state, { lastMove });
+    if (hint.type !== "hypothesis") throw new Error(hint.type);
+    return presentHint(def, problem, state, hint, 3, 1);
+  };
+  const stacked = (view: { highlights: { label?: string; index: number }[] }) => {
+    const at = new Map<number, Set<string>>();
+    for (const h of view.highlights) if (h.label) at.set(h.index, (at.get(h.index) ?? new Set()).add(h.label));
+    return [...at.values()].filter((labels) => labels.size > 1).map((labels) => [...labels]);
+  };
+  const adjacent = replay("heyawake/8/8/30o61gc30o600vo01vo700000103g12g1#1IK4HwmR1z7QXRVigf5wt");
+  expect(adjacent.paragraphs[1]).toEqual(["1 手目", "（", "基本ルール「", { technique: "heyawake.adjacent" }, "」", "）", ": 黒マス 仮 の上下左右の ? を黒マスにすると、黒マスが隣り合ってしまいます。"]);
+  expect(stacked(adjacent)).toEqual([]);
+  const wall = replay("heyawake/8/8/28icj4p68200u3o00070vrvg052i23g#1OVenPgZpbHXSOj2mu54JB");
+  expect(wall.paragraphs.slice(1, 3)).toEqual([
+    ["1 手目", "（", "基本ルール「", { technique: "heyawake.adjacent" }, "」", "）", ": 黒マス 仮 の上下左右の ? と D を黒マスにすると、黒マスが隣り合ってしまいます。"],
+    "矛盾: A、B はそれぞれ 2 マスの組で、どれも両方を白マスにすると 3 つの部屋にまたがるので、どちらかが黒マスです。A、B は、組のどちらが黒マスになっても黒マス 仮 やほかの組と斜めにつながるので、つながって壁になります。この壁で白マス C と D が分断されています。",
+  ]);
+  expect(stacked(wall)).toEqual([]);
 });
