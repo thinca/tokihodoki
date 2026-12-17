@@ -437,7 +437,7 @@ it("tells apart the ? each way of a room whitens beside its black cells and thos
   const level = hintLevels(hint as never) - 1;
   const views = hint.deduction.cases!.map((_, i) => presentHint(heyawake as never, problem, state, hint as never, level, i + 1));
   expect(views.map((v) => v.paragraphs)).toEqual(
-    views.map((_, i) => [`置き方 ${i + 1}: 黒マスを B に置くと、? は、B の隣になるマスも、黒マスにすると白マス C が ? と B に囲まれて分断されるマスも白マスになります。`]),
+    views.map((_, i) => [`置き方 ${i + 1}: 黒マスを B に置いたとき、? は、B の隣になるマスも、黒マスにすると白マス C が ? と B に囲まれて分断されるマスも白マスになります。`]),
   );
   expect(labeledCells(views[0], "B")).toEqual(["r3c2", "r3c4", "r4c3", "r4c5"]);
   expect(labeledCells(views[0], "C")).toEqual(["r3c3", "r4c4"]);
@@ -448,7 +448,14 @@ it("spaces the label a way's reason begins with from the particle before it", ()
   const { problem, state, hint } = chosenHint("?heyawake/8/8/30o61gc30o600vo01vo700000103g12g1", "1BdFg6GtwtiYfvakAcDlN");
   expect(hint.technique.id).toBe("heyawake.either-way");
   const view = presentHint(heyawake as never, problem, state, hint as never, hintLevels(hint as never) - 1, 2);
-  expect(view.paragraphs).toEqual(["置き方 2: 黒マスを B に置くと、? は B の隣になるので白マスになります。"]);
+  expect(view.paragraphs).toEqual(["置き方 2: 黒マスを B に置いたとき、? は B の隣になるので白マスになります。"]);
+});
+
+it("tells a way of a room apart from the supposition of ? made inside it", () => {
+  const [, first, second] = caseSteps("heyawake/8/8/30o610830o6003o0vs0f03o00g1344g0g#1NXYPBqO2v8qb5tlH-3iD7LmoXz", "heyawake.either-way", { afterLastMove: false });
+  expect(first.text).toBe("置き方 1: 黒マスを B に置いたとき、? を黒マスにすると、白マス C が ?・B・D と盤面の端に囲まれて分断されるので、? は白マスになります。");
+  expect(first.labels).toMatchObject({ "?": ["r2c5"], B: ["r1c6"] });
+  expect(second.text).toBe("置き方 2: 黒マスを B に置いたとき、? は B の隣になるので白マスになります。");
 });
 
 it("tells cells tied in two ways of two cells each as one and the other", () => {
@@ -506,9 +513,9 @@ function caseSteps(url: string, techniqueId: string, { afterLastMove = true } = 
 
 it("tells whose white cells a black cell beside a 2×n room would shut in, and by what, in each way", () => {
   const [, first, second] = caseSteps("heyawake/8/8/30p69icb2om003o0e3vg0s000g1g4i031#1Hfv3vb_zRNm4ZdskyZx", "heyawake.beside-foot");
-  expect(first.text).toBe("置き方 1: 黒マスを B に置くと、B の隣の ? は白マスです。もう一方の ? も、黒マスにすると白マス C が ?・B と盤面の端に囲まれて分断されるので白マスになります。");
+  expect(first.text).toBe("置き方 1: 黒マスを B に置いたとき、B の隣の ? は白マスです。もう一方の ? も、黒マスにすると白マス C が ?・B と盤面の端に囲まれて分断されるので白マスになります。");
   expect(first.labels).toMatchObject({ B: ["r6c3", "r7c4", "r8c3"], C: ["r8c4"] });
-  expect(second.text).toBe("置き方 2: 黒マスを B に置くと、B の隣の ? は白マスです。もう一方の ? も、黒マスにすると白マス C が ? と B に囲まれて分断されるので白マスになります。");
+  expect(second.text).toBe("置き方 2: 黒マスを B に置いたとき、B の隣の ? は白マスです。もう一方の ? も、黒マスにすると白マス C が ? と B に囲まれて分断されるので白マスになります。");
   expect(second.labels).toMatchObject({ B: ["r6c4", "r7c3", "r8c4"], C: ["r7c4"] });
 });
 

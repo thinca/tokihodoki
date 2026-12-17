@@ -503,7 +503,7 @@ const eitherWay = compiled(
       const roomWhites = room.cells.filter((c) => state.cells[c] === UNKNOWN && !way.includes(c));
       return {
         changes: [...setAll(way, BLACK), ...setAll(roomWhites, WHITE)],
-        message: `黒マスを B に置くと、${byReason(reasons, "になります")}`,
+        message: `黒マスを B に置いたとき、${byReason(reasons, "になります")}`,
         highlights: [...labeled("B", cellHighlights(way, "reason")), ...(cutting ? cut.highlights : [])],
       };
     });
@@ -1171,7 +1171,7 @@ const besideFoot = compiled(
           : beside === 0
             ? because(`黒マスにすると${cut.words}`, "白マス", "になります")
             : `B の隣の ? は白マスです。${others} も、黒マスにすると${cut.words}ので白マスになります`;
-      return { changes: setAll(way, BLACK), message: `黒マスを B に置くと、${message}`, highlights: [...labeled("B", cellHighlights(way, "reason")), ...(beside < targets.length ? cut.highlights : [])] };
+      return { changes: setAll(way, BLACK), message: `黒マスを B に置いたとき、${message}`, highlights: [...labeled("B", cellHighlights(way, "reason")), ...(beside < targets.length ? cut.highlights : [])] };
     });
     const walls = ways.some(({ shut: [[border]] }, i) => besides[i].length < targets.length && border) ? "黒マスや盤面の端" : "黒マス";
     const shutting = `黒マスにすると A の白マスが${walls}に閉じ込められる`;
