@@ -87,7 +87,7 @@ it("tells the most the other links of an island can take and what the link needs
   if (hint.type !== "deduction") throw new Error(hint.type);
   expect(hint.deduction.techniqueId).toBe("hashi.count-apart");
   expect(hint.deduction.message).toBe(
-    "B に 2 本の橋をかけると、A と C の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、B には多くても 1 本しかかけられません。そのため、A の 2 と B のもう一方の端の 3 に、それぞれ ? 以外の方向からかけられる橋を数えると、数字に足りない分を ? にかけるしかないので、? には盤面に示した本数の橋が必要です",
+    "B に 2 本の橋をかけると、A、C と D の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、B には多くても 1 本しかかけられません。そのため、A の 2 と D の 3 に、それぞれ ? 以外の方向からかけられる橋を数えると、数字に足りない分を ? にかけるしかないので、? には盤面に示した本数の橋が必要です",
   );
 });
 
@@ -113,7 +113,7 @@ it("decides by counting apart what the same caps give at the other end of the ca
   const capped = decided("hashikake/10/10/g2i3h3r3g1w3i5h5g2k2j1g1r4g4g4h4g3g1j1g2g2g2g#1BW_zKZU6AQt9e5YQL1");
   expect(capped.links).toEqual(["r1c2-r1c6", "r3c2-r5c2"]);
   expect(capped.guide).toBe(
-    "B に何本までかけると、A と C の島が孤立してしまうか考えて、A の 2 と B のもう一方の端の 3 に、それぞれ ? 以外の方向から何本の橋をかけられるか数えてみましょう",
+    "B に何本かけると、A、C と D の島が孤立してしまうか考えて、A の 2 と D の 3 に、それぞれ ? 以外の方向から何本の橋をかけられるか数えてみましょう",
   );
   expect(decided("hashikake/10/10/g2i3h3r3g1w3i5h5g2k2j1g1r4g4g4h4g3g1j1g2g2g2g#1eZ71Jmc6q9-xDkGZ5").links).toEqual(["r5c6-r9c6", "r7c4-r9c4"]);
 });
@@ -125,16 +125,37 @@ it("labels the whole group a link counting apart would close off, not only its t
   if (hint.type !== "deduction") throw new Error(hint.type);
   expect(hint.deduction.techniqueId).toBe("hashi.count-apart");
   expect(hint.deduction.message).toBe(
-    "B に 2 本の橋をかけると、A と C の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、B には多くても 1 本しかかけられません。そのため、A の 4 と B のもう一方の端の 2 に、それぞれ ? 以外の方向からかけられる橋を数えると、数字に足りない分を ? にかけるしかないので、? には盤面に示した本数の橋が必要です",
+    "B に 2 本の橋をかけると、A、C と D の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、B には多くても 1 本しかかけられません。そのため、A の 4 と D の 2 に、それぞれ ? 以外の方向からかけられる橋を数えると、数字に足りない分を ? にかけるしかないので、? には盤面に示した本数の橋が必要です",
   );
-  const closed = hint.deduction.reasons
-    .filter((h) => h.label === "C")
-    .map((h) => {
-      const { r, c } = problem.grid.cellPosition(h.index);
-      return `r${r + 1}c${c + 1}`;
-    })
-    .sort();
-  expect(closed).toEqual(["r1c5", "r1c7", "r1c9", "r4c9", "r8c9"]);
+  const at = (label: string) =>
+    hint.deduction.reasons
+      .filter((h) => h.label === label)
+      .map((h) => {
+        const { r, c } = problem.grid.cellPosition(h.index);
+        return `r${r + 1}c${c + 1}`;
+      })
+      .sort();
+  expect(at("C")).toEqual(["r1c5", "r1c7", "r1c9", "r4c9"]);
+  expect(at("D")).toEqual(["r8c9"]);
+});
+
+it("labels the other end of the capped link apart from the islands bridges join, and asks how many bridges close them off", () => {
+  const { def, problem, state, lastMove } = loadBoard("gen", "hashikake/10/10/h1g3h2r3g4g5h4p1g2s4g3i4g3h2g2l1i2g2k2k2h4h2g#1L5nndYIhQUnAC");
+  const hint = findHint(def, problem, state, { lastMove });
+  if (hint.type !== "deduction") throw new Error(hint.type);
+  expect(hint.deduction.techniqueId).toBe("hashi.count-apart");
+  expect(hint.deduction.guide).toBe(
+    "B に何本かけると、A、C と D の島が孤立してしまうか考えて、A の 2 と D の 4 に、それぞれ ? 以外の方向から何本の橋をかけられるか数えてみましょう",
+  );
+  const at = (label: string) =>
+    hint.deduction.reasons
+      .filter((h) => h.label === label)
+      .map((h) => {
+        const { r, c } = problem.grid.cellPosition(h.index);
+        return `r${r + 1}c${c + 1}`;
+      });
+  expect(at("C")).toEqual(["r7c8"]);
+  expect(at("D")).toEqual(["r3c8"]);
 });
 
 it("marks with ! all of what the contradiction of an assumption breaks, and names what it rests on", () => {
@@ -182,7 +203,7 @@ it("first shows counting apart where it closes off the fewest islands", () => {
   const hint = findHint(def, problem, state, { lastMove });
   if (hint.type !== "deduction") throw new Error(hint.type);
   expect(hint.deduction.techniqueId).toBe("hashi.count-apart");
-  expect(hint.deduction.reasons.filter((h) => h.label === "C")).toHaveLength(2);
+  expect(hint.deduction.reasons.filter((h) => h.label === "C" || h.label === "D")).toHaveLength(2);
 });
 
 it("first points at an island whose number comes close to the most bridges it can take, not at few ways", () => {
