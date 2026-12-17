@@ -48,7 +48,7 @@ In sudoku, light bands along the rows and columns that rule a digit out lead the
 The text refers to places by their labels: `?` for what the deduction decides, letters for the reasons the message names (`labeled` in `src/puzzles/common.ts`), `仮` for an assumption and `!` for a contradiction.
 
 When several places can be advanced with the easiest applicable technique, the one that follows the player's last move is chosen, as players look around where they have just played.
-A puzzle can mark some changes as key changes (`isKeyChange`, e.g. lines rather than crosses in Slitherlink). Then a deduction making a key change is shown first. Otherwise the hint is a step on the way to the nearest key change, found by propagating and tracing the reasons back.
+A puzzle can mark some changes as key changes (`isKeyChange`, e.g. lines rather than crosses in Slitherlink). Then a deduction making a key change is shown first, unless easier techniques alone lead to one: then a step on their way comes first, so that a hard technique is not shown where easy ones make progress too. Otherwise the hint is a step on the way to the nearest key change, found by propagating and tracing the reasons back.
 
 Hints are computed in `src/core/engine.ts`:
 

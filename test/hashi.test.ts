@@ -3,10 +3,15 @@ import { parsePzprUrl } from "../src/core/pzpr-url.ts";
 import { findPuzzleByPzprId } from "../src/puzzles/registry.ts";
 import { BRIDGE, NONE, createHashiProblem, drawn, firstOf, secondOf, type HashiProblem } from "../src/puzzles/hashi/model.ts";
 import { Grid } from "../src/core/grid.ts";
-import type { Change, InputAction, InputContext } from "../src/core/types.ts";
+import type { Change, InputAction, InputContext, Problem, PuzzleDefinition } from "../src/core/types.ts";
 import { findHint } from "../src/core/engine.ts";
 import { hintLevels, hintSteps, presentHint } from "../src/core/hint-presenter.ts";
 import { hintsOf, loadBoard } from "./hint-views.ts";
+
+/** The puzzle without crossing out a link that closes off islands, which comes before counting apart on some of these boards. */
+function withoutIsolating<P extends Problem>(def: PuzzleDefinition<P>): PuzzleDefinition<P> {
+  return { ...def, techniques: def.techniques.filter((t) => t.id !== "hashi.isolating") };
+}
 
 it("tells every link of an island that counting gives bridges to in one hint", () => {
   const def = findPuzzleByPzprId("hashikake")!;
@@ -110,7 +115,7 @@ it("ends with what the link needs, without naming the bridge again", () => {
 
 it("tells the most the other links of an island can take and what the link needs in one sentence", () => {
   const { def, problem, state, lastMove } = loadBoard("gen", "hashikake/10/10/g2i3h3r3g1w3i5h5g2k2j1g1r4g4g4h4g3g1j1g2g2g2g#1BW_zKZU6AQt9e5YQL1");
-  const hint = findHint(def, problem, state, { lastMove });
+  const hint = findHint(withoutIsolating(def), problem, state, { lastMove });
   if (hint.type !== "deduction") throw new Error(hint.type);
   expect(hint.deduction.techniqueId).toBe("hashi.count-apart");
   expect(hint.deduction.message).toBe(
@@ -121,7 +126,7 @@ it("tells the most the other links of an island can take and what the link needs
 it("decides by counting apart what the same caps give at the other end of the capped link too", () => {
   const decided = (url: string) => {
     const { def, problem, state, lastMove } = loadBoard("gen", url);
-    const hint = findHint(def, problem, state, { lastMove });
+    const hint = findHint(withoutIsolating(def), problem, state, { lastMove });
     if (hint.type !== "deduction") throw new Error(hint.type);
     expect(hint.deduction.techniqueId).toBe("hashi.count-apart");
     const hashi = problem as HashiProblem;
@@ -168,7 +173,7 @@ it("labels the whole group a link counting apart would close off, not only its t
 
 it("labels the other end of the capped link apart from the islands bridges join, and asks how many bridges close them off", () => {
   const { def, problem, state, lastMove } = loadBoard("gen", "hashikake/10/10/h1g3h2r3g4g5h4p1g2s4g3i4g3h2g2l1i2g2k2k2h4h2g#1L5nndYIhQUnAC");
-  const hint = findHint(def, problem, state, { lastMove });
+  const hint = findHint(withoutIsolating(def), problem, state, { lastMove });
   if (hint.type !== "deduction") throw new Error(hint.type);
   expect(hint.deduction.techniqueId).toBe("hashi.count-apart");
   expect(hint.deduction.guide).toBe(
@@ -215,7 +220,7 @@ it("marks with ! all of what the contradiction of an assumption breaks, and name
 it("first points at an isolation by the count of bridges it takes on the board", () => {
   const firstLevel = (url: string) => {
     const { def, problem, state, lastMove } = loadBoard("gen", url);
-    const hint = findHint(def, problem, state, { lastMove });
+    const hint = findHint(withoutIsolating(def), problem, state, { lastMove });
     if (hint.type !== "deduction") throw new Error(hint.type);
     expect(hint.deduction.techniqueId).toBe("hashi.count-apart");
     return presentHint(def, problem, state, hint, 1).paragraphs[0];
@@ -326,4 +331,23 @@ it("tells a capped link that already has its bridges as taking no more, and link
   expect(hint.deduction.message).toBe(
     "B にはすでに 1 本かかっていて、2 本目をかけると、A、C と D の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、B にはこれ以上かけられません。そのため、A の 4 と D の 2 は、どちらも ? 以外の方向にかけられる橋がすでにすべてかかっているので、? にはそれぞれ 1 本の橋が必要です",
   );
+});
+
+it.each([
+  ["hashikake/10/10/1h2g1h1k1g2s3h4h5g2i2h1i1r4i4h32q3g3g2i2h1l#1CBkIVvWUDXuWw3ilQR", "r1c1-r1c4"],
+  ["hashikake/10/10/2h4g4g1q21j3h2q1h3i3g6u2h3g3h5i2q21h2h3g3g#1BReXxqt7yETtD5hIPzJ", "r10c1-r10c4"],
+])("crosses out a link closing off a few islands before counting apart a large group", (url, closing) => {
+  const { def, problem, state, lastMove } = loadBoard("gen", url);
+  const hint = findHint(def, problem, state, { lastMove });
+  if (hint.type !== "deduction") throw new Error(hint.type);
+  expect(hint.deduction.techniqueId).toBe("hashi.isolating");
+  const hashi = problem as HashiProblem;
+  const at = (island: number) => {
+    const { r, c } = hashi.grid.cellPosition(hashi.islands[island]);
+    return `r${r + 1}c${c + 1}`;
+  };
+  const [change] = hint.deduction.changes;
+  const { from, to } = hashi.links[change.index / 2];
+  expect(`${at(from)}-${at(to)}`).toBe(closing);
+  expect(change.value).toBe(NONE);
 });

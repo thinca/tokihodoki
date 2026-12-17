@@ -173,8 +173,9 @@ function pathToKeyChange<P extends Problem>(
   def: PuzzleDefinition<P>,
   problem: P,
   state: BoardState,
+  maxDifficulty?: number,
 ): { needed: Set<string>; key: Deduction; length: number } | null {
-  const { steps } = propagate(def, problem, state, { maxSteps: KEY_LOOKAHEAD });
+  const { steps } = propagate(def, problem, state, { maxSteps: KEY_LOOKAHEAD, maxDifficulty });
   let replay = cloneState(state);
   let keyIndex = -1;
   for (let i = 0; i < steps.length && keyIndex < 0; i++) {
@@ -202,6 +203,8 @@ const KEY_LOOKAHEAD = 60;
  * deductions of a technique, one relying on `lastMove` is preferred, as players look around
  * where they have just played. When the puzzle has key changes, a deduction making one comes
  * first, then one on the way to the nearest one, so that hints keep leading to visible progress.
+ * Where easier techniques alone lead to a key change, one on their way comes before a key change
+ * made by a harder technique.
  */
 export function chooseDeduction<P extends Problem>(
   def: PuzzleDefinition<P>,
@@ -212,13 +215,22 @@ export function chooseDeduction<P extends Problem>(
   if (!def.isKeyChange) return candidates(def, problem, state, lastMove).next().value ?? null;
   const all = [...candidates(def, problem, state, lastMove)];
   const key = all.find((c) => makesKeyChange(def, state, c.deduction));
-  if (key) return key;
-  const path = pathToKeyChange(def, problem, state);
-  if (path) {
-    const onPath = all.find((c) => c.deduction.changes.some((ch) => state[ch.layer][ch.index] === 0 && path.needed.has(changeKey(ch))));
-    if (onPath) return { ...onPath, leadsTo: path.key, stepsToKey: path.length - 1 };
-  }
-  return all[0] ?? null;
+  const easier = key ? all.filter((c) => c.technique.difficulty < key.technique.difficulty) : all;
+  const onPath = easier.length > 0 ? onPathToKeyChange(def, problem, state, easier, key && key.technique.difficulty - 1) : null;
+  return onPath ?? key ?? all[0] ?? null;
+}
+
+function onPathToKeyChange<P extends Problem>(
+  def: PuzzleDefinition<P>,
+  problem: P,
+  state: BoardState,
+  among: Candidate<P>[],
+  maxDifficulty: number | undefined,
+): ChosenDeduction<P> | null {
+  const path = pathToKeyChange(def, problem, state, maxDifficulty);
+  if (!path) return null;
+  const onPath = among.find((c) => c.deduction.changes.some((ch) => state[ch.layer][ch.index] === 0 && path.needed.has(changeKey(ch))));
+  return onPath ? { ...onPath, leadsTo: path.key, stepsToKey: path.length - 1 } : null;
 }
 
 export interface HypothesisOptions {
