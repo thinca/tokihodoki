@@ -43,7 +43,12 @@ export type Hint =
       /** Number of deductions, this one included, needed before `leadsTo` becomes available. */
       stepsToKey?: number;
     }
-  | { type: "hypothesis"; hypothesis: Hypothesis }
+  | {
+      type: "hypothesis";
+      hypothesis: Hypothesis;
+      /** Whether a technique decides the assumed element too, which the hypothesis tells step by step instead. */
+      insteadOfTechnique?: boolean;
+    }
   | { type: "stuck" };
 
 export function sortedTechniques<P extends Problem>(def: PuzzleDefinition<P>): Technique<P>[] {
@@ -655,6 +660,8 @@ export function hintWithoutAssumption<P extends Problem>(def: PuzzleDefinition<P
   if (def.check(problem, state).solved) return { type: "solved" };
   const found = chooseDeduction(def, problem, state, lastMove);
   if (!found) return null;
+  const failing = hypothesisOfFailing(def, problem, state, found.deduction);
+  if (failing) return { type: "hypothesis", hypothesis: shownHypothesis(def, problem, state, failing), insteadOfTechnique: true };
   return {
     type: "deduction",
     deduction: found.deduction,
@@ -691,12 +698,48 @@ function foundWithoutLastMove<P extends Problem>(def: PuzzleDefinition<P>, probl
   }
 }
 
-/** The hint telling the hypothesis found, made easier to follow, or that none was found. */
+/**
+ * The hint telling the hypothesis found, made easier to follow, or that none was found. A step of
+ * it ruling out a value by its breaking (`fails`) may rule it out on the board as it is, without
+ * the assumption, which then makes the hint, as one assumption is easier to follow than one inside
+ * another.
+ */
 export function hintFromHypothesis<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, hypothesis: Hypothesis | null): Hint {
   if (!hypothesis) return { type: "stuck" };
+  const shown = shownHypothesis(def, problem, state, hypothesis);
+  for (const step of shown.steps) {
+    const failing = hypothesisOfFailing(def, problem, state, step);
+    if (failing) return { type: "hypothesis", hypothesis: shownHypothesis(def, problem, state, failing) };
+  }
+  return { type: "hypothesis", hypothesis: shown };
+}
+
+function shownHypothesis<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, hypothesis: Hypothesis): Hypothesis {
   const simplified = simplifyHypothesis(def, problem, state, hypothesis);
   const shortened = simplifyHypothesis(def, problem, state, shortcutHypothesis(def, problem, state, simplified));
-  return { type: "hypothesis", hypothesis: withObviousSteps(def, problem, state, shortened) };
+  return withObviousSteps(def, problem, state, shortened);
+}
+
+/** Deductions the value a deduction rules out may take to break, to be followed instead of the deduction. */
+const FAILING_MAX_STEPS = 12;
+
+/**
+ * The hypothesis assuming the value the deduction rules out by its breaking (`fails`), when
+ * techniques easier than the deduction's lead from it to a contradiction within a few steps.
+ */
+function hypothesisOfFailing<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, deduction: Deduction): Hypothesis | null {
+  const { fails } = deduction;
+  if (!fails || state[fails.layer][fails.index] !== 0) return null;
+  const candidate = def.assumptionCandidates(problem, state).find((c) => c.layer === fails.layer && c.index === fails.index);
+  const left = candidate?.values.filter((v) => v !== fails.value);
+  const own = def.techniques.find((t) => t.id === deduction.techniqueId);
+  if (left?.length !== 1 || !own) return null;
+  const easier = def.techniques.filter((t) => t.difficulty < own.difficulty).map((t) => t.difficulty);
+  if (easier.length === 0) return null;
+  const assumed = cloneState(state);
+  assumed[fails.layer][fails.index] = fails.value;
+  const result = propagate(def, problem, assumed, { maxSteps: FAILING_MAX_STEPS, maxDifficulty: Math.max(...easier) });
+  return result.contradiction && { assumption: fails, steps: result.steps, contradiction: result.contradiction, hypotheticalState: result.state, conclusion: [{ ...fails, value: left[0] }] };
 }
 
 export interface SolveResult {

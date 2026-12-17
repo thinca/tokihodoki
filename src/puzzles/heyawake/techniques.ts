@@ -858,6 +858,8 @@ const twoWays = compiled(
           !beyond ? "" : filled ? `。${good} が黒マスなので、? のある部屋の黒マスは数字の数だけそろい、? は白マスです` : `。? は、そのうえで ? のある${placing(leaving)}いたときのとおりに決まります`
         }`,
         tellsValue: true,
+        // Only a room left without a placement, as the player has to try its ways, while the other rules break at a glance.
+        ...(stuck ? { fails: { layer: "cells" as const, index: badCells[0], value: BLACK } } : {}),
       };
     }
     if (kind === 1) {

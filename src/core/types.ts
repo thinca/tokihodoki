@@ -92,6 +92,12 @@ export interface Deduction {
    * when one assumption alone does not lead to a contradiction: that other value.
    */
   assumed?: Change;
+  /**
+   * For a deduction ruling out a value by that value breaking a rule, the value. Where easier
+   * techniques lead from it to the contradiction, the hint assumes it and follows them instead, as
+   * a player follows steps on the board more easily than a sentence telling why it breaks.
+   */
+  fails?: Change;
 }
 
 export interface HintPointer {

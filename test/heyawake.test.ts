@@ -7,7 +7,7 @@ import { parsePzprUrl } from "../src/core/pzpr-url.ts";
 import { decodeBoard } from "../src/core/board-code.ts";
 import { heyawake } from "../src/puzzles/heyawake/index.ts";
 import { hintLevels, presentHint } from "../src/core/hint-presenter.ts";
-import { loadBoard } from "./hint-views.ts";
+import { hintsOf, loadBoard, plainText } from "./hint-views.ts";
 
 describe("heyawake decoding", () => {
   const body = "lll155007rs12222j";
@@ -780,14 +780,37 @@ describe("the black cells a hint tells cut the white cells apart", () => {
   });
 
   it("names every black cell a wall of pairs goes on through to split the white cells", () => {
-    const wall = view("heyawake/8/8/2gk510928i4g03o0u3o0u3v00g02231g0g#1Z51YFrsn2fWDln3uPVxcX", 3, 2);
+    const { def, problem, state } = loadBoard("gen", "heyawake/8/8/2gk510928i4g03o0u3o0u3v00g02231g0g#1Z51YFrsn2fWDln3uPVxcX");
+    const assessment = assessAssumption(def, problem, state, { layer: "cells", index: problem.grid.cell(5, 5), values: [BLACK, WHITE] }, 40)!;
+    const wall = presentHint(def, problem, state, { type: "hypothesis", hypothesis: followAssessment(def, problem, state, assessment) }, 3, 4);
     expect(wall.paragraphs).toContain(
-      "矛盾: E、F、G、H はそれぞれ 2 マスの組で、どれも両方を白マスにすると 3 つの部屋にまたがるので、どちらかが黒マスです。E、F、G、H は、組のどちらが黒マスになっても黒マスやほかの組と斜めにつながるので、つながって壁になります。この壁と黒マス A、仮、I、J が斜めにつながって、盤面の左端から右端まで続いて白マスを分断しています。",
+      "矛盾: B、C、D、E はそれぞれ 2 マスの組で、どれも両方を白マスにすると 3 つの部屋にまたがるので、どちらかが黒マスです。B、C、D、E は、組のどちらが黒マスになっても黒マスやほかの組と斜めにつながるので、つながって壁になります。この壁と黒マス F、仮、G、H が斜めにつながって、盤面の左端から右端まで続いて白マスを分断しています。",
     );
-    expect(wall.paragraphs).toContainEqual(
-      expect.arrayContaining([expect.stringContaining("B が黒マスだと、C の部屋の黒マスは数字の数だけそろい、残りのマスが白マスになって、D の部屋に黒マスをルールに反しないように置けなくなるので、A が黒マス、B が白マスです。")]),
-    );
-    expect([..."AIJCD"].map((label) => labeledCells(wall, label))).toEqual([["r7c5"], ["r5c7"], ["r4c8"], ["r5c5"], ["r5c8"]]);
+    expect([..."FGH"].map((label) => labeledCells(wall, label))).toEqual([["r7c5"], ["r5c7"], ["r4c8"]]);
     expect(labeledCells(wall, "仮")).toEqual(["r6c6"]);
+  });
+});
+
+describe("a value ruled out by a room it leaves without a placement", () => {
+  it("is assumed and followed step by step rather than told inside another assumption", () => {
+    const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/8/8/2gk510928i4g03o0u3o0u3v00g02231g0g#1Z51YFrsn2fWDln3uPVxcX");
+    const hint = findHint(def, problem, state, { lastMove });
+    if (hint.type !== "hypothesis") throw new Error(hint.type);
+    expect(hint.hypothesis.assumption).toEqual({ layer: "cells", index: problem.grid.cell(6, 6), value: BLACK });
+    expect(hint.hypothesis.steps.map((s) => s.techniqueId)).not.toContain("heyawake.two-ways");
+    expect(hint.hypothesis.contradiction.cases).toHaveLength(3);
+    expect(hint.insteadOfTechnique).toBeFalsy();
+  });
+
+  it("is assumed rather than told by the technique deciding it, with what each step decides", () => {
+    const board = loadBoard("gen", "heyawake/8/8/30o610830o6003o0vs0f03o00g1344g0g#116v_7V40UcpAkv9YWO1");
+    const { hint, state } = [...hintsOf(board, 2)][1];
+    if (hint.type !== "hypothesis") throw new Error(hint.type);
+    expect(hint.insteadOfTechnique).toBe(true);
+    expect(presentHint(board.def, board.problem, state, hint, 1).paragraphs).toEqual(["仮 の印の場所を仮に決めて、その先を考えてみましょう。"]);
+    const step = presentHint(board.def, board.problem, state, hint, 3, 1).paragraphs[1];
+    expect(plainText(board.def, step)).toBe(
+      "1 手目（定石「寸断の黒」）: A と B からなる部屋に足りない黒マス 4 個は、B に隣り合わせずに置ける最大の数と同じなので、B には最大の数だけ黒マスを置くしかありません。? は盤面に示したとおりに決まります。",
+    );
   });
 });

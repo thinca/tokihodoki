@@ -233,12 +233,21 @@ function describe(def: PuzzleDefinition<Problem>, layer: Layer, value: number): 
 export function explainDeduction(def: PuzzleDefinition<Problem>, deduction: Deduction): { paragraphs: string[]; highlights: Highlight[]; showsBoard: boolean } {
   const values = [...new Set(deduction.changes.map((ch) => describe(def, ch.layer, ch.value)))];
   const showsBoard = values.length > 1;
-  const decided = deduction.tellsValue ? [] : [showsBoard ? `${TARGET_LABEL} は盤面に示したとおりに決まります。` : `${TARGET_LABEL} は${values[0]}に決まります。`];
   return {
     showsBoard,
-    paragraphs: [`${deduction.message}。`, ...decided],
+    paragraphs: [`${deduction.message}。`, ...(deduction.tellsValue ? [] : [decidedSentence(values)])],
     highlights: [...deduction.reasons, ...targetsOf(deduction)],
   };
+}
+
+function decidedSentence(values: string[]): string {
+  return values.length > 1 ? `${TARGET_LABEL} は盤面に示したとおりに決まります。` : `${TARGET_LABEL} は${values[0]}に決まります。`;
+}
+
+/** The sentence telling what `?` becomes, for a step of an assumption whose message leaves `?` out, as a step there tells its message alone. */
+function stepDecides(def: PuzzleDefinition<Problem>, step: Deduction): string[] {
+  if (step.tellsValue || replaceLabel(step.message, TARGET_LABEL, () => "", true) !== step.message) return [];
+  return [decidedSentence([...new Set(step.changes.map((ch) => describe(def, ch.layer, ch.value)))])];
 }
 
 export function presentHint(
@@ -338,7 +347,7 @@ export function presentHint(
         return {
           title: "仮定を置いてみましょう",
           paragraphs: [
-            "今の盤面では、基本ルールや定石だけで確定できる場所が見つかりません。",
+            ...(hint.insteadOfTechnique ? [] : ["今の盤面では、基本ルールや定石だけで確定できる場所が見つかりません。"]),
             `${ASSUMPTION_LABEL} の印の場所を仮に決めて、その先を考えてみましょう。`,
             ...(reason ? [reason.message] : []),
           ],
@@ -392,7 +401,7 @@ export function presentHint(
         }
       }
       const lastTechnique = last && techniqueOf(def, last);
-      if (last) paragraphs.push([`${played} 手目`, ...(lastTechnique ? ["（", ...named(lastTechnique), "）"] : []), `: ${lastMessage}。`]);
+      if (last) paragraphs.push([`${played} 手目`, ...(lastTechnique ? ["（", ...named(lastTechnique), "）"] : []), `: ${lastMessage}。`, ...stepDecides(def, last)]);
       const marked = marksError(contradiction.highlights);
       if (reached && (cases.length === 0 || shownCase)) paragraphs.push(`矛盾${marked && !shownCase ? `（盤面の ${CONTRADICTION_LABEL}）` : ""}: ${contradiction.message}`);
       if (shownCase) paragraphs.push(caseParagraph(shownCase, caseIndex, cases.length));
