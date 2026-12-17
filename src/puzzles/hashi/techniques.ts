@@ -148,13 +148,17 @@ const countApart = compiled(
     description:
       "すべての島は、橋でひとつながりにならなければいけません。" +
       "2 と 2 の間に 2 本の橋をかけると、どちらの数字も満たされて、その 2 つの島が孤立してしまうので、そこには多くても 1 本しかかけられません。" +
+      "両端の島にすでに橋でつながった島があれば、それらも含めたまとまりの数字がどれも満たされるときに、まとまりごと孤立します。" +
       "このように孤立を避けて本数が限られる方向も含めて、島の橋を数え合わせます。",
     example: () => hashiExample(["2.2", "...", "2.2"], []),
     difficulty: 5,
   },
   (problem, raw, lookFor) => {
-    const [[island, , need, others, cap, exact], capped] = raw.facts;
+    const [[island, , need, others, cap, exact], capped, closed] = raw.facts;
     const clue = clueOf(problem, island);
+    const single = capped.length === 1;
+    const group = single ? "A と C の島" : "A と、C のうちそれでつながる島";
+    const isolates = `${group}の数字がどれも満たされて、そのまとまりが孤立してしまうので`;
     const look =
       cap === 0
         ? "1 本でも橋をかけると島が孤立してしまう方向を持つ島を探して、橋の数を数え合わせてみましょう。1 と 1 の間が代表例です。"
@@ -163,14 +167,19 @@ const countApart = compiled(
         : lookFor;
     const why =
       cap === 0
-        ? "B に 1 本でも橋をかけると、そこでつながる島の数字がどれも満たされて孤立してしまうので、B には橋をかけられません"
+        ? `B ${single ? "" : "のどれか"}に 1 本でも橋をかけると、${isolates}、B には橋をかけられません`
         : cap > 0
-        ? `B に ${cap + 1} 本の橋をかけると、そこでつながる島の数字がどれも満たされて孤立してしまうので、B には多くても ${cap} 本しかかけられません`
-        : "B にはそれぞれ、そこでつながる島の数字がどれも満たされて孤立してしまわない本数までしかかけられません";
+        ? `B ${single ? "" : "のどれか"}に ${cap + 1} 本の橋をかけると、${isolates}、B には${single ? "" : "それぞれ"}多くても ${cap} 本しかかけられません`
+        : `B にはそれぞれ、${group}の数字がどれも満たされてそのまとまりが孤立してしまわない本数までしかかけられません`;
     return {
       pointers: pointTo(look, islandHighlights(problem, [island], "focus"), "枠で囲んだ島に、どの方向から何本の橋をかけられるか考えてみましょう。"),
-      reasons: [...labeled("A", islandHighlights(problem, [island], "reason")), ...labeled("B", linkHighlights(capped, "reason")), ...reasonsOf(raw)],
-      guide: `B に何本までかけると島が孤立してしまうか考えて、A の ${clue} に ? 以外の方向から何本の橋をかけられるか数えてみましょう`,
+      reasons: [
+        ...labeled("A", islandHighlights(problem, [island], "reason")),
+        ...labeled("B", linkHighlights(capped, "reason")),
+        ...labeled("C", islandHighlights(problem, closed, "reason")),
+        ...reasonsOf(raw),
+      ],
+      guide: `B ${single ? "" : "のそれぞれ"}に何本までかけると、${group}が孤立してしまうか考えて、A の ${clue} に ? 以外の方向から何本の橋をかけられるか数えてみましょう`,
       message: `${why}。そのため ${fromOthers(clue, others)}なので、? には${needed(need, exact === 1)}`,
       tellsValue: true,
     };

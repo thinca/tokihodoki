@@ -358,7 +358,8 @@ fn isolating(p: &Hashi, s: &State) -> Vec<Raw> {
 }
 
 /// facts: [[island, link, need, others, the most each capped link takes or -1 if they differ, whether
-/// the link takes no more than it needs], the capped links]
+/// the link takes no more than it needs], the capped links, the islands besides the island that the
+/// capped links would close off]
 fn count_apart(p: &Hashi, s: &State) -> Vec<Raw> {
     let e = &s.edges;
     let group = p.drawn_groups(e);
@@ -372,8 +373,18 @@ fn count_apart(p: &Hashi, s: &State) -> Vec<Raw> {
             let capped: Vec<usize> = p.links_of[i].iter().copied().filter(|&m| m != l && p.most_apart(e, m, &group) < p.most(e, m)).collect();
             let caps: Vec<i32> = capped.iter().map(|&m| p.most_apart(e, m, &group)).collect();
             let cap = if caps.iter().all(|&c| c == caps[0]) { caps[0] } else { -1 };
+            let mut closed: Vec<usize> = Vec::new();
+            for &m in &capped {
+                let Link { from, to } = p.links[m];
+                for c in members(&group, &[group[from], group[to]]) {
+                    if c != i && !closed.contains(&c) {
+                        closed.push(c);
+                    }
+                }
+            }
+            closed.sort_unstable();
             let mut around = vec![i];
-            around.extend(capped.iter().map(|&m| p.other_end(m, i)));
+            around.extend(&closed);
             // A link that would close off its islands with any bridge takes none, which the count tells as well.
             let mut changes = p.up_to(e, l, need);
             if cap == 0 {
@@ -382,7 +393,7 @@ fn count_apart(p: &Hashi, s: &State) -> Vec<Raw> {
             found.push(Raw {
                 changes,
                 reasons: p.decided(e, p.links_among(&around)),
-                facts: vec![vec![i as i32, l as i32, need, others, cap, i32::from(p.most(e, l) == need)], ints(&capped)],
+                facts: vec![vec![i as i32, l as i32, need, others, cap, i32::from(p.most(e, l) == need)], ints(&capped), ints(&closed)],
             });
         }
     }

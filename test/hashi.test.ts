@@ -28,7 +28,7 @@ it("tells the count of bridges a link can take no more of than it needs", () => 
     "A の 1 に橋をかけられるのは ? の方向だけなので、? にはちょうど 1 本の橋が必要です",
   );
   expect(messages([1, -1, 1, ...blank, 2, -1, 2], "hashi.count-apart")).toContain(
-    "B に 1 本でも橋をかけると、そこでつながる島の数字がどれも満たされて孤立してしまうので、B には橋をかけられません。そのため A の 1 に橋をかけられるのは ? の方向だけなので、? にはちょうど 1 本の橋が必要です",
+    "B に 1 本でも橋をかけると、A と C の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、B には橋をかけられません。そのため A の 1 に橋をかけられるのは ? の方向だけなので、? にはちょうど 1 本の橋が必要です",
   );
 });
 
@@ -66,8 +66,27 @@ it("tells the most the other links of an island can take and what the link needs
   if (hint.type !== "deduction") throw new Error(hint.type);
   expect(hint.deduction.techniqueId).toBe("hashi.count-apart");
   expect(hint.deduction.message).toBe(
-    "B に 2 本の橋をかけると、そこでつながる島の数字がどれも満たされて孤立してしまうので、B には多くても 1 本しかかけられません。そのため A の 2 に ? 以外の方向からかけられる橋は多くても 1 本なので、? には少なくとも 1 本の橋が必要です",
+    "B に 2 本の橋をかけると、A と C の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、B には多くても 1 本しかかけられません。そのため A の 2 に ? 以外の方向からかけられる橋は多くても 1 本なので、? には少なくとも 1 本の橋が必要です",
   );
+});
+
+it("labels the whole group a link counting apart would close off, not only its two ends", () => {
+  const { def, problem, state, lastMove } = loadBoard("gen", "hashikake/10/10/g2h1g2g3j3i2l1g3j3l4r4g5h5g4u1g3g2j3i1i4i4i2#1NkDHxcmDVQFJy");
+  const hint = findHint(def, problem, state, { lastMove });
+  if (hint.type !== "deduction") throw new Error(hint.type);
+  expect(hint.deduction.techniqueId).toBe("hashi.count-apart");
+  expect(hint.deduction.message).toBe(
+    "B に 2 本の橋をかけると、A と C の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、B には多くても 1 本しかかけられません。そのため A の 5 に ? 以外の方向からかけられる橋は多くても 4 本なので、? には少なくとも 1 本の橋が必要です",
+  );
+  const closed = hint.deduction.reasons
+    .filter((h) => h.label === "C")
+    .map((h) => {
+      const { r, c } = problem.grid.cellPosition(h.index);
+      return `r${r + 1}c${c + 1}`;
+    })
+    .sort();
+  expect(closed).toEqual(expect.arrayContaining(["r3c7", "r6c4", "r8c5", "r8c7", "r10c10"]));
+  expect(closed).not.toContain("r6c9");
 });
 
 it("marks with ! all of what the contradiction of an assumption breaks, and names what it rests on", () => {
