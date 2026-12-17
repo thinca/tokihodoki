@@ -152,7 +152,7 @@ it("labels the whole group a link counting apart would close off, not only its t
   if (hint.type !== "deduction") throw new Error(hint.type);
   expect(hint.deduction.techniqueId).toBe("hashi.count-apart");
   expect(hint.deduction.message).toBe(
-    "B に 2 本の橋をかけると、A、C と D の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、B には多くても 1 本しかかけられません。そのため、A の 4 に ? 以外の方向からかけられる橋は多くても 3 本、D の 2 には多くても 1 本なので、? にはそれぞれ少なくとも 1 本の橋が必要です",
+    "B にはすでに 1 本かかっていて、2 本目をかけると、A、C と D の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、B にはこれ以上かけられません。そのため、A の 4 と D の 2 は、どちらも ? 以外の方向にかけられる橋がすでにすべてかかっているので、? にはそれぞれ 1 本の橋が必要です",
   );
   const at = (label: string) =>
     hint.deduction.reasons
@@ -316,4 +316,14 @@ it("leaves the links of an island with its number reached unmarked, as its color
   expect(def.assumptionCandidates(problem, state).map((c) => c.index)).not.toContain(firstOf(right));
   const marked = def.techniques.flatMap((t) => [...t.find(problem, state)].flatMap((d) => d.changes.map((ch) => ch.index)));
   expect(marked).not.toContain(firstOf(right));
+});
+
+it("tells a capped link that already has its bridges as taking no more, and links whose islands have all their other bridges as needing exactly what is left", () => {
+  const { def, problem, state, lastMove } = loadBoard("gen", "hashikake/10/10/i1g3h3h4h2h2g1q5g2g4g3p2h3i5i4m2i4g2w2i2g3g3#17TIgaXOWzkKXG");
+  const hint = findHint(def, problem, state, { lastMove });
+  if (hint.type !== "deduction") throw new Error(hint.type);
+  expect(hint.deduction.techniqueId).toBe("hashi.count-apart");
+  expect(hint.deduction.message).toBe(
+    "B にはすでに 1 本かかっていて、2 本目をかけると、A、C と D の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、B にはこれ以上かけられません。そのため、A の 4 と D の 2 は、どちらも ? 以外の方向にかけられる橋がすでにすべてかかっているので、? にはそれぞれ 1 本の橋が必要です",
+  );
 });

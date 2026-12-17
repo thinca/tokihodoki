@@ -3,7 +3,7 @@ import { compiledTechnique, reasonsOf, type RawDeduction } from "../../core/nati
 import type { BoardState, Deduction, Highlight, Side, Technique, TechniqueExample } from "../../core/types.ts";
 import { HashiEngine } from "../../native/tokihodoki_engine.js";
 import { cellHighlights, labeled, pointTo } from "../common.ts";
-import { UNKNOWN, clueOf, createHashiProblem, engineOf, firstOf, linkOf, secondOf, type HashiProblem } from "./model.ts";
+import { UNKNOWN, clueOf, createHashiProblem, drawn, engineOf, firstOf, linkOf, secondOf, type HashiProblem } from "./model.ts";
 
 type HashiTechnique = Technique<HashiProblem>;
 
@@ -20,7 +20,7 @@ export function hashiExample(rows: string[], open: Side[], setup?: (problem: Has
 /** A technique whose deductions wasm/src/hashi.rs finds. */
 function compiled(
   technique: Omit<HashiTechnique, "find">,
-  explain: (problem: HashiProblem, raw: RawDeduction, lookFor: string) => Omit<Deduction, "techniqueId" | "changes">,
+  explain: (problem: HashiProblem, raw: RawDeduction, lookFor: string, state: BoardState) => Omit<Deduction, "techniqueId" | "changes">,
 ): HashiTechnique {
   return compiledTechnique(engineOf, () => HashiEngine.techniqueIds(), technique, explain);
 }
@@ -187,8 +187,8 @@ const countApart = compiled(
     example: () => hashiExample(["2.2", "...", "2.2"], []),
     difficulty: 5,
   },
-  (problem, raw, lookFor) => {
-    const [[island, , need, others, cap, exact], capped, closed, far, farOthers] = raw.facts;
+  (problem, raw, lookFor, state) => {
+    const [[island, , need, others, cap, exact], capped, closed, far, farOthers, [allDrawn]] = raw.facts;
     const clue = clueOf(problem, island);
     const joined = closed.filter((c) => !far.includes(c));
     const joinedLabel = joined.length > 0 ? "C" : "";
@@ -221,9 +221,11 @@ const countApart = compiled(
           ? "2 本かけると島が孤立してしまう方向を持つ島を探して、橋の数を数え合わせてみましょう。2 と 2 の間が代表例です。"
           : "2 本かけると、橋でつながった島のまとまりが孤立してしまう方向を持つ島を探して、橋の数を数え合わせてみましょう。";
     const why =
-      cap > 0
-        ? `B ${single ? "" : "のどれか"}に ${cap + 1} 本の橋をかけると、${isolates}、B には${single ? "" : "それぞれ"}多くても ${cap} 本しかかけられません`
-        : `B にはそれぞれ、${group}の数字がどれも満たされてそのまとまりが孤立してしまわない本数までしかかけられません`;
+      single && cap > 0 && drawn(state, capped[0]) === cap
+        ? `B にはすでに ${cap} 本かかっていて、${cap + 1} 本目をかけると、${isolates}、B にはこれ以上かけられません`
+        : cap > 0
+          ? `B ${single ? "" : "のどれか"}に ${cap + 1} 本の橋をかけると、${isolates}、B には${single ? "" : "それぞれ"}多くても ${cap} 本しかかけられません`
+          : `B にはそれぞれ、${group}の数字がどれも満たされてそのまとまりが孤立してしまわない本数までしかかけられません`;
     return {
       pointers: pointTo(look, islandHighlights(problem, [island], "focus"), "枠で囲んだ島に、どの方向から何本の橋をかけられるか考えてみましょう。"),
       reasons: [
@@ -235,7 +237,9 @@ const countApart = compiled(
       ],
       guide: `B ${single ? "" : "のそれぞれ"}に何本かけると、${group}が孤立してしまうか考えて、${both ? `${both}に、それぞれ ` : `A の ${clue} に `}? 以外の方向から何本の橋をかけられるか数えてみましょう`,
       message: both
-        ? `${why}。そのため、${fromOthersOfBoth}、${eachNeeds}`
+        ? allDrawn === 1 && allNeed.size === 1
+          ? `${why}。そのため、${both}は、${far.length === 1 ? "どちら" : "どれ"}も ? 以外の方向にかけられる橋がすでにすべてかかっているので、? にはそれぞれ${bridgeCount([...allNeed][0], true)}の橋が必要です`
+          : `${why}。そのため、${fromOthersOfBoth}、${eachNeeds}`
         : `${why}。そのため ${fromOthers(clue, others)}なので、? には${needed(need, exact === 1 && clue === 1)}`,
       tellsValue: true,
     };
