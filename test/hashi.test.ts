@@ -444,6 +444,32 @@ it("tells the two islands a link counted apart would close off as both, not as e
   expect(labelCountProblems(text, view.highlights)).toEqual([]);
 });
 
+it("crosses out in one hint the links on both sides of a 1 that each close it off with the 1 there", () => {
+  const { def, problem, state, lastMove } = loadBoard("gen", "hashikake/10/10/1g1h4h2q3h2i2g1q1g4g4g4g11x1g2g2i1j2h4i2g1n#1NcOJytP8YN7j1l");
+  const hint = findHint(def, problem, state, { lastMove });
+  if (hint.type !== "deduction") throw new Error(hint.type);
+  expect(hint.deduction.techniqueId).toBe("hashi.isolating");
+  expect(hint.deduction.changes).toHaveLength(2);
+  const view = presentHint(def, problem, state, hint, hintLevels(hint));
+  const text = view.paragraphs.map((p) => plainText(def, p)).join("");
+  expect(text).toContain("A の 1 は、上の B の 1 とも下の C の 1 とも、間の ? に橋をかけるとどちらも満たされて、ほかの島とつながれなくなります");
+  expect(labelCountProblems(text, view.highlights)).toEqual([]);
+});
+
+it("gives bridges in one hint to the 1s at both ends of a link a bridge crosses", () => {
+  const { def, problem, state, lastMove } = loadBoard("gen", "hashikake/10/10/2i3i1zg2i5i3i1i1m2k2g5i4j2g3g1h3g1g2n4g5h4g2g#11Gu1sBM");
+  const hint = findHint(def, problem, state, { lastMove });
+  if (hint.type !== "deduction") throw new Error(hint.type);
+  expect(hint.deduction.techniqueId).toBe("hashi.island-count");
+  expect(hint.deduction.changes).toHaveLength(2);
+  const view = presentHint(def, problem, state, hint, hintLevels(hint));
+  const text = view.paragraphs.map((p) => plainText(def, p)).join("");
+  expect(text).toContain(
+    "A から右へ、C から左へは、B の橋が交差していて橋をかけられず、A の 1 にも C の 1 にも橋をかけられるのは ? の方向だけなので、? にはそれぞれちょうど 1 本の橋が必要です",
+  );
+  expect(labelCountProblems(text, view.highlights)).toEqual([]);
+});
+
 it("tells by the name the step gives it an island the contradiction counts among others", () => {
   const { def, problem, state, lastMove } = loadBoard("gen", "hashikake/10/10/p1g2g5g4g2w2i2g3g5i3j1l2j1h3i2g2g1i2h3g3h3q#1BsEvHqK7amu_g");
   const hint = findHint(def, problem, state, { lastMove });

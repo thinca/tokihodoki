@@ -315,7 +315,8 @@ fn island_count(p: &Hashi, s: &State) -> Vec<Raw> {
                 }
             }
             let elsewhere = p.links_of[i].iter().any(|&m| !counted.contains(&m) && p.most(e, m) > 0);
-            found.push((elsewhere, Raw {
+            let only_crossed = group.len() == 1 && reached.is_empty() && rest.is_empty() && ones.is_empty() && !crossing.is_empty();
+            found.push((elsewhere, only_crossed, Raw {
                 changes: group.iter().flat_map(|&(m, need, _)| p.up_to(e, m, need)).collect(),
                 reasons: p.decided(e, links),
                 facts: vec![
@@ -333,12 +334,48 @@ fn island_count(p: &Hashi, s: &State) -> Vec<Raw> {
                     ints(&ones),
                     ints(&crossing),
                     group.iter().filter(|&&(m, need, _)| p.most(e, m) == need).map(|g| g.0 as i32).collect(),
+                    vec![],
                 ],
             }));
         }
     }
-    found.sort_by_key(|&(elsewhere, _)| elsewhere);
-    found.into_iter().map(|(_, raw)| raw).collect()
+    let mut a = 0;
+    while a < found.len() {
+        if let Some(b) = (a + 1..found.len()).find(|&b| found[a].1 && found[b].1 && p.closed_alike(e, &found[a].2.facts, &found[b].2.facts)) {
+            let (elsewhere, _, other) = found.remove(b);
+            let (_, _, raw) = &mut found[a];
+            raw.changes.extend(other.changes);
+            for reason in other.reasons {
+                if !raw.reasons.contains(&reason) {
+                    raw.reasons.push(reason);
+                }
+            }
+            raw.facts[6] = vec![other.facts[0][0], other.facts[0][1]];
+            found[a].0 |= elsewhere;
+        }
+        a += 1;
+    }
+    found.sort_by_key(|&(elsewhere, _, _)| elsewhere);
+    found.into_iter().map(|(_, _, raw)| raw).collect()
+}
+
+impl Hashi {
+    /// Whether two counts of `island_count`, each giving bridges to one link of its island for want
+    /// of others than those the same bridges cross, count alike the islands at the two ends of a
+    /// link those bridges cross, as a player who sees the bridges close it sees both ends at once.
+    fn closed_alike(&self, s: &[u8], a: &[Vec<i32>], b: &[Vec<i32>]) -> bool {
+        let sorted = |v: &Vec<i32>| {
+            let mut v = v.clone();
+            v.sort_unstable();
+            v.dedup();
+            v
+        };
+        let (i, j) = (a[0][0] as usize, b[0][0] as usize);
+        a[0][2..] == b[0][2..]
+            && self.clues[i] == self.clues[j]
+            && sorted(&a[4]) == sorted(&b[4])
+            && self.links_of[i].iter().any(|&m| self.other_end(m, i) == j && self.crossed_by(s, m).is_some())
+    }
 }
 
 /// facts: [[link], the islands of the group]
@@ -365,19 +402,41 @@ fn only_exit(p: &Hashi, s: &State) -> Vec<Raw> {
     found
 }
 
-/// facts: [[link], the islands it would close off]
+/// facts: [[links], the islands they would close off, the island they share or none]; the links
+/// of an island alone that each close it off with an island alone at their other end come in one,
+/// as a player looking at the island sees them alike on its sides.
 fn isolating(p: &Hashi, s: &State) -> Vec<Raw> {
     let e = &s.edges;
     let group = p.drawn_groups(e);
-    let mut found = Vec::new();
-    for l in 0..p.links.len() {
-        if e[first(l)] != UNKNOWN || p.most(e, l) == 0 || p.closing(e, l, &group) != 1 {
+    let closing: Vec<usize> = (0..p.links.len()).filter(|&l| e[first(l)] == UNKNOWN && p.most(e, l) > 0 && p.closing(e, l, &group) == 1).collect();
+    let closed_by = |l: usize| members(&group, &[group[p.links[l].from], group[p.links[l].to]]);
+    let mut shared: Vec<(usize, Vec<usize>)> = Vec::new();
+    for i in 0..p.clues.len() {
+        let around: Vec<usize> = p.links_of[i].iter().copied().filter(|&l| closing.contains(&l) && closed_by(l).len() == 2).collect();
+        if around.len() > 1 {
+            shared.push((i, around));
+        }
+    }
+    let mut found: Vec<(usize, Raw)> = Vec::new();
+    for &l in &closing {
+        if shared.iter().any(|(_, around)| around.contains(&l)) {
             continue;
         }
-        let islands = members(&group, &[group[p.links[l].from], group[p.links[l].to]]);
-        found.push(Raw { changes: vec![edge(first(l), NONE)], reasons: p.decided(e, p.links_among(&islands)), facts: vec![vec![l as i32], ints(&islands)] });
+        let islands = closed_by(l);
+        found.push((l, Raw { changes: vec![edge(first(l), NONE)], reasons: p.decided(e, p.links_among(&islands)), facts: vec![vec![l as i32], ints(&islands), vec![]] }));
     }
-    found
+    for (i, around) in shared {
+        let mut islands = vec![i];
+        islands.extend(around.iter().map(|&l| p.other_end(l, i)));
+        islands.sort_unstable();
+        found.push((around[0], Raw {
+            changes: around.iter().map(|&l| edge(first(l), NONE)).collect(),
+            reasons: p.decided(e, p.links_among(&islands)),
+            facts: vec![ints(&around), ints(&islands), vec![i as i32]],
+        }));
+    }
+    found.sort_by_key(|&(l, _)| l);
+    found.into_iter().map(|(_, raw)| raw).collect()
 }
 
 /// facts: [[island, link, need, others, the most each capped link takes or -1 if they differ, whether

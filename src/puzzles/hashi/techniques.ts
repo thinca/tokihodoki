@@ -72,14 +72,38 @@ function wayFrom(problem: HashiProblem, island: number, link: number): string {
 
 /** Which ways from island A the bridges labeled `label` close, by crossing the links that go there, up to "かけられ". */
 function crossedWays(problem: HashiProblem, island: number, bridges: number[], label: string): string {
-  const ways = waysAlong(
+  const ways = crossedWaysFrom(problem, island, bridges);
+  return ways.length === 1
+    ? `A から${ways[0]}へは、${label} の橋が交差していて橋をかけられ`
+    : `A から${ways.map((way) => `${way}へ`).join("も")}も、それぞれ ${label} の橋が交差していて橋をかけられ`;
+}
+
+function crossedWaysFrom(problem: HashiProblem, island: number, bridges: number[]): string[] {
+  return waysAlong(
     problem,
     island,
     problem.linksOf[island].filter((link) => problem.crossingsOf[link].some((other) => bridges.includes(other))),
   );
-  return ways.length === 1
-    ? `A から${ways[0]}へは、${label} の橋が交差していて橋をかけられ`
-    : `A から${ways.map((way) => `${way}へ`).join("も")}も、それぞれ ${label} の橋が交差していて橋をかけられ`;
+}
+
+/** Islands A and C at the two ends of a link the bridges B cross, counted alike as each taking bridges on one link only. */
+function bothEndsCrossed(problem: HashiProblem, raw: RawDeduction, lookFor: string, partner: number): Omit<Deduction, "techniqueId" | "changes"> {
+  const [[island, , need, others, , , exact], , , , crossing] = raw.facts;
+  const clue = clueOf(problem, island);
+  const ways = (at: number) => crossedWaysFrom(problem, at, crossing).join("と");
+  const counted = others === 0 ? "橋をかけられるのは ? の方向だけ" : `? 以外の方向からかけられる橋は多くても ${others} 本`;
+  return {
+    pointers: pointTo(lookFor, islandHighlights(problem, [island, partner], "focus"), "枠で囲んだ島に、どの方向から何本の橋をかけられるか考えてみましょう。"),
+    reasons: [
+      ...labeled("A", islandHighlights(problem, [island], "reason")),
+      ...labeled("B", linkHighlights(crossing, "reason")),
+      ...labeled("C", islandHighlights(problem, [partner], "reason")),
+      ...reasonsOf(raw),
+    ],
+    guide: `A の ${clue} と C の ${clue} に、それぞれ ? 以外の方向から（B の交差する橋も考えて）何本の橋をかけられるか数えてみましょう`,
+    tellsValue: true,
+    message: `A から${ways(island)}へ、C から${ways(partner)}へは、B の橋が交差していて橋をかけられず、A の ${clue} にも C の ${clue} にも${counted}なので、? にはそれぞれ${needed(need, exact === 1 && clue === 1)}`,
+  };
 }
 
 const islandCount = compiled(
@@ -94,7 +118,8 @@ const islandCount = compiled(
     difficulty: 2,
   },
   (problem, raw, lookFor) => {
-    const [[island, , need, others, links, alike, exact], reached, rest, ones, crossing, full] = raw.facts;
+    const [[island, , need, others, links, alike, exact], reached, rest, ones, crossing, full, [partner]] = raw.facts;
+    if (partner !== undefined) return bothEndsCrossed(problem, raw, lookFor, partner);
     const clue = clueOf(problem, island);
     const each = links > 1;
     const limits = [
@@ -152,6 +177,25 @@ const onlyExit = compiled(
   },
 );
 
+/** 孤立させる橋 on every side of island A, each link closing it off with the island alone at its other end. */
+function isolatingAround(problem: HashiProblem, raw: RawDeduction, lookFor: string, links: number[], members: number[], island: number): Omit<Deduction, "techniqueId" | "changes"> {
+  const others = links
+    .map((link) => ({ way: wayFrom(problem, island, link), at: problem.links[link].from === island ? problem.links[link].to : problem.links[link].from }))
+    .sort((a, b) => WAYS.indexOf(a.way) - WAYS.indexOf(b.way))
+    .map((other, n) => ({ ...other, label: String.fromCharCode("B".charCodeAt(0) + n) }));
+  const clue = clueOf(problem, island);
+  return {
+    pointers: pointTo(lookFor, islandHighlights(problem, members, "focus"), "枠で囲んだ島の数字と、その間に橋をかけたときを考えてみましょう。"),
+    reasons: [
+      ...labeled("A", islandHighlights(problem, [island], "reason")),
+      ...others.flatMap((other) => labeled(other.label, islandHighlights(problem, [other.at], "reason"))),
+      ...reasonsOf(raw),
+    ],
+    guide: `? のそれぞれに橋をかけたとき、A と、その先の ${others.map((other) => other.label).join("・")} の島がほかの島とつながれるか考えてみましょう`,
+    message: `A の ${clue} は、${others.map((other) => `${other.way}の ${other.label} の ${clueOf(problem, other.at)} とも`).join("")}、間の ? に橋をかけるとどちらも満たされて、ほかの島とつながれなくなります`,
+  };
+}
+
 const isolating = compiled(
   {
     id: "hashi.isolating",
@@ -166,8 +210,9 @@ const isolating = compiled(
     difficulty: 4,
   },
   (problem, raw, lookFor) => {
-    const [[link], members] = raw.facts;
-    const { from, to } = problem.links[link];
+    const [links, members, [shared]] = raw.facts;
+    if (shared !== undefined) return isolatingAround(problem, raw, lookFor, links, members, shared);
+    const { from, to } = problem.links[links[0]];
     const pair = members.length === 2;
     return {
       pointers: pointTo(lookFor, islandHighlights(problem, members, "focus"), "枠で囲んだ島の数字と、その間に橋をかけたときを考えてみましょう。"),
