@@ -867,7 +867,10 @@ const twoWays = compiled(
       reasons,
       cases: [whenBlack("A", a, b, rest.slice(0, 4)), whenBlack("B", b, a, rest.slice(4, 8))],
       guide: `${follow}。A が黒マスの場合と B が黒マスの場合のそれぞれで、? を黒マスにできるか考えてみましょう`,
-      message: `${tied}。? を黒マスにすると、A が黒マスなら${brokenBy(flags[0], "連用")}、B が黒マスなら${brokenBy(flags[1], "終止")}ので、? は白マスです`,
+      message:
+        brokenBy(flags[0], "終止") === brokenBy(flags[1], "終止")
+          ? `${tied}。? を黒マスにすると、A と B のどちらが黒マスでも、${brokenBy(flags[0], "終止")}ので、? は白マスです`
+          : `${tied}。? を黒マスにすると、A が黒マスなら${brokenBy(flags[0], "連用")}、B が黒マスなら${brokenBy(flags[1], "終止")}ので、? は白マスです`,
       tellsValue: true,
     };
   },

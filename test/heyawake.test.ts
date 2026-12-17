@@ -742,3 +742,12 @@ it("names the white cells a black ? would cut off, and what shuts them in, in a 
   expect(levels("heyawake/8/8/hsf7pufgt18001s0003sfs0012h13g3g0#1CS9MI30aPGbNTZJpStPCr")).toEqual(cornered({ "?": ["r1c5"], A: ["r1c6"], B: ["r2c6", "r1c7"] }));
   expect(levels("heyawake/8/8/20g410a2gk50u07v03vgu00002g4430h#1CS9IXViJbrxC46xsZ4aFH")).toEqual(cornered({ "?": ["r8c2"], A: ["r8c1"], B: ["r7c1"] }));
 });
+
+it("tells once what ? black breaks when it breaks the same in both ways", () => {
+  const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/8/8/8i4h4969icj0001jpv0300s0250g21320g#1GJn9vdhjutvBDsKdN");
+  const hint = findHint(def, problem, state, { lastMove });
+  if (hint.type !== "deduction") throw new Error(hint.type);
+  expect(hint.deduction.message).toBe(
+    "黒マスが隣り合わないことと、白マスが C の白マスと並んで 3 つの部屋にまたがらないことから、A と B は一方がすべて黒マス、もう一方がすべて白マスです。? を黒マスにすると、A と B のどちらが黒マスでも、黒マスが隣り合うか白マスが分断されるので、? は白マスです",
+  );
+});
