@@ -483,8 +483,11 @@ const twoWays = compiled(
       by & BY_NUMBER ? "部屋の数字の数だけ黒マスが入ること" : null,
       by & BY_ROOM_WAYS ? "部屋の黒マスの置き方が 2 通りしかないこと" : null,
     ].filter((rule) => rule !== null);
-    const tied = `${rules.join("と、")}から、A と B は一方がすべて黒マス、もう一方がすべて白マスです`;
-    const follow = `A のどれかを黒マスにすると、${rules.join("と、")}から、残りの A はすべて黒マス、B はすべて白マスに決まります。B のどれかを黒マスにしても同じです`;
+    const all = a.length > 1 || b.length > 1 ? "すべて" : "";
+    const tied = `${rules.join("と、")}から、A と B は一方が${all}黒マス、もう一方が${all}白マスです`;
+    const follow =
+      `${a.length > 1 ? "A のどれか" : "A "}を黒マスにすると、${rules.join("と、")}から、${a.length > 1 ? "残りの A はすべて黒マス、" : ""}` +
+      `B は${b.length > 1 ? "すべて" : ""}白マスに決まります。${b.length > 1 ? "B のどれか" : "B "}を黒マスにしても同じです`;
     const pointers = pointTo(lookFor, cellHighlights([...a, ...b], "focus"), "枠で囲んだマスの、黒マスの入り方を考えてみましょう。");
     const reasons = [...labeled("A", cellHighlights(a, "reason")), ...labeled("B", cellHighlights(b, "reason"))];
     // Leaving a room around without a way rules out a placement too, which the hint has to tell.

@@ -170,6 +170,16 @@ describe("heyawake patterns", () => {
     expect(deduction.changes.map((ch) => [ch.index, ch.value])).toEqual([[35, WHITE]]);
   });
 
+  it("tells cells tied in two ways as single cells when A and B are one cell each", () => {
+    const problem = heyawake.decode(parsePzprUrl("?heyawake/8/8/lldb8q6jkt70001ng07s0000g2g20g403h")!);
+    const state = decodeBoard(heyawake, problem, "1C2ApZ4VrG_lMOAJh")!;
+    const deduction = [...heyawakeTechniques.find((t) => t.id === "heyawake.two-ways")!.find(problem, state)].find((d) =>
+      d.changes.some((ch) => ch.index === problem.grid.cell(1, 1)),
+    )!;
+    expect(deduction.guide).toContain("A を黒マスにすると、黒マスが隣り合わないことと、白マスが 3 つの部屋にまたがらないことから、B は白マスに決まります。B を黒マスにしても同じです");
+    expect(deduction.message).toContain("A と B は一方が黒マス、もう一方が白マスです");
+  });
+
   it("decides cells tied in two ways when one way breaks a rule", () => {
     expect(deduce("heyawake.two-ways", ["abcd", "abcd", "abcd", "ebfg"], [-1, -1, -1, 1, -1, 2, -1], ["....", "..oo", "....", "..oo"])).toEqual([
       "....",
