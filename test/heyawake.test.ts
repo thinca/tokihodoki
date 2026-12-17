@@ -620,3 +620,16 @@ it("shows one contradiction where the black cells every way of a room puts break
   expect(view.paragraphs).toContain("矛盾（盤面の !）: 白マスが分断されています。");
   expect(view.highlights.filter((h) => h.label === "!").map((h) => h.index)).toEqual([29]);
 });
+
+it("names a divided room by its parts, so that no cell carries two labels", () => {
+  const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/8/8/28i4h082gk5003ofu00fu000g3g244g00#1BJxkHw-1Cfb-Ys_SlH2Z");
+  const hint = findHint(def, problem, state, { lastMove });
+  if (hint.type !== "hypothesis") throw new Error(hint.type);
+  const view = presentHint(def, problem, state, hint, 3, 1);
+  expect(view.paragraphs[1]).toContain(
+    ": 仮 と B からなる部屋に足りない黒マス 4 個は、B に隣り合わせずに置ける最大の数と同じなので、B には最大の数だけ黒マスを置くしかありません。",
+  );
+  const letters = new Map<number, Set<string>>();
+  for (const h of view.highlights) if (h.label && h.label !== "?") letters.set(h.index, (letters.get(h.index) ?? new Set()).add(h.label));
+  expect([...letters.values()].filter((labels) => labels.size > 1)).toEqual([]);
+});

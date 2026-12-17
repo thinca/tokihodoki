@@ -223,11 +223,13 @@ const dividedRoom = compiled(
             cellHighlights(room.cells, "focus"),
             "枠で囲んだ部屋で、黒マスを置ける場所がどこに残っているか見てみましょう。",
           );
+    const rest = room.cells.filter((c) => !open.includes(c));
+    const roomName = rest.length > 0 ? "A と B からなる部屋" : "B の部屋";
     return {
       pointers,
-      reasons: [...labeled("A", cellHighlights(room.cells, "reason")), ...labeled("B", cellHighlights(open, "reason"))],
-      guide: `A の部屋に足りない黒マスは ${need} 個です。黒マスを置ける B に、隣り合わせずに最大でいくつ置けるか数えて、そこから ? がどうなるか考えてみましょう`,
-      message: `A の部屋に足りない黒マス ${need} 個は、${capacity}と同じなので、B には最大の数だけ黒マスを置くしかありません`,
+      reasons: [...labeled("A", cellHighlights(rest, "reason")), ...labeled("B", cellHighlights(open, "reason"))],
+      guide: `${roomName}に足りない黒マスは ${need} 個です。黒マスを置ける B に、隣り合わせずに最大でいくつ置けるか数えて、そこから ? がどうなるか考えてみましょう`,
+      message: `${roomName}に足りない黒マス ${need} 個は、${capacity}と同じなので、B には最大の数だけ黒マスを置くしかありません`,
     };
   },
 );
