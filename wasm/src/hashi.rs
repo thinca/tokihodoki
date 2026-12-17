@@ -247,9 +247,10 @@ fn members(group: &[usize], of: &[usize]) -> Vec<usize> {
 }
 
 /// facts: [[island, link, need, others, links, whether they all need as many, whether none of them
-/// takes more than it needs], islands whose
-/// numbers cap the other links]; the links of an island that need bridges come in one, as counting
-/// the island tells them at once.
+/// takes more than it needs], then what keeps the other links from two bridges: islands with their
+/// numbers reached, islands with one bridge left beside those they have, islands of 1 with none yet,
+/// and the bridges crossing links without one]; the links of an island that need bridges come in
+/// one, as counting the island tells them at once.
 fn island_count(p: &Hashi, s: &State) -> Vec<Raw> {
     let e = &s.edges;
     let mut found = Vec::new();
@@ -257,19 +258,41 @@ fn island_count(p: &Hashi, s: &State) -> Vec<Raw> {
         let group = p.needs(e, i, |l| p.most(e, l));
         if !group.is_empty() {
             let (l, need, others) = group[0];
+            let counted: Vec<usize> = group.iter().map(|g| g.0).collect();
             let mut capped: Vec<usize> = Vec::new();
-            for &(m, _, _) in &group {
+            for &m in &counted {
                 for c in p.capped_by_numbers(e, i, m) {
                     if !capped.contains(&c) {
                         capped.push(c);
                     }
                 }
             }
+            let (mut reached, mut rest, mut ones) = (Vec::new(), Vec::new(), Vec::new());
+            for other in capped {
+                if p.remaining(e, other) == 0 {
+                    reached.push(other);
+                } else if p.drawn_at(e, other) > 0 {
+                    rest.push(other);
+                } else {
+                    ones.push(other);
+                }
+            }
+            let crossing: Vec<usize> = p.links_of[i]
+                .iter()
+                .filter(|&&m| !counted.contains(&m) && e[first(m)] != NONE && p.drawn(e, m) == 0)
+                .filter_map(|&m| p.crossed_by(e, m))
+                .collect();
             let mut around = vec![i];
-            around.extend(&capped);
+            around.extend(reached.iter().chain(&rest).chain(&ones));
+            let mut links = p.links_among(&around);
+            for &c in &crossing {
+                if !links.contains(&c) {
+                    links.push(c);
+                }
+            }
             found.push(Raw {
                 changes: group.iter().flat_map(|&(m, need, _)| p.up_to(e, m, need)).collect(),
-                reasons: p.decided(e, p.links_among(&around)),
+                reasons: p.decided(e, links),
                 facts: vec![
                     vec![
                         i as i32,
@@ -280,7 +303,10 @@ fn island_count(p: &Hashi, s: &State) -> Vec<Raw> {
                         i32::from(group.iter().all(|g| g.1 == need && g.2 == others)),
                         i32::from(group.iter().all(|&(m, need, _)| p.most(e, m) == need)),
                     ],
-                    ints(&capped),
+                    ints(&reached),
+                    ints(&rest),
+                    ints(&ones),
+                    ints(&crossing),
                 ],
             });
         }

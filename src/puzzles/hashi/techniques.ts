@@ -55,19 +55,33 @@ const islandCount = compiled(
     difficulty: 2,
   },
   (problem, raw, lookFor) => {
-    const [[island, , need, others, links, alike, exact], capped] = raw.facts;
+    const [[island, , need, others, links, alike, exact], reached, rest, ones, crossing] = raw.facts;
     const clue = clueOf(problem, island);
     const each = links > 1;
-    const limited = capped.length > 0 ? "B の数字で本数が限られるため、" : "";
+    const limits = [
+      { places: reached, edges: false, look: "の数字", why: (x: string) => `${x} の数字はすでに満たされていて、${x} へはこれ以上橋をかけられません` },
+      { places: rest, edges: false, look: "にすでにかかった橋", why: (x: string) => `${x} にはすでにほかの橋がかかっていて、あと 1 本しかかけられません` },
+      { places: ones, edges: false, look: "の 1", why: (x: string) => `${x} の 1 には 1 本しかかけられません` },
+      { places: crossing, edges: true, look: "の交差する橋", why: (x: string) => `${x} の橋が交差していて、その方向には橋をかけられません` },
+    ]
+      .filter((limit) => limit.places.length > 0)
+      .map((limit, n) => ({ ...limit, label: String.fromCharCode("B".charCodeAt(0) + n) }));
+    const why = limits.map((limit) => `${limit.why(limit.label)}。`).join("");
+    const conclude = (claim: string, result: string) => (limits.length > 0 ? `${why}そのため ${claim}。${result}` : `${claim}。そのため ${result}`);
+    const looks = limits.length > 0 ? `（${limits.map((limit) => `${limit.label} ${limit.look}`).join("、")}も考えて）` : "";
     return {
       pointers: pointTo(lookFor, islandHighlights(problem, [island], "focus"), "枠で囲んだ島に、どの方向から何本の橋をかけられるか考えてみましょう。"),
-      reasons: [...labeled("A", islandHighlights(problem, [island], "reason")), ...labeled("B", islandHighlights(problem, capped, "reason")), ...reasonsOf(raw)],
-      guide: `A の ${clue} に、${each ? "それぞれの " : ""}? 以外の方向から${capped.length > 0 ? "（B の数字も考えて）" : ""}何本の橋をかけられるか数えてみましょう`,
+      reasons: [
+        ...labeled("A", islandHighlights(problem, [island], "reason")),
+        ...limits.flatMap((limit) => labeled(limit.label, limit.edges ? linkHighlights(limit.places, "reason") : islandHighlights(problem, limit.places, "reason"))),
+        ...reasonsOf(raw),
+      ],
+      guide: `A の ${clue} に、${each ? "それぞれの " : ""}? 以外の方向から${looks}何本の橋をかけられるか数えてみましょう`,
       message: !each
-        ? `${limited}${fromOthers(clue, others)}。そのため ? には${needed(need, exact === 1)}`
+        ? conclude(fromOthers(clue, others), `? には${needed(need, exact === 1)}`)
         : alike
-          ? `${limited}A の ${clue} に、どの ? についても、それ以外の方向からかけられる橋は多くても ${others} 本です。そのため ? にはそれぞれ${needed(need, exact === 1)}`
-          : `${limited}A の ${clue} に、それぞれの ? 以外の方向からかけられる橋を数えると、数字に足りない分を ? にかけるしかありません。? には盤面に示した本数の橋が必要です`,
+          ? conclude(`A の ${clue} に、どの ? についても、それ以外の方向からかけられる橋は多くても ${others} 本です`, `? にはそれぞれ${needed(need, exact === 1)}`)
+          : `${why}A の ${clue} に、それぞれの ? 以外の方向からかけられる橋を数えると、数字に足りない分を ? にかけるしかありません。? には盤面に示した本数の橋が必要です`,
     };
   },
 );
