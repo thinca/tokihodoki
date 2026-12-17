@@ -38,9 +38,9 @@ function needed(count: number, exact: boolean): string {
   return count >= 2 ? " 2 本の橋が必要です" : exact ? "ちょうど 1 本の橋が必要です" : "少なくとも 1 本の橋が必要です";
 }
 
-/** Why the link needs bridges, from the most the other links of the island can take. */
+/** Why the link needs bridges, from the most the other links of the island can take, ending in a noun to go before "なので". */
 function fromOthers(clue: number, others: number): string {
-  return others === 0 ? `A の ${clue} に橋をかけられるのは ? の方向だけです` : `A の ${clue} に ? 以外の方向からかけられる橋は多くても ${others} 本です`;
+  return others === 0 ? `A の ${clue} に橋をかけられるのは ? の方向だけ` : `A の ${clue} に ? 以外の方向からかけられる橋は多くても ${others} 本`;
 }
 
 const islandCount = compiled(
@@ -67,7 +67,7 @@ const islandCount = compiled(
       .filter((limit) => limit.places.length > 0)
       .map((limit, n) => ({ ...limit, label: String.fromCharCode("B".charCodeAt(0) + n) }));
     const why = limits.map((limit) => `${limit.why(limit.label)}。`).join("");
-    const conclude = (claim: string, result: string) => (limits.length > 0 ? `${why}そのため ${claim}。${result}` : `${claim}。そのため ${result}`);
+    const conclude = (claim: string, result: string) => `${limits.length > 0 ? `${why}そのため ` : ""}${claim}なので、${result}`;
     const looks = limits.length > 0 ? `（${limits.map((limit) => `${limit.label} ${limit.look}`).join("、")}も考えて）` : "";
     return {
       pointers: pointTo(lookFor, islandHighlights(problem, [island], "focus"), "枠で囲んだ島に、どの方向から何本の橋をかけられるか考えてみましょう。"),
@@ -80,8 +80,8 @@ const islandCount = compiled(
       message: !each
         ? conclude(fromOthers(clue, others), `? には${needed(need, exact === 1)}`)
         : alike
-          ? conclude(`A の ${clue} に、どの ? についても、それ以外の方向からかけられる橋は多くても ${others} 本です`, `? にはそれぞれ${needed(need, exact === 1)}`)
-          : `${why}A の ${clue} に、それぞれの ? 以外の方向からかけられる橋を数えると、数字に足りない分を ? にかけるしかありません。? には盤面に示した本数の橋が必要です`,
+          ? conclude(`A の ${clue} に、どの ? についても、それ以外の方向からかけられる橋は多くても ${others} 本`, `? にはそれぞれ${needed(need, exact === 1)}`)
+          : `${why}A の ${clue} に、それぞれの ? 以外の方向からかけられる橋を数えると、数字に足りない分を ? にかけるしかないので、? には盤面に示した本数の橋が必要です`,
     };
   },
 );
@@ -146,7 +146,7 @@ const countApart = compiled(
     lookFor: "2 本かけると島が孤立してしまう方向を持つ島を探して、橋の数を数え合わせてみましょう。2 と 2 の間が代表例です。",
     description:
       "すべての島は、橋でひとつながりにならなければいけません。" +
-      "2 と 2 の間に 2 本の橋をかけると、どちらの数字も満たされて、その 2 つの島が孤立してしまいます。そのため、そこには多くても 1 本しかかけられません。" +
+      "2 と 2 の間に 2 本の橋をかけると、どちらの数字も満たされて、その 2 つの島が孤立してしまうので、そこには多くても 1 本しかかけられません。" +
       "このように孤立を避けて本数が限られる方向も含めて、島の橋を数え合わせます。",
     example: () => hashiExample(["2.2", "...", "2.2"], []),
     difficulty: 5,
@@ -164,7 +164,7 @@ const countApart = compiled(
       pointers: pointTo(lookFor, islandHighlights(problem, [island], "focus"), "枠で囲んだ島に、どの方向から何本の橋をかけられるか考えてみましょう。"),
       reasons: [...labeled("A", islandHighlights(problem, [island], "reason")), ...labeled("B", linkHighlights(capped, "reason")), ...reasonsOf(raw)],
       guide: `B に何本までかけると島が孤立してしまうか考えて、A の ${clue} に ? 以外の方向から何本の橋をかけられるか数えてみましょう`,
-      message: `${why}。そのため ${fromOthers(clue, others)}。? には${needed(need, exact === 1)}`,
+      message: `${why}。そのため ${fromOthers(clue, others)}なので、? には${needed(need, exact === 1)}`,
     };
   },
 );
