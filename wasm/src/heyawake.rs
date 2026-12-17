@@ -1757,11 +1757,16 @@ fn beside_foot(h: &Heyawake, s: &State) -> Vec<Raw> {
     found
 }
 
-/// facts: [[cell]]
+/// facts: [[cell], ...what the cell black would shut in, as `shut_in` tells]
 fn connectivity(h: &Heyawake, s: &State) -> Vec<Raw> {
     let mut cuts = h.cutting_cells(&s.cells);
     cuts.sort();
-    cuts.into_iter().map(|c| raw(vec![(c, WHITE)], vec![vec![c as i32]])).collect()
+    cuts.into_iter()
+        .map(|c| {
+            let [border, whites, walls] = h.shut_in(&s.cells, &[c]);
+            raw(vec![(c, WHITE)], vec![vec![c as i32], border, whites, walls])
+        })
+        .collect()
 }
 
 /// facts: [[room, black cells in it], the cells left for black cells, those a black cell may take,

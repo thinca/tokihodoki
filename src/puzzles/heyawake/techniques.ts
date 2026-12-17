@@ -179,12 +179,17 @@ const connectivity = compiled(
     source: WIKI_HEYAWAKE,
     difficulty: 4,
   },
-  (problem, { facts: [[c]] }, lookFor, state) => ({
-    pointers: pointTo(lookFor, cellHighlights([c], "focus"), "枠で囲んだマスのまわりで、白マスがどうつながっているか見てみましょう。"),
-    reasons: cellHighlights(problem.grid.cellNeighbors[c].filter((n) => state.cells[n] !== BLACK), "reason"),
-    guide: "? を黒マスにすると、まわりの白マスがつながったままでいられるか考えてみましょう",
-    message: "? を黒マスにすると、白マスが分断されてしまいます",
-  }),
+  (_problem, { facts: [[c], ...shut] }, lookFor) => {
+    const cut = shutIn(shut, [["?", []]], ["A", "B"]);
+    const walled = cut.highlights.some((h) => h.label === "B");
+    return {
+      pointers: pointTo(lookFor, cellHighlights([c], "focus"), "枠で囲んだマスのまわりで、白マスがどうつながっているか見てみましょう。"),
+      reasons: cut.highlights,
+      guide: `? を黒マスにすると、白マス A がほかの白マスとつながったままでいられるか${walled ? "、B の黒マスも合わせて" : ""}考えてみましょう`,
+      message: because(`黒マスにすると${cut.words}`, "白マス", "に決まります"),
+      tellsValue: true,
+    };
+  },
 );
 
 /**

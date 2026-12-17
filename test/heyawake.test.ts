@@ -705,3 +705,26 @@ describe("the cells the white cells would be cut apart or run through rooms by",
     expect(labeledCells(beside.view, "B")).toEqual(["r4c6", "r4c8", "r5c5", "r5c7", "r6c4"]);
   });
 });
+
+it("names the white cells a black ? would cut off, and what shuts them in, in a hint of 白マスを分断しない", () => {
+  const levels = (url: string) => {
+    const { def, problem, state, lastMove } = loadBoard("gen", url);
+    const hint = findHint(def, problem, state, { lastMove });
+    if (hint.type !== "deduction") throw new Error(hint.type);
+    expect(hint.deduction.techniqueId).toBe("heyawake.connectivity");
+    const at = (i: number) => `r${Math.floor(i / problem.grid.cols) + 1}c${(i % problem.grid.cols) + 1}`;
+    return [3, 4].map((level) => {
+      const view = presentHint(def, problem, state, hint, level);
+      const labels: Record<string, string[]> = {};
+      for (const h of view.highlights) if (h.label) (labels[h.label] ??= []).push(at(h.index));
+      return { text: view.paragraphs.join(""), labels };
+    });
+  };
+  const cornered = (labels: Record<string, string[]>) => [
+    { text: "? を黒マスにすると、白マス A がほかの白マスとつながったままでいられるか、B の黒マスも合わせて考えてみましょう。", labels },
+    { text: "? を黒マスにすると、白マス A が ?・B と盤面の端に囲まれて分断されるので、? は白マスに決まります。", labels },
+  ];
+  expect(levels("heyawake/8/8/n5pebiol59a0003g0rrv00001i01j0#1Cm66PfgA3IuW46hikLZ_gP")).toEqual(cornered({ "?": ["r1c3"], A: ["r1c4"], B: ["r2c4", "r1c5"] }));
+  expect(levels("heyawake/8/8/hsf7pufgt18001s0003sfs0012h13g3g0#1CS9MI30aPGbNTZJpStPCr")).toEqual(cornered({ "?": ["r1c5"], A: ["r1c6"], B: ["r2c6", "r1c7"] }));
+  expect(levels("heyawake/8/8/20g410a2gk50u07v03vgu00002g4430h#1CS9IXViJbrxC46xsZ4aFH")).toEqual(cornered({ "?": ["r8c2"], A: ["r8c1"], B: ["r7c1"] }));
+});
