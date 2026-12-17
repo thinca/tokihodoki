@@ -319,7 +319,36 @@ it("tells the one way a hint checks without numbering it", () => {
   const { problem, state, hint } = chosenHint("?heyawake/8/8/hkd38q20g41001s06v7v03u001g04i00", "1BXMqtoeY76s-LzzsDJ2dV");
   expect(hint.deduction.cases).toHaveLength(1);
   const view = presentHint(heyawake as never, problem, state, hint as never, hintLevels(hint as never) - 1, 1);
-  expect(view.paragraphs).toEqual(["A が黒マスだと白マスが分断されてしまうので、成り立ちません。"]);
+  expect(view.paragraphs).toEqual(["A が黒マスだと、白マス C が A、D と盤面の端に囲まれて分断されてしまうので、成り立ちません。"]);
+});
+
+function labeledCells(view: { highlights: { label?: string; index: number }[] }, label: string, cols = 8): string[] {
+  return view.highlights.filter((h) => h.label === label).map((h) => `r${Math.floor(h.index / cols) + 1}c${(h.index % cols) + 1}`).sort();
+}
+
+it("labels the white cells a way cuts apart and the black cells shutting them in", () => {
+  const url = "?heyawake/8/8/hkd38q20g41001s06v7v03u001g04i00";
+  const corridor = chosenHint(url, "1BXMqtoeY76s-LzzsDJ2dV");
+  const cut = presentHint(heyawake as never, corridor.problem, corridor.state, corridor.hint as never, hintLevels(corridor.hint as never) - 1, 1);
+  expect(labeledCells(cut, "C")).toEqual(["r1c6", "r1c7", "r1c8", "r2c7", "r2c8", "r3c6", "r3c7", "r3c8", "r4c7"]);
+  expect(labeledCells(cut, "D")).toEqual(["r1c5", "r2c6", "r3c5"]);
+  const alone = chosenHint(url, "1isSkxmTvYkY7sri__JWet9");
+  const shut = presentHint(heyawake as never, alone.problem, alone.state, alone.hint as never, hintLevels(alone.hint as never) - 1, 1);
+  expect(shut.paragraphs).toEqual(["B が黒マスだと、白マス C が B に囲まれて分断されてしまうので、成り立ちません。"]);
+  expect(labeledCells(shut, "C")).toEqual(["r3c5"]);
+});
+
+it("tells apart the ? each way of a room whitens beside its black cells and those it would cut the white cells apart", () => {
+  const { problem, state, hint } = chosenHint("?heyawake/8/8/hkd38q20g41001s06v7v03u001g04i00", "1tO8zhuYRtE4Qv5-9-aJl89");
+  expect(hint.technique.id).toBe("heyawake.either-way");
+  const level = hintLevels(hint as never) - 1;
+  const views = hint.deduction.cases!.map((_, i) => presentHint(heyawake as never, problem, state, hint as never, level, i + 1));
+  expect(views.map((v) => v.paragraphs)).toEqual(
+    views.map((_, i) => [`置き方 ${i + 1}: 黒マスを B に置くと、? は、B の隣になるマスも、黒マスにすると白マス C が ? と B に囲まれて分断されるマスも白マスになります。`]),
+  );
+  expect(labeledCells(views[0], "B")).toEqual(["r3c2", "r3c4", "r4c3", "r4c5"]);
+  expect(labeledCells(views[0], "C")).toEqual(["r3c3", "r4c4"]);
+  expect(labeledCells(views[1], "C")).toEqual(["r3c4", "r4c3"]);
 });
 
 it("tells where each way of a room puts its black cells and what ? becomes", () => {

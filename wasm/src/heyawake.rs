@@ -356,6 +356,56 @@ impl Heyawake {
         groups
     }
 
+    /// What each of `tried` black would shut in: [whether it reaches the border of the board],
+    /// the white cells cut off from the rest, and the black cells around them but `tried`.
+    fn shut_in(&self, s: &[u8], tried: &[usize]) -> [Vec<i32>; 3] {
+        let (mut whites, mut walls, mut border) = (Vec::new(), Vec::new(), false);
+        for &x in tried {
+            let mut t = s.to_vec();
+            t[x] = BLACK;
+            border |= self.cut_off(&t, tried, &mut whites, &mut walls);
+        }
+        [vec![i32::from(border)], ints(&whites), ints(&walls)]
+    }
+
+    /// What white cells cut apart already shut in, as `shut_in` tells.
+    fn shut_already(&self, s: &[u8]) -> [Vec<i32>; 3] {
+        let (mut whites, mut walls) = (Vec::new(), Vec::new());
+        let border = self.cut_off(s, &[], &mut whites, &mut walls);
+        [vec![i32::from(border)], ints(&whites), ints(&walls)]
+    }
+
+    /// Adds the white cells of the smallest group cut off from the rest and the black cells around
+    /// them but `skip`, telling whether they reach the border of the board.
+    fn cut_off(&self, s: &[u8], skip: &[usize], whites: &mut Vec<usize>, walls: &mut Vec<usize>) -> bool {
+        let groups = self.white_groups(s);
+        if groups.len() < 2 {
+            return false;
+        }
+        let Some(smallest) = groups.iter().min_by_key(|g| g.len()) else { return false };
+        let mut border = false;
+        let mut seen = vec![false; self.grid.cell_count];
+        seen[smallest[0]] = true;
+        let mut stack = vec![smallest[0]];
+        while let Some(c) = stack.pop() {
+            border |= self.on_border(c);
+            if s[c] == WHITE {
+                push_once(whites, c);
+            }
+            for &m in self.neighbors(c) {
+                if s[m] == BLACK {
+                    if !skip.contains(&m) {
+                        push_once(walls, m);
+                    }
+                } else if !seen[m] {
+                    seen[m] = true;
+                    stack.push(m);
+                }
+            }
+        }
+        border
+    }
+
     /// `adjacentBlacks`.
     fn adjacent_blacks(&self, s: &[u8]) -> Option<Pair> {
         for c in 0..self.grid.cell_count {
@@ -1690,6 +1740,7 @@ fn room_placement(h: &Heyawake, s: &State) -> Vec<Raw> {
 
 /// facts: [[room, ways, cells whitened, cells shaded]], then for each way: [whether a whitened
 /// cell is beside a black cell, whether one would cut the white cells apart, ...its black cells]
+/// and what those cutting the white cells apart would shut in, as `shut_in` tells
 fn either_way(h: &Heyawake, s: &State) -> Vec<Raw> {
     let s = &s.cells;
     let reach = OnceCell::new();
@@ -1721,6 +1772,8 @@ fn either_way(h: &Heyawake, s: &State) -> Vec<Raw> {
             let beside = whites.iter().any(|c| f.beside.contains(c));
             let cutting = whites.iter().any(|c| f.cutting.contains(c));
             facts.push([i32::from(beside), i32::from(cutting)].into_iter().chain(ints(w)).collect());
+            let cuts: Vec<usize> = whites.iter().copied().filter(|c| f.cutting.contains(c)).collect();
+            facts.extend(h.shut_in(&h.with_placement(s, i, w), &cuts));
         }
         let mut changes = set_all(&blacks, BLACK);
         changes.extend(set_all(&whites, WHITE));
@@ -1826,11 +1879,12 @@ impl Implications {
 
 /// facts: [[what the links follow from, as `BY_` bits, 0], the cells black in one way, those black
 /// in the other, then for each way [whether a cell decided would touch a black cell, whether it
-/// would cut the white cells apart]], or [[the bits, 1, 0, 0, whether a placement left a room around
-/// without a way], the cells black in each way] for the cells of their rooms that the black cells
-/// left to place there decide the same in either way, or [[the bits, 2, what the way breaks, the
-/// way, whether a placement left a room around without a way], the cells black in each way] for the
-/// cells decided as one way breaks a rule by itself]
+/// would cut the white cells apart] and what those cutting them apart would shut in, as `shut_in`
+/// tells], or [[the bits, 1, 0, 0, whether a placement left a room around without a way], the cells
+/// black in each way] for the cells of their rooms that the black cells left to place there decide
+/// the same in either way, or [[the bits, 2, what the way breaks, the way, whether a placement left
+/// a room around without a way], the cells black in each way, and for white cells cut apart what
+/// that shuts in, as `shut_in` tells] for the cells decided as one way breaks a rule by itself]
 fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
     let s = &s.cells;
     let n = h.grid.cell_count;
@@ -1986,7 +2040,11 @@ fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
                     }
                 }
             }
-            found.push(raw(changes, vec![vec![by, 2, broken[k], k as i32, i32::from(leaving[1 - k])], ints(&blacks), ints(&whites)]));
+            let mut facts = vec![vec![by, 2, broken[k], k as i32, i32::from(leaving[1 - k])], ints(&blacks), ints(&whites)];
+            if broken[k] == 2 {
+                facts.extend(h.shut_already(&ways[k]));
+            }
+            found.push(raw(changes, facts));
             continue;
         }
         // In each way, the rooms the cells lie in may take the rest of their black cells in a few
@@ -2018,6 +2076,7 @@ fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
             found.push(raw(settled, vec![vec![by, 1, 0, 0, i32::from(leaving[0] || leaving[1])], ints(&blacks), ints(&whites)]));
         }
         let mut decided = Vec::new();
+        let mut cutting: [Vec<usize>; 2] = [vec![], vec![]];
         let mut flags = [[false; 2]; 2];
         for x in 0..n {
             if s[x] != UNKNOWN || chain.contains(&x) || !chain.iter().any(|&c| h.within(c, x, 2)) {
@@ -2034,9 +2093,12 @@ fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
                 .collect();
             if broken.iter().all(|b| b[0] || b[1]) {
                 decided.push(x);
-                for (f, b) in flags.iter_mut().zip(&broken) {
+                for ((f, b), cuts) in flags.iter_mut().zip(&broken).zip(cutting.iter_mut()) {
                     f[0] |= b[0];
                     f[1] |= b[1];
+                    if b[1] {
+                        cuts.push(x);
+                    }
                 }
             }
         }
@@ -2044,7 +2106,10 @@ fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
             continue;
         }
         let mut facts = vec![vec![by, 0], ints(&blacks), ints(&whites)];
-        facts.extend(flags.iter().map(|f| vec![i32::from(f[0]), i32::from(f[1])]));
+        for ((f, w), cuts) in flags.iter().zip(&ways).zip(&cutting) {
+            facts.push(vec![i32::from(f[0]), i32::from(f[1])]);
+            facts.extend(h.shut_in(w, cuts));
+        }
         found.push(raw(set_all(&decided, WHITE), facts));
     }
     found

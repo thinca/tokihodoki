@@ -347,6 +347,34 @@ const roomPlacement = compiled(
 );
 
 /**
+ * Words telling which white cells are cut off and what shuts them in, from facts as
+ * `[[whether they reach the border], white cells, black cells around them]`, the white cells
+ * labeled `C` and the black cells not among `around` labeled `D`. `around` gives the labels of
+ * black cells the text names already, in the order to tell them.
+ */
+function shutIn([[border], whites, walls]: number[][], around: [string, number[]][]) {
+  const known = around.filter(([, cells]) => cells.length === 0 || walls.some((c) => cells.includes(c)));
+  const others = walls.filter((c) => !around.some(([, cells]) => cells.includes(c)));
+  const labels = [...known.map(([label]) => label), ...(others.length > 0 ? ["D"] : [])];
+  const by = border
+    ? labels.length > 0
+      ? ` ${labels.join("、")} と盤面の端`
+      : "盤面の端"
+    : ` ${labels.length > 1 ? `${labels.slice(0, -1).join("、")} と ${labels[labels.length - 1]}` : labels[0]} `;
+  return {
+    words: `白マス C が${by}に囲まれて分断される`,
+    highlights: [...labeled("C", cellHighlights(whites, "reason")), ...labeled("D", cellHighlights(others, "reason"))],
+  };
+}
+
+/** A sentence telling what `?` becomes for each reason, splitting `?` by reason when they differ. */
+function byReason(reasons: { why: string; value: string }[], end: string): string {
+  if (reasons.length === 1) return `? は${reasons[0].why}ので${reasons[0].value}${end}`;
+  if (reasons.every(({ value }) => value === reasons[0].value)) return `? は、${reasons.map(({ why }) => `${why}マスも`).join("、")}${reasons[0].value}${end}`;
+  return `? のうち、${reasons.map(({ why, value }) => `${why}マスは${value}`).join("、")}${end}`;
+}
+
+/**
  * When the black cells of a room can go in only a few ways, a cell outside the room may come out
  * the same in each: white as the neighbor of a black cell, white as it would cut the white cells
  * apart if black, or black as it would let white cells run through three rooms if white.
@@ -366,20 +394,24 @@ const eitherWay = compiled(
     source: WIKI_HEYAWAKE,
     difficulty: 5,
   },
-  (problem, { facts: [[r, valid, whites, blacks], ...ways] }, lookFor) => {
+  (problem, { facts: [[r, valid, whites, blacks], ...rest] }, lookFor, state) => {
     const room = problem.rooms[r];
-    const cases = ways.map(([beside, cutting, ...way]) => {
-      const whiteReason = [beside ? "黒マスの隣になる" : null, cutting ? "黒マスにすると白マスが分断される" : null].filter((reason) => reason !== null).join("か、");
-      const blackReason = "白マスにすると 3 つの部屋にまたがる";
-      const message =
-        blacks === 0
-          ? `この置き方では、? は${whiteReason}ので白マスになります`
-          : whites === 0
-            ? `この置き方では、? は${blackReason}ので黒マスになります`
-            : `この置き方では、? のうち、${whiteReason}マスは白マス、${blackReason}マスは黒マスになります`;
-      return { changes: setAll(way, BLACK), message, highlights: [] };
+    const ways = Array.from({ length: rest.length / 4 }, (_, i) => rest.slice(4 * i, 4 * i + 4));
+    const cases = ways.map(([[beside, cutting, ...way], ...shut]) => {
+      const cut = shutIn(shut, [["?", []], ["B", way]]);
+      const reasons = [
+        ...(beside ? [{ why: "B の隣になる", value: "白マス" }] : []),
+        ...(cutting ? [{ why: `黒マスにすると${cut.words}`, value: "白マス" }] : []),
+        ...(blacks > 0 ? [{ why: "白マスにすると 3 つの部屋にまたがる", value: "黒マス" }] : []),
+      ];
+      const roomWhites = room.cells.filter((c) => state.cells[c] === UNKNOWN && !way.includes(c));
+      return {
+        changes: [...setAll(way, BLACK), ...setAll(roomWhites, WHITE)],
+        message: `黒マスを B に置くと、${byReason(reasons, "になります")}`,
+        highlights: [...labeled("B", cellHighlights(way, "reason")), ...(cutting ? cut.highlights : [])],
+      };
     });
-    const whyWhite = [ways.some(([beside]) => beside) ? "黒マスの隣になる" : null, ways.some(([, cutting]) => cutting) ? "黒マスにすると白マスが分断される" : null]
+    const whyWhite = [ways.some(([[beside]]) => beside) ? "黒マスの隣になる" : null, ways.some(([[, cutting]]) => cutting) ? "黒マスにすると白マスが分断される" : null]
       .filter((reason) => reason !== null)
       .join("か、");
     return {
@@ -476,7 +508,7 @@ const twoWays = compiled(
     source: WIKI_HEYAWAKE,
     difficulty: 6,
   },
-  (_problem, { changes, facts: [[by, kind, broken, failing, leaving], a, b, ...flags] }, lookFor) => {
+  (_problem, { changes, facts: [[by, kind, broken, failing, leaving], a, b, ...rest] }, lookFor) => {
     const rules = [
       by & BY_ADJACENT ? "黒マスが隣り合わないこと" : null,
       by & BY_RUN ? "白マスが 3 つの部屋にまたがらないこと" : null,
@@ -496,10 +528,17 @@ const twoWays = compiled(
       const [bad, good] = failing === 0 ? ["A", "B"] : ["B", "A"];
       const beyond = changes.some((ch) => !a.includes(ch.index) && !b.includes(ch.index));
       const breaks = ["", "黒マスが隣り合ってしまう", "白マスが分断されてしまう", "白マスが 3 つの部屋にまたがってしまう", "部屋に残りの黒マスをルールに反しないように置けなくなる"][broken];
+      const cut = broken === 2 ? shutIn(rest, [[bad, failing === 0 ? a : b]]) : undefined;
       return {
         pointers,
         reasons,
-        cases: [{ changes: [...setAll(failing === 0 ? a : b, BLACK), ...setAll(failing === 0 ? b : a, WHITE)], message: `${bad} が黒マスだと${breaks}ので、成り立ちません`, highlights: [] }],
+        cases: [
+          {
+            changes: [...setAll(failing === 0 ? a : b, BLACK), ...setAll(failing === 0 ? b : a, WHITE)],
+            message: `${bad} が黒マスだと${cut ? `、${cut.words.replace(/される$/, "されてしまう")}` : breaks}ので、成り立ちません`,
+            highlights: cut?.highlights ?? [],
+          },
+        ],
         guide: `${follow}。${bad} を黒マスにしたときルールに反しないか確かめて、そこから ? がどうなるか考えてみましょう`,
         message: `${tied}。${bad} が黒マスだと${breaks}ので、${good} が黒マス、${bad} が白マスです${beyond ? `。? は、そのうえで${placing(leaving)}いたときのとおりに決まります` : ""}`,
       };
@@ -512,13 +551,23 @@ const twoWays = compiled(
         message: `${tied}。どちらが黒マスでも、? のある${placing(leaving)}くと、? は同じになります`,
       };
     }
+    const flags = [rest[0], rest[4]];
+    const whenBlack = (label: string, black: number[], white: number[], [[beside, cutting], ...shut]: number[][]) => {
+      const cut = shutIn(shut, [["?", []], [label, black]]);
+      const reasons = [
+        ...(beside ? [{ why: "黒マスの隣になる", value: "白マス" }] : []),
+        ...(cutting ? [{ why: `黒マスにすると${cut.words}`, value: "白マス" }] : []),
+      ];
+      return {
+        changes: [...setAll(black, BLACK), ...setAll(white, WHITE)],
+        message: `${label} が黒マスのとき、${byReason(reasons, "です")}`,
+        highlights: cutting ? cut.highlights : [],
+      };
+    };
     return {
       pointers,
       reasons,
-      cases: [
-        { changes: [...setAll(a, BLACK), ...setAll(b, WHITE)], message: `A が黒マスのとき、? を黒マスにすると${brokenBy(flags[0], "終止")}ので、? は白マスです`, highlights: [] },
-        { changes: [...setAll(b, BLACK), ...setAll(a, WHITE)], message: `B が黒マスのとき、? を黒マスにすると${brokenBy(flags[1], "終止")}ので、? は白マスです`, highlights: [] },
-      ],
+      cases: [whenBlack("A", a, b, rest.slice(0, 4)), whenBlack("B", b, a, rest.slice(4, 8))],
       guide: `${follow}。A が黒マスの場合と B が黒マスの場合のそれぞれで、? を黒マスにできるか考えてみましょう`,
       message: `${tied}。? を黒マスにすると、A が黒マスなら${brokenBy(flags[0], "連用")}、B が黒マスなら${brokenBy(flags[1], "終止")}ので、? は白マスです`,
     };
