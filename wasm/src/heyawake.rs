@@ -339,8 +339,19 @@ impl Heyawake {
         reached == whites
     }
 
-    /// `whiteGroups`: white cells in groups joined through cells that are not black.
-    fn white_groups(&self, s: &[u8]) -> Vec<Vec<usize>> {
+    /// The white cells of the group cut off from the others whose part of the board, its undecided
+    /// cells too, is the smallest: the one the black cells close in. None while the whites connect.
+    fn shut_group(&self, s: &[u8]) -> Option<Vec<usize>> {
+        let groups = self.white_groups(s);
+        if groups.len() < 2 {
+            return None;
+        }
+        groups.into_iter().min_by_key(|(whites, size)| (*size, whites.len())).map(|(whites, _)| whites)
+    }
+
+    /// White cells in groups joined through cells that are not black, with how many
+    /// cells each spans.
+    fn white_groups(&self, s: &[u8]) -> Vec<(Vec<usize>, usize)> {
         let n = self.grid.cell_count;
         let mut seen = vec![false; n];
         let mut groups = Vec::new();
@@ -349,9 +360,11 @@ impl Heyawake {
                 continue;
             }
             let mut group = Vec::new();
+            let mut size = 0;
             let mut stack = vec![start];
             seen[start] = true;
             while let Some(c) = stack.pop() {
+                size += 1;
                 if s[c] == WHITE {
                     group.push(c);
                 }
@@ -362,7 +375,7 @@ impl Heyawake {
                     }
                 }
             }
-            groups.push(group);
+            groups.push((group, size));
         }
         groups
     }
@@ -420,11 +433,7 @@ impl Heyawake {
     /// Adds the white cells of the smallest group cut off from the rest and the black cells around
     /// them but `skip`, telling whether they reach the border of the board.
     fn cut_off(&self, s: &[u8], skip: &[usize], whites: &mut Vec<usize>, walls: &mut Vec<usize>) -> bool {
-        let groups = self.white_groups(s);
-        if groups.len() < 2 {
-            return false;
-        }
-        let Some(smallest) = groups.iter().min_by_key(|g| g.len()) else { return false };
+        let Some(smallest) = self.shut_group(s) else { return false };
         let mut border = false;
         let mut seen = vec![false; self.grid.cell_count];
         seen[smallest[0]] = true;
@@ -563,12 +572,7 @@ impl Heyawake {
         if self.keeps_whites(s, reach.get_or_init(|| self.reach(s)), room, blacks) {
             return None;
         }
-        let groups = self.white_groups(&self.with_placement(s, room, blacks));
-        if groups.len() > 1 {
-            let shut = groups.into_iter().reduce(|a, b| if a.len() <= b.len() { a } else { b }).unwrap();
-            return Some(Broken { kind: 1, cells: shut });
-        }
-        None
+        self.shut_group(&self.with_placement(s, room, blacks)).map(|shut| Broken { kind: 1, cells: shut })
     }
 
     fn reach(&self, s: &[u8]) -> Reach {
@@ -1354,9 +1358,7 @@ impl Heyawake {
         if let Some(run) = self.long_run(s) {
             return Some(vec![vec![3], ints(&run)]);
         }
-        if !self.whites_connected(s) {
-            let groups = self.white_groups(s);
-            let shut = groups.into_iter().reduce(|a, b| if a.len() <= b.len() { a } else { b }).unwrap();
+        if let Some(shut) = self.shut_group(s) {
             return Some(vec![vec![4], ints(&shut)]);
         }
         if let Some((pairs, (a, b))) = self.wall_of_pairs(s, None, None) {

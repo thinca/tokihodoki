@@ -654,6 +654,17 @@ it("names a divided room by its parts, so that no cell carries two labels", () =
   expect([...letters.values()].filter((labels) => labels.size > 1)).toEqual([]);
 });
 
+it("names the white cells the black cells close in, not the larger part with fewer whites decided", () => {
+  const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/8/8/c30o518b0o60000fu00fu0001g0g24g01#1N0OKws9swu502EhN3t3Et");
+  const hint = findHint(def, problem, state, { lastMove });
+  if (hint.type !== "deduction") throw new Error(hint.type);
+  const view = presentHint(def, problem, state, hint, 4, 2);
+  expect(view.paragraphs.join("")).toContain("白マス C が ?・B・D と盤面の端に囲まれて分断される");
+  const shut = view.highlights.filter((h) => h.label === "C").map((h) => problem.grid.cellPosition(h.index));
+  expect(shut.length).toBeGreaterThan(0);
+  expect(shut.every(({ r, c }) => r <= 3 && c >= 2)).toBe(true);
+});
+
 describe("the cells the white cells would be cut apart or run through rooms by", () => {
   const answer = (url: string, techniqueId: string) => {
     const { def, problem, state, lastMove } = loadBoard("gen", url);
