@@ -89,6 +89,31 @@ it("labels a link counting apart crosses out by B alone, leaving ? to the link t
   }
 });
 
+it("first points at an isolation by the count of bridges it takes on the board", () => {
+  const firstLevel = (url: string) => {
+    const { def, problem, state, lastMove } = loadBoard("gen", url);
+    const hint = findHint(def, problem, state, { lastMove });
+    if (hint.type !== "deduction") throw new Error(hint.type);
+    expect(hint.deduction.techniqueId).toBe("hashi.count-apart");
+    return presentHint(def, problem, state, hint, 1).paragraphs[0];
+  };
+  expect(firstLevel("hashikake/10/10/g2i3h3r3g1w3i5h5g2k2j1g1r4g4g4h4g3g1j1g2g2g2g#1CV840EDTxcwZRC")).toBe(
+    "1 本でも橋をかけると島が孤立してしまう方向を持つ島を探して、橋の数を数え合わせてみましょう。1 と 1 の間が代表例です。",
+  );
+  expect(firstLevel("hashikake/10/10/g2i3h3r3g1w3i5h5g2k2j1g1r4g4g4h4g3g1j1g2g2g2g#1BW_zKZU6AQt9e5YQL1")).toBe(
+    "2 本かけると島が孤立してしまう方向を持つ島を探して、橋の数を数え合わせてみましょう。2 と 2 の間が代表例です。",
+  );
+});
+
+it("first points at an island whose number comes close to the most bridges it can take, not at few ways", () => {
+  const { def, problem, state, lastMove } = loadBoard("gen", "hashikake/10/10/2h2g1g2g4z4h6i3g5p3g1g2g4h4p5h3h3g1q4g3g3g3i#1ImlkMXGXg");
+  const hint = findHint(def, problem, state, { lastMove });
+  if (hint.type !== "deduction") throw new Error(hint.type);
+  expect(hint.deduction.techniqueId).toBe("hashi.island-count");
+  expect(hint.deduction.message).toContain("A の 6");
+  expect(presentHint(def, problem, state, hint, 1).paragraphs[0]).toBe("数字が、その島にかけられる橋の本数の上限に近い島を探してみましょう。");
+});
+
 it("tells a bridge crossing the other link of an island", () => {
   const def = findPuzzleByPzprId("hashikake")!;
   const blank = [-1, -1, -1, -1, -1];

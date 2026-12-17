@@ -48,7 +48,7 @@ const islandCount = compiled(
     id: "hashi.island-count",
     name: "島の橋の数え合わせ",
     kind: "rule",
-    lookFor: "数字に対して、橋をかけられる方向が少ない島を探してみましょう。",
+    lookFor: "数字が、その島にかけられる橋の本数の上限に近い島を探してみましょう。",
     description:
       "島の数字は、その島にかかる橋の数で、1 つの方向には 2 本までかけられます。" +
       "ある方向を除いたほかの方向に、× や交差する橋、相手の島の数字のせいで数字の分の橋をかけきれないなら、足りない分はその方向にかけるしかありません。",
@@ -144,7 +144,7 @@ const countApart = compiled(
     id: "hashi.count-apart",
     name: "孤立を避けた数え合わせ",
     kind: "pattern",
-    lookFor: "2 本かけると島が孤立してしまう方向を持つ島を探して、橋の数を数え合わせてみましょう。2 と 2 の間が代表例です。",
+    lookFor: "橋をかけると島が孤立してしまう方向を持つ島を探して、橋の数を数え合わせてみましょう。",
     description:
       "すべての島は、橋でひとつながりにならなければいけません。" +
       "2 と 2 の間に 2 本の橋をかけると、どちらの数字も満たされて、その 2 つの島が孤立してしまうので、そこには多くても 1 本しかかけられません。" +
@@ -155,6 +155,12 @@ const countApart = compiled(
   (problem, raw, lookFor) => {
     const [[island, , need, others, cap, exact], capped] = raw.facts;
     const clue = clueOf(problem, island);
+    const look =
+      cap === 0
+        ? "1 本でも橋をかけると島が孤立してしまう方向を持つ島を探して、橋の数を数え合わせてみましょう。1 と 1 の間が代表例です。"
+        : cap === 1
+        ? "2 本かけると島が孤立してしまう方向を持つ島を探して、橋の数を数え合わせてみましょう。2 と 2 の間が代表例です。"
+        : lookFor;
     const why =
       cap === 0
         ? "B に 1 本でも橋をかけると、そこでつながる島の数字がどれも満たされて孤立してしまうので、B には橋をかけられません"
@@ -162,7 +168,7 @@ const countApart = compiled(
         ? `B に ${cap + 1} 本の橋をかけると、そこでつながる島の数字がどれも満たされて孤立してしまうので、B には多くても ${cap} 本しかかけられません`
         : "B にはそれぞれ、そこでつながる島の数字がどれも満たされて孤立してしまわない本数までしかかけられません";
     return {
-      pointers: pointTo(lookFor, islandHighlights(problem, [island], "focus"), "枠で囲んだ島に、どの方向から何本の橋をかけられるか考えてみましょう。"),
+      pointers: pointTo(look, islandHighlights(problem, [island], "focus"), "枠で囲んだ島に、どの方向から何本の橋をかけられるか考えてみましょう。"),
       reasons: [...labeled("A", islandHighlights(problem, [island], "reason")), ...labeled("B", linkHighlights(capped, "reason")), ...reasonsOf(raw)],
       guide: `B に何本までかけると島が孤立してしまうか考えて、A の ${clue} に ? 以外の方向から何本の橋をかけられるか数えてみましょう`,
       message: `${why}。そのため ${fromOthers(clue, others)}なので、? には${needed(need, exact === 1)}`,
