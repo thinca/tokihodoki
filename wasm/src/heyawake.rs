@@ -2235,7 +2235,8 @@ fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
             })
             .collect();
         // What a way breaks by itself: 1 black cells side by side, 2 white cells cut apart, 3 white
-        // cells through three rooms, 4 a room left without a way to place its black cells.
+        // cells through three rooms, 4 a room left without a way to place its black cells, told after
+        // the cells as the cells of the room.
         let broken: Vec<i32> = ways
             .iter()
             .zip(&placements)
@@ -2276,6 +2277,10 @@ fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
             let mut facts = vec![vec![by, 2, broken[k], k as i32, i32::from(leaving[1 - k])], ints(&blacks), ints(&whites)];
             if broken[k] == 2 {
                 facts.extend(h.shut_already(&ways[k]));
+            }
+            if broken[k] == 4 {
+                let stuck = placements[k].iter().position(|q| q.as_ref().is_some_and(|q| q.is_empty())).map_or(rooms[0], |j| rooms[j]);
+                facts.push(ints(&h.rooms[stuck].cells));
             }
             found.push(raw(changes, facts));
             continue;

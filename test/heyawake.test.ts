@@ -276,7 +276,9 @@ describe("heyawake patterns", () => {
     const problem = heyawake.decode(parsePzprUrl("?heyawake/8/8/j4p69082gk500007vs0fu00002g0g4h00")!);
     const rows = ["o....ooo", "o....ooo", "o....ooo", "o.......", "........", ".....ooo", "oooo..oo", "oooo..oo"];
     const deduction = twoWaysOn(problem, rows).find((d) => d.changes.some((ch) => ch.index === problem.grid.cell(2, 2)))!;
-    expect(deduction.message).toContain("B が黒マスだと部屋に残りの黒マスをルールに反しないように置けなくなるので、A が黒マス、B が白マスです");
+    expect(deduction.message).toContain("B が黒マスだと、D の部屋に残りの黒マスをルールに反しないように置けなくなるので、A が黒マス、B が白マスです");
+    const room = deduction.reasons.find((h) => h.label === "D")!;
+    expect(new Set(deduction.reasons.filter((h) => problem.roomOf[h.index] === problem.roomOf[room.index]).map((h) => h.index)).size).toBe(problem.rooms[problem.roomOf[room.index]].cells.length);
     expect(deduction.changes.map((ch) => [ch.index, ch.value]).sort((a, b) => a[0] - b[0])).toEqual([
       [1, WHITE], [2, WHITE], [3, BLACK], [4, WHITE], [9, WHITE], [10, WHITE], [11, WHITE], [12, BLACK], [17, WHITE], [18, WHITE], [19, BLACK], [20, WHITE],
     ]);
@@ -795,9 +797,9 @@ describe("the black cells a hint tells cut the white cells apart", () => {
   it("names every black cell a wall of pairs goes on through to split the white cells", () => {
     const wall = view("heyawake/8/8/2gk510928i4g03o0u3o0u3v00g02231g0g#1Z51YFrsn2fWDln3uPVxcX", 3, 2);
     expect(wall.paragraphs).toContain(
-      "矛盾: C、D、E、F はそれぞれ 2 マスの組で、どれも両方を白マスにすると 3 つの部屋にまたがるので、どちらかが黒マスです。C、D、E、F は、組のどちらが黒マスになっても黒マスやほかの組と斜めにつながるので、つながって壁になります。この壁と黒マス A、仮、I、J が斜めにつながって、白マス G と H を分断しています。",
+      "矛盾: D、E、F、G はそれぞれ 2 マスの組で、どれも両方を白マスにすると 3 つの部屋にまたがるので、どちらかが黒マスです。D、E、F、G は、組のどちらが黒マスになっても黒マスやほかの組と斜めにつながるので、つながって壁になります。この壁と黒マス A、仮、J、K が斜めにつながって、白マス H と I を分断しています。",
     );
-    expect([..."AIJ"].map((label) => labeledCells(wall, label))).toEqual([["r7c5"], ["r5c7"], ["r4c8"]]);
+    expect([..."AJK"].map((label) => labeledCells(wall, label))).toEqual([["r7c5"], ["r5c7"], ["r4c8"]]);
     expect(labeledCells(wall, "仮")).toEqual(["r6c6"]);
   });
 });

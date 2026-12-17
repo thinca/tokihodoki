@@ -766,6 +766,13 @@ function overfilled(problem: HeyawakeProblem, black: number[], label: string, co
   return inside > 1 ? `数字 ${clue} の部屋に ${label} の ${inside} マスが入って、黒マスが ${clue} を超えてしまう` : `${label} の入る数字 ${clue} の部屋の黒マスが ${clue} を超えてしまう`;
 }
 
+/** The room a way leaves no placement in, framed, with the label on a cell that the other labels leave. */
+function stuckRoom(cells: number[] | undefined, labeledCells: number[], label: string): Highlight[] | undefined {
+  if (!cells?.length) return undefined;
+  const at = cells.find((c) => !labeledCells.includes(c)) ?? cells[0];
+  return cellHighlights(cells, "reason").map((h) => (h.index === at ? { ...h, label } : h));
+}
+
 /**
  * Cells tied by the rules so that either the ones of A are all black and those of B all white, or
  * the other way around, as found from implications between cells black or white. A cell that
@@ -819,24 +826,27 @@ const twoWays = compiled(
       const outside = changes.filter((ch) => !a.includes(ch.index) && !b.includes(ch.index));
       const beyond = outside.length > 0;
       const over = broken === 4 ? overfilled(problem, badCells, bad, (room) => blacksIn(room, badCells)) : undefined;
+      const stuck = broken === 4 && !over ? stuckRoom(rest[0], [...a, ...b, ...runs], caseLetters[0]) : undefined;
       const breaks = over
         ? `、${over}`
-        : ["", "黒マスが隣り合ってしまう", "白マスが分断されてしまう", "白マスが 3 つの部屋にまたがってしまう", "部屋に残りの黒マスをルールに反しないように置けなくなる"][broken];
+        : stuck
+          ? `、${caseLetters[0]} の部屋に残りの黒マスをルールに反しないように置けなくなる`
+          : ["", "黒マスが隣り合ってしまう", "白マスが分断されてしまう", "白マスが 3 つの部屋にまたがってしまう", "部屋に残りの黒マスをルールに反しないように置けなくなる"][broken];
       const filled = outside.every((ch) => ch.value === WHITE && problem.rooms[problem.roomOf[ch.index]].clue === blacksIn(problem.roomOf[ch.index], goodCells));
       const cut = broken === 2 ? shutIn(rest, [[bad, failing === 0 ? a : b]], caseLetters) : undefined;
       return {
         pointers,
-        reasons,
+        reasons: [...reasons, ...(stuck ?? [])],
         cases: [
           {
             changes: [...setAll(failing === 0 ? a : b, BLACK), ...setAll(failing === 0 ? b : a, WHITE)],
             message: `${bad} が黒マスだと${cut ? `、${cut.words.replace(/される$/, "されてしまう")}` : breaks}ので、成り立ちません`,
-            highlights: cut?.highlights ?? [],
+            highlights: cut?.highlights ?? stuck ?? [],
           },
         ],
-        guide: `${follow}。${bad} を黒マスにしたときルールに反しないか確かめて、そこから ${beyond ? "?" : "A と B"} がどうなるか考えてみましょう`,
+        guide: `${follow}。${bad} を黒マスにしたとき${stuck ? ` ${caseLetters[0]} の部屋に残りの黒マスを置けるか` : "ルールに反しないか"}確かめて、そこから ${beyond ? "?" : "A と B"} がどうなるか考えてみましょう`,
         message: `${tied}。${bad} が黒マスだと${breaks}ので、${good} が黒マス、${bad} が白マスです${
-          !beyond ? "" : filled ? `。${good} が黒マスなので、? のある部屋の黒マスは数字の数だけそろい、? は白マスです` : `。? は、そのうえで${placing(leaving)}いたときのとおりに決まります`
+          !beyond ? "" : filled ? `。${good} が黒マスなので、? のある部屋の黒マスは数字の数だけそろい、? は白マスです` : `。? は、そのうえで ? のある${placing(leaving)}いたときのとおりに決まります`
         }`,
         tellsValue: true,
       };
