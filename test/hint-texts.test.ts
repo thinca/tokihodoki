@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FEW_WAYS } from "../src/puzzles/common.ts";
 import { puzzles } from "../src/puzzles/registry.ts";
+import { explainDeduction } from "../src/core/hint-presenter.ts";
 import { needlessStep } from "../scripts/check-hints.ts";
 import { boards, hintViews, hintsOf, labelsIn, plainText, wordingProblems } from "./hint-views.ts";
 
@@ -70,9 +71,18 @@ describe.each(puzzles)("$name techniques", (def) => {
   it.each(withExamples.map((t) => [t.name, t] as const))("%s names exactly what it draws", (_, technique) => {
     const { problem, state } = technique.example!();
     for (const deduction of technique.find(problem, state)) {
-      const drawn = new Set([...deduction.reasons.flatMap((h) => (h.label ? [h.label] : [])), "?"]);
+      const shown = explainDeduction(def, deduction);
+      const drawn = new Set(shown.highlights.flatMap((h) => (h.label ? [h.label] : [])));
       expect(labelsIn(deduction.guide)).toEqual(drawn);
-      expect(labelsIn(deduction.message)).toEqual(drawn);
+      expect(labelsIn(shown.paragraphs.join(""))).toEqual(drawn);
+    }
+  });
+
+  it.each(withExamples.map((t) => [t.name, t] as const))("%s tells what ? becomes once", (_, technique) => {
+    const { problem, state } = technique.example!();
+    for (const deduction of technique.find(problem, state)) {
+      const [message, ...after] = explainDeduction(def, deduction).paragraphs;
+      if (after.length > 0) expect(message).not.toMatch(/(白マス|黒マス)(です|になります)。$|入りません。$|に決まります。$/);
     }
   });
 

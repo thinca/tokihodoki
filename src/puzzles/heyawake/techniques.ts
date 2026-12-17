@@ -60,8 +60,9 @@ const zero = compiled(
     return {
       pointers: pointTo(lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋を見てみましょう。"),
       reasons: labeled("A", cellHighlights(room.cells, "reason")),
-      guide: "A の部屋の ? に黒マスを置けるか考えてみましょう",
-      message: "A は 0 の部屋なので、部屋の中の ? には黒マスが入りません",
+      guide: "A の部屋に黒マスを置けるか考えてみましょう",
+      message: "A は 0 の部屋なので、A には黒マスが入りません",
+      tellsValue: true,
     };
   },
 );
@@ -99,8 +100,9 @@ const roomFull = compiled(
     return {
       pointers: pointTo(lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋の黒マスを数えてみましょう。"),
       reasons: labeled("A", cellHighlights(room.cells, "reason")),
-      guide: `A の部屋の黒マスを数えて ${room.clue} と比べ、残りの ? に黒マスを置けるか考えてみましょう`,
-      message: `A の部屋にはすでに黒マスが ${room.clue} 個あるので、残りの ? には黒マスが入りません`,
+      guide: `A の部屋の黒マスを数えて ${room.clue} と比べ、残りのマスに黒マスを置けるか考えてみましょう`,
+      message: `A の部屋にはすでに黒マスが ${room.clue} 個あるので、残りのマスには黒マスが入りません`,
+      tellsValue: true,
     };
   },
 );
@@ -199,7 +201,7 @@ const dividedRoom = compiled(
       pointers: pointTo(lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋で、黒マスを置ける場所がどう区切られているか見てみましょう。"),
       reasons: [...labeled("A", cellHighlights(room.cells, "reason")), ...labeled("B", cellHighlights(open, "reason"))],
       guide: `A の部屋に足りない黒マスは ${need} 個です。黒マスを置ける B に、隣り合わせずに最大でいくつ置けるか数えて、そこから ? がどうなるか考えてみましょう`,
-      message: `A の部屋に足りない黒マス ${need} 個は、${capacity}と同じなので、? は最大の数だけ黒マスを置いたときのとおりに決まります`,
+      message: `A の部屋に足りない黒マス ${need} 個は、${capacity}と同じなので、B には最大の数だけ黒マスを置くしかありません`,
     };
   },
 );
@@ -264,8 +266,9 @@ const oneTheorem = compiled(
         ...labeled("B", cellHighlights(allowed, "reason")),
         ...labeled("C", cellHighlights(outside, "reason")),
       ],
-      guide: `${room1}B 以外に黒マスを置いたとき、部屋の白マスが C の白マスとつながって何部屋にまたがるか数えて、そこから ? がどうなるか考えてみましょう`,
-      message: `${room1}B 以外に黒マスを置くと、部屋の白マスが C の白マスとつながって 3 つの部屋にまたがってしまうので、黒マスは B に入り、部屋のほかのマス ? には入りません`,
+      guide: `${room1}B 以外に黒マスを置いたとき、部屋の白マスが C の白マスとつながって何部屋にまたがるか数えて、そこから部屋のほかのマスがどうなるか考えてみましょう`,
+      message: `${room1}B 以外に黒マスを置くと、部屋の白マスが C の白マスとつながって 3 つの部屋にまたがってしまうので、黒マスは B に入り、部屋のほかのマスには入りません`,
+      tellsValue: true,
     };
   },
 );
@@ -425,6 +428,7 @@ const eitherWay = compiled(
       message: `A の部屋に黒マスを置く方法は ${valid} 通りありますが、${valid === 2 ? "どちらの" : "どの"}置き方でも${
         blacks === 0 ? `、? は${whyWhite}ので、白マスになります` : whites === 0 ? "、? は白マスにすると 3 つの部屋にまたがるので、黒マスになります" : " ? は同じになります"
       }`,
+      tellsValue: blacks === 0 || whites === 0,
     };
   },
 );
@@ -652,8 +656,9 @@ const twoWays = compiled(
             highlights: cut?.highlights ?? [],
           },
         ],
-        guide: `${follow}。${bad} を黒マスにしたときルールに反しないか確かめて、そこから ? がどうなるか考えてみましょう`,
+        guide: `${follow}。${bad} を黒マスにしたときルールに反しないか確かめて、そこから ${beyond ? "?" : "A と B"} がどうなるか考えてみましょう`,
         message: `${tied}。${bad} が黒マスだと${breaks}ので、${good} が黒マス、${bad} が白マスです${beyond ? `。? は、そのうえで${placing(leaving)}いたときのとおりに決まります` : ""}`,
+        tellsValue: true,
       };
     }
     if (kind === 1) {
@@ -684,6 +689,7 @@ const twoWays = compiled(
       cases: [whenBlack("A", a, b, rest.slice(0, 4)), whenBlack("B", b, a, rest.slice(4, 8))],
       guide: `${follow}。A が黒マスの場合と B が黒マスの場合のそれぞれで、? を黒マスにできるか考えてみましょう`,
       message: `${tied}。? を黒マスにすると、A が黒マスなら${brokenBy(flags[0], "連用")}、B が黒マスなら${brokenBy(flags[1], "終止")}ので、? は白マスです`,
+      tellsValue: true,
     };
   },
 );
@@ -977,6 +983,7 @@ const besideFoot = compiled(
       cases,
       guide: "A の部屋の黒マスは互い違いに入るしかなく、置き方は 2 通りです。それぞれの置き方で、? を黒マスにできるか考えてみましょう",
       message: `A は短い辺が盤面の端に接する 2×${room.clue} の部屋の ${room.clue} なので、黒マスは互い違いに入るしかなく、置き方は 2 通りです。どちらの置き方でも、? は${why}ので、白マスです`,
+      tellsValue: true,
     };
   },
 );
