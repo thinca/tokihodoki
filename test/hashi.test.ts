@@ -443,3 +443,16 @@ it("tells the two islands a link counted apart would close off as both, not as e
   expect(text).toContain("A と C の島の数字がどちらも満たされて");
   expect(labelCountProblems(text, view.highlights)).toEqual([]);
 });
+
+it("tells by the name the step gives it an island the contradiction counts among others", () => {
+  const { def, problem, state, lastMove } = loadBoard("gen", "hashikake/10/10/p1g2g5g4g2w2i2g3g5i3j1l2j1h3i2g2g1i2h3g3h3q#1BsEvHqK7amu_g");
+  const hint = findHint(def, problem, state, { lastMove });
+  if (hint.type !== "hypothesis") throw new Error(hint.type);
+  const view = presentHint(def, problem, state, hint, hintLevels(hint), hintSteps(hint, hintLevels(hint)));
+  const text = view.paragraphs.map((p) => plainText(def, p)).join("");
+  expect(text).toContain("B と C の数字で本数が限られる");
+  expect(labelCountProblems(text, view.highlights)).toEqual([]);
+  const places = new Map<number, string[]>();
+  for (const h of view.highlights) if (h.label && h.kind === "cell") places.set(h.index, [...(places.get(h.index) ?? []), h.label]);
+  expect([...places.values()].filter((labels) => labels.length > 1)).toEqual([]);
+});

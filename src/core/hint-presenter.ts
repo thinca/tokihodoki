@@ -94,12 +94,27 @@ function labelFirstError(highlights: Highlight[]): Highlight[] {
   return highlights.map((h, i) => (i === first ? { ...h, label: CONTRADICTION_LABEL } : h));
 }
 
-/** Renames the letters of the contradiction that the step shown with it already uses, in its message as well. */
+/**
+ * Renames the letters of the contradiction that the step shown with it already uses, in its message
+ * as well. A place of a letter naming several that the step names already is told by the step's
+ * name beside the letter, as one place carries one label.
+ */
 function relabelApart(contradiction: Contradiction, shownWith: Highlight[]): Contradiction {
+  const named = new Map(shownWith.flatMap((h): [string, string][] => (h.label && /^[A-Z]$/.test(h.label) ? [[placeOf(h), h.label]] : [])));
   const taken = new Set(shownWith.flatMap((h) => (h.label ? [h.label] : [])));
   const own = [...new Set(contradiction.highlights.flatMap((h) => (h.label && /^[A-Z]$/.test(h.label) ? [h.label] : [])))];
-  const clashing = own.filter((l) => taken.has(l));
-  if (clashing.length === 0) return contradiction;
+  const alsoNamed = new Map<string, string[]>();
+  let highlights = contradiction.highlights;
+  for (const l of own) {
+    const places = highlights.filter((h) => h.label === l);
+    const names = [...new Set(places.flatMap((h) => named.get(placeOf(h)) ?? []))];
+    if (places.length < 2 || names.length === 0) continue;
+    alsoNamed.set(l, names);
+    highlights = highlights.map((h) => (h.label === l && named.has(placeOf(h)) ? { ...h, label: undefined } : h));
+  }
+  const left = new Set(highlights.flatMap((h) => (h.label ? [h.label] : [])));
+  const clashing = own.filter((l) => taken.has(l) && left.has(l));
+  if (clashing.length === 0 && alsoNamed.size === 0) return contradiction;
   const used = new Set([...taken, ...own]);
   const renamed = new Map<string, string>();
   let code = "A".charCodeAt(0);
@@ -110,10 +125,11 @@ function relabelApart(contradiction: Contradiction, shownWith: Highlight[]): Con
     renamed.set(l, name);
   }
   const rename = (label: string) => renamed.get(label) ?? label;
+  const tell = (label: string) => [...(alsoNamed.get(label) ?? []), ...(left.has(label) ? [rename(label)] : [])].join(" と ");
   return {
     ...contradiction,
-    message: contradiction.message.replace(new RegExp(`(?<![A-Za-z])(${clashing.join("|")})(?![A-Za-z])`, "g"), rename),
-    highlights: contradiction.highlights.map((h) => (h.label ? { ...h, label: rename(h.label) } : h)),
+    message: contradiction.message.replace(new RegExp(`(?<![A-Za-z])(${[...new Set([...clashing, ...alsoNamed.keys()])].join("|")})(?![A-Za-z])`, "g"), tell),
+    highlights: highlights.map((h) => (h.label ? { ...h, label: rename(h.label) } : h)),
   };
 }
 
