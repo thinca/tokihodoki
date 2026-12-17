@@ -445,12 +445,15 @@ const crossingCorridor = compiled(
     source: WIKI_HEYAWAKE,
     difficulty: 5,
   },
-  (_problem, { facts: [pair] }, lookFor) => ({
-    pointers: pointTo(lookFor, cellHighlights(pair, "focus"), "枠で囲んだ 2 マスを両方白マスにできるか考えてみましょう。"),
-    reasons: labeled("A", cellHighlights(pair, "reason")),
-    guide: "A の 2 マスを両方白マスにすると 3 つの部屋にまたがるので、どちらかは黒マスです。? を黒マスにしたとき、A のどちらが黒マスでも白マスがつながったままでいられるか考えてみましょう",
-    message: "A の 2 マスは両方を白マスにすると 3 つの部屋にまたがるので、どちらかは黒マスです。? を黒マスにすると、A のどちらが黒マスでも白マスが分断されるか黒マスが隣り合ってしまいます",
-  }),
+  (problem, { changes, facts: [pair] }, lookFor) => {
+    const fit = pairFit(problem, pair, changes, "A", lookFor, "両方を白マスにすると白マスが 3 つの部屋にまたがってしまう 2 マス");
+    return {
+      pointers: pointTo(fit.lookFor, cellHighlights(pair, "focus"), "枠で囲んだ 2 マスを両方白マスにできるか考えてみましょう。"),
+      reasons: labeled("A", cellHighlights(pair, "reason")),
+      guide: `A の 2 マスを両方白マスにすると 3 つの部屋にまたがるので、どちらかは黒マスです。${fit.guide}`,
+      message: `A の 2 マスは両方を白マスにすると 3 つの部屋にまたがるので、どちらかは黒マスです。${fit.message}`,
+    };
+  },
 );
 
 const numberEitherWay = compiled(
@@ -467,16 +470,45 @@ const numberEitherWay = compiled(
     source: WIKI_HEYAWAKE,
     difficulty: 5,
   },
-  (problem, { facts: [[r], pair] }, lookFor) => {
+  (problem, { changes, facts: [[r], pair] }, lookFor) => {
     const room = problem.rooms[r];
+    const fit = pairFit(problem, pair, changes, "B", lookFor, "黒マスがあと 1 つで、置ける場所が 2 マスに絞られた部屋");
     return {
-      pointers: pointTo(lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋の、残り 1 つの黒マスが入る場所を見てみましょう。"),
+      pointers: pointTo(fit.lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋の、残り 1 つの黒マスが入る場所を見てみましょう。"),
       reasons: [...labeled("A", cellHighlights(room.cells, "reason")), ...labeled("B", cellHighlights(pair, "reason"))],
-      guide: "A の部屋の残り 1 つの黒マスは B のどちらかに入ります。? を黒マスにしたとき、B のどちらが黒マスでも白マスがつながったままでいられるか考えてみましょう",
-      message: "A の部屋の残り 1 つの黒マスは B のどちらかに入ります。? を黒マスにすると、B のどちらが黒マスでも白マスが分断されるか黒マスが隣り合ってしまいます",
+      guide: `A の部屋の残り 1 つの黒マスは B のどちらかに入ります。${fit.guide}`,
+      message: `A の部屋の残り 1 つの黒マスは B のどちらかに入ります。${fit.message}`,
     };
   },
 );
+
+/**
+ * The texts of a technique whitening cells that would cut the white cells apart whichever of a
+ * pair is black, told by how the cells stand to the pair: touching both diagonally, as the pattern
+ * is drawn, or beside one, which then cannot be black with them and leaves the other to be.
+ */
+function pairFit(problem: HeyawakeProblem, pair: number[], changes: Change[], label: string, lookFor: string, place: string) {
+  const besides = changes.map(({ index }) => problem.grid.cellNeighbors[index].filter((n) => pair.includes(n)).length);
+  if (besides.every((count) => count === 0)) {
+    return {
+      lookFor,
+      guide: `? を黒マスにしたとき、${label} のどちらが黒マスでも白マスがつながったままでいられるか考えてみましょう`,
+      message: `? を黒マスにすると、${label} のどちらが黒マスでも白マスが分断されてしまいます`,
+    };
+  }
+  if (besides.every((count) => count === 1)) {
+    return {
+      lookFor: `${place}を探して、その片方と隣り合い、もう片方と斜めに接するマスを見てみましょう。`,
+      guide: `? を黒マスにしたとき、${label} のうち ? の隣のマスは黒マスにできません。もう一方が黒マスでも白マスがつながったままでいられるか考えてみましょう`,
+      message: `? を黒マスにすると、${label} のうち ? の隣のマスは黒マスにできないので、もう一方が黒マスになり、白マスが分断されてしまいます`,
+    };
+  }
+  return {
+    lookFor: `${place}を探して、そのどちらが黒マスでも黒マスにできなくなるマスを見てみましょう。`,
+    guide: `? を黒マスにしたとき、${label} のどちらが黒マスでも白マスがつながったままでいられるか考えてみましょう`,
+    message: `? を黒マスにすると、${label} のどちらが黒マスでも白マスが分断されるか黒マスが隣り合ってしまいます`,
+  };
+}
 
 const KEPT = -1;
 const LEAVES_ROOM = 2;

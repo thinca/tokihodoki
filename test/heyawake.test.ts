@@ -162,6 +162,21 @@ describe("heyawake patterns", () => {
     ]);
   });
 
+  it("tells a cell beside one of the pair it whitens by the shape it stands in", () => {
+    const problem = heyawake.decode(parsePzprUrl("?heyawake/8/8/hkd38q20g41001s06v7v03u001g04i00")!);
+    const state = decodeBoard(heyawake, problem, "1BYHGX2VBKPbH66LUfxs4mF")!;
+    const deduction = [...heyawakeTechniques.find((t) => t.id === "heyawake.crossing-corridor")!.find(problem, state)].find((d) =>
+      d.changes.some((ch) => ch.index === problem.grid.cell(5, 4)),
+    )!;
+    expect(deduction.pointers?.[0].message).toBe(
+      "両方を白マスにすると白マスが 3 つの部屋にまたがってしまう 2 マスを探して、その片方と隣り合い、もう片方と斜めに接するマスを見てみましょう。",
+    );
+    expect(deduction.message).toBe(
+      "A の 2 マスは両方を白マスにすると 3 つの部屋にまたがるので、どちらかは黒マスです。" +
+        "? を黒マスにすると、A のうち ? の隣のマスは黒マスにできないので、もう一方が黒マスになり、白マスが分断されてしまいます",
+    );
+  });
+
   it("whitens beside cells tied to be black in either of two ways", () => {
     expect(deduce("heyawake.two-ways", ["abcd", "abcd", "abcd", "eeee"], [-1, -1, -1, -1, -1], ["...o", "...o", "...o", "...."])).toEqual([
       "o...",
