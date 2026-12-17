@@ -485,14 +485,40 @@ it("tells the room that two ways fill or overfill by its number rather than by p
   );
 });
 
-it("tells whose white cells a black cell beside a 2×n room would shut in", () => {
-  const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/8/8/30o61gc128i003o0fs7vv0000g14i0h#1IelwnT6sr_83fWRafPPdR");
+/** Each step of the cases of the hint on the board, with the cells of each label as rNcM. */
+function caseSteps(url: string, techniqueId: string) {
+  const { def, problem, state, lastMove } = loadBoard("gen", url);
   const hint = findHint(def, problem, state, { lastMove });
   if (hint.type !== "deduction") throw new Error(hint.type);
-  expect(hint.deduction.techniqueId).toBe("heyawake.beside-foot");
-  const view = presentHint(def, problem, state, hint, hintLevels(hint) - 1, 1);
-  expect(view.paragraphs[0]).toContain("黒マスにすると A の白マスが黒マスや盤面の端に閉じ込められる");
-  expect(view.highlights.some((h) => h.label === "A")).toBe(true);
+  expect(hint.deduction.techniqueId).toBe(techniqueId);
+  const at = (i: number) => `r${Math.floor(i / problem.grid.cols) + 1}c${(i % problem.grid.cols) + 1}`;
+  return Array.from({ length: hint.deduction.cases!.length + 1 }, (_, step) => {
+    const view = presentHint(def, problem, state, hint, hintLevels(hint) - 1, step);
+    const labels: Record<string, string[]> = {};
+    for (const h of view.highlights) if (h.label) (labels[h.label] ??= []).push(at(h.index));
+    return { text: view.paragraphs.join(""), labels };
+  });
+}
+
+it("tells whose white cells a black cell beside a 2×n room would shut in, and by what, in each way", () => {
+  const [, first, second] = caseSteps("heyawake/8/8/30p69icb2om003o0e3vg0s000g1g4i031#1Hfv3vb_zRNm4ZdskyZx", "heyawake.beside-foot");
+  expect(first.text).toBe("置き方 1: 黒マスを B に置くと、B の隣の ? は白マスです。もう一方の ? も、黒マスにすると白マス C が ?、B と盤面の端に囲まれて分断されるので白マスになります。");
+  expect(first.labels).toMatchObject({ B: ["r6c3", "r7c4", "r8c3"], C: ["r8c4"] });
+  expect(second.text).toBe("置き方 2: 黒マスを B に置くと、B の隣の ? は白マスです。もう一方の ? も、黒マスにすると白マス C が ? と B に囲まれて分断されるので白マスになります。");
+  expect(second.labels).toMatchObject({ B: ["r6c4", "r7c3", "r8c4"], C: ["r7c4"] });
+});
+
+it("tells each cell leaving a room too few places for its black cells as the one assumed, with the places it shuts and leaves", () => {
+  const steps = caseSteps("heyawake/8/8/30p69icb2om003o0e3vg0s000g1g4i031#13EvfSGzCUnuyPYfQMlF5", "heyawake.room-placement");
+  expect(steps.map((s) => s.text)).toEqual([
+    "? の 3 マスをひとつずつ黒マスにしてみましょう。",
+    ...steps.slice(1).map(() => "仮 を黒マスにすると、隣の B には黒マスを置けなくなり、残る C には隣り合わせずに黒マスを 2 個までしか置けないので、残りの黒マス 3 個が入りません。"),
+  ]);
+  expect(steps.slice(1).map((s) => s.labels)).toEqual([
+    { 仮: ["r4c2"], B: ["r3c2", "r4c3", "r5c2"], C: ["r3c4", "r4c4", "r5c3", "r5c4"] },
+    { 仮: ["r4c4"], B: ["r3c4", "r4c3", "r5c4"], C: ["r3c2", "r4c2", "r5c2", "r5c3"] },
+    { 仮: ["r5c3"], B: ["r4c3", "r5c2", "r5c4"], C: ["r3c2", "r3c4", "r4c2", "r4c4"] },
+  ]);
 });
 
 it("decides all a room settles in the ways the rules beyond it leave, not only those the room alone settles", () => {

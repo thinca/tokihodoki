@@ -315,6 +315,41 @@ function placementCase(way: number[], targets: Change[]): ContradictionCase {
   };
 }
 
+/** The most of `cells` that can be black without two side by side. */
+function mostApart(cells: number[], neighbors: readonly (readonly number[])[], taken = 0, best = 0): number {
+  if (taken + cells.length <= best) return best;
+  if (cells.length === 0) return taken;
+  const [first, ...rest] = cells;
+  const withFirst = mostApart(
+    rest.filter((c) => !neighbors[first].includes(c)),
+    neighbors,
+    taken + 1,
+    best,
+  );
+  return mostApart(rest, neighbors, taken, Math.max(best, withFirst));
+}
+
+/**
+ * The room `r` with `cell` taken as `value`, labeled `仮`, leaving too few places for its black
+ * cells: those a black `cell` shuts beside it labeled `B`, and the ones left labeled `C`.
+ */
+function noRoomLeft(problem: HeyawakeProblem, state: BoardState, r: number, cell: number, value: number, need: number): ContradictionCase {
+  const neighbors = problem.grid.cellNeighbors;
+  const open = (board: number[]) => problem.rooms[r].cells.filter((c) => board[c] === UNKNOWN && neighbors[c].every((n) => board[n] !== BLACK));
+  const tried = state.cells.slice();
+  tried[cell] = value;
+  const left = open(tried);
+  const shut = open(state.cells).filter((c) => c !== cell && !left.includes(c));
+  const most = mostApart(left, neighbors);
+  const blocked = shut.length > 0 ? "隣の B には黒マスを置けなくなり、" : "";
+  const fits = left.length > 0 ? `残る C には隣り合わせずに黒マスを ${most} 個までしか置けないので、残りの黒マス ${need} 個が入りません` : `残りの黒マス ${need} 個を置く場所がありません`;
+  return {
+    changes: [{ layer: "cells", index: cell, value }],
+    message: `仮 を${value === BLACK ? "黒マス" : "白マス"}にすると、${blocked}${fits}`,
+    highlights: [...labeled("仮", cellHighlights([cell], "assume")), ...labeled("B", cellHighlights(shut, "reason")), ...labeled("C", cellHighlights(left, "reason"))],
+  };
+}
+
 const roomPlacement = compiled(
   {
     id: "heyawake.room-placement",
@@ -329,7 +364,7 @@ const roomPlacement = compiled(
     example: () => heyawakeExample(["bbbbb", "baaab", "baaab", "baaab", "bbbbb"], { a: 5 }, ["top", "bottom", "left", "right"]),
     difficulty: 5,
   },
-  (problem, { facts: [[kind, r, ...numbers], ...rest], changes }, lookFor) => {
+  (problem, { facts: [[kind, r, ...numbers], ...rest], changes }, lookFor, state) => {
     const room = problem.rooms[r];
     const pointers = pointTo(lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋に、黒マスを置く方法を考えてみましょう。");
     const reasons = labeled("A", cellHighlights(room.cells, "reason"));
@@ -354,11 +389,8 @@ const roomPlacement = compiled(
       return {
         pointers,
         reasons,
-        cases: cells.map((cell) => ({
-          changes: [{ layer: "cells", index: cell, value }],
-          message: `${several ? "? のひとつ" : "?"}を${other}にすると、残りの黒マス ${need} 個を隣り合わせずに置く場所が足りません`,
-          highlights: [],
-        })),
+        cases: cells.map((cell) => noRoomLeft(problem, state, r, cell, value, need)),
+        assumingCases: several ? `? の ${cells.length} マスをひとつずつ${other}にしてみましょう。` : `? を${other}にしてみましょう。`,
         guide: `${several ? "? のどれかを" : "? を"}${other}にしたとき、A の部屋に残りの黒マスを隣り合わせずに置けるか考えてみましょう`,
         message: `${several ? "? のどれを" : "? を"}${other}に${several ? "しても" : "すると"}、A の部屋に残りの黒マス ${need} 個を隣り合わせずに置く場所が足りなくなります`,
       };
@@ -1037,23 +1069,27 @@ const besideFoot = compiled(
     source: WIKI_HEYAWAKE,
     difficulty: 4,
   },
-  (problem, { changes, facts: [[r], ...ways] }, lookFor) => {
+  (problem, { changes, facts: [[r], ...rest] }, lookFor) => {
     const room = problem.rooms[r];
     const square = room.clue === 2;
     const targets = changes.map((ch) => ch.index);
-    const shutIn = "黒マスにすると A の白マスが黒マスや盤面の端に閉じ込められる";
-    const besides = ways.map((way) => targets.filter((c) => problem.grid.cellNeighbors[c].some((n) => way.includes(n))));
-    const cases = ways.map((way, i) => {
+    const ways = Array.from({ length: rest.length / 4 }, (_, i) => ({ way: rest[4 * i], shut: rest.slice(4 * i + 1, 4 * i + 4) }));
+    const besides = ways.map(({ way }) => targets.filter((c) => problem.grid.cellNeighbors[c].some((n) => way.includes(n))));
+    const cases = ways.map(({ way, shut }, i) => {
       const beside = besides[i].length;
+      const cut = shutIn(shut, [["?", []], ["B", way]]);
+      const others = targets.length - beside === 1 && beside > 0 ? "もう一方の ?" : "残りの ?";
       const message =
         beside === targets.length
-          ? "この置き方では、? は黒マスの隣なので白マスになります"
+          ? "? は B の隣なので白マスになります"
           : beside === 0
-            ? `この置き方では、? は${shutIn}ので白マスになります`
-            : `この置き方では、? のうち、黒マスの隣のマスは白マスです。残りのマスも、${shutIn}ので白マスになります`;
-      return { changes: setAll(way, BLACK), message, highlights: [] };
+            ? `? は黒マスにすると${cut.words}ので白マスになります`
+            : `B の隣の ? は白マスです。${others} も、黒マスにすると${cut.words}ので白マスになります`;
+      return { changes: setAll(way, BLACK), message: `黒マスを B に置くと、${message}`, highlights: [...labeled("B", cellHighlights(way, "reason")), ...(beside < targets.length ? cut.highlights : [])] };
     });
-    const why = [besides.some((b) => b.length > 0) ? "黒マスの隣になる" : null, besides.some((b) => b.length < targets.length) ? shutIn : null].filter((w) => w !== null).join("か、");
+    const walls = ways.some(({ shut: [[border]] }, i) => besides[i].length < targets.length && border) ? "黒マスや盤面の端" : "黒マス";
+    const shutting = `黒マスにすると A の白マスが${walls}に閉じ込められる`;
+    const why = [besides.some((b) => b.length > 0) ? "黒マスの隣になる" : null, besides.some((b) => b.length < targets.length) ? shutting : null].filter((w) => w !== null).join("か、");
     return {
       pointers: pointTo(
         square ? "1 辺が盤面の端に接する 2×2 の部屋で、2 が書かれたものを探してみましょう。" : lookFor,

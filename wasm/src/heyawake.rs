@@ -1622,7 +1622,8 @@ fn white_cross(h: &Heyawake, s: &State) -> Vec<Raw> {
     found
 }
 
-/// facts: [[room]], then the black cells of each way to place them that the board allows
+/// facts: [[room]], then for each way to place its black cells that the board allows, its black
+/// cells and what the cells it does not touch would shut in if black (`shut_in`)
 fn beside_foot(h: &Heyawake, s: &State) -> Vec<Raw> {
     let s = &s.cells;
     let mut found = Vec::new();
@@ -1678,7 +1679,11 @@ fn beside_foot(h: &Heyawake, s: &State) -> Vec<Raw> {
                 continue;
             }
             let mut facts = vec![vec![i as i32]];
-            facts.extend(ways.iter().map(|w| ints(w)));
+            for w in &ways {
+                let cuts: Vec<usize> = changes.iter().map(|&(c, _)| c).filter(|&c| h.neighbors(c).iter().all(|n| !w.contains(n))).collect();
+                facts.push(ints(w));
+                facts.extend(h.shut_in(&h.with_placement(s, i, w), &cuts));
+            }
             found.push(raw(changes, facts));
         }
     }

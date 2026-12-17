@@ -83,6 +83,11 @@ export interface Deduction {
    */
   cases?: ContradictionCase[];
   /**
+   * For cases that each take one place, labeled `仮`, as one value rather than a way to place,
+   * what the hint says before going through them, so that they are not told as ways.
+   */
+  assumingCases?: string;
+  /**
    * For a step inside an assumption that is itself concluded from assuming the other value, as
    * when one assumption alone does not lead to a contradiction: that other value.
    */

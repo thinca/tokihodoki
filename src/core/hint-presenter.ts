@@ -72,9 +72,9 @@ function marksError(highlights: Highlight[]): boolean {
   return errors.some((h) => h.label === CONTRADICTION_LABEL) || (errors.length > 0 && errors.every((h) => !h.label));
 }
 
-function caseParagraph(c: ContradictionCase, index: number, count: number): string {
+function caseParagraph(c: ContradictionCase, index: number, count: number, numbered = true): string {
   const mark = marksError(c.highlights) ? `（盤面の ${CONTRADICTION_LABEL}）` : "";
-  return count === 1 ? `${c.message}${mark}。` : `置き方 ${index + 1}${mark}: ${c.message}。`;
+  return count === 1 || !numbered ? `${c.message}${mark}。` : `置き方 ${index + 1}${mark}: ${c.message}。`;
 }
 
 /** Labels the first error, unless the puzzle has labeled the places its message points at itself. */
@@ -268,25 +268,27 @@ export function presentHint(
         const shownCase = shown > 0 ? cases[shown - 1] : undefined;
         const board = cloneState(state);
         if (shownCase) for (const ch of shownCase.changes) board[ch.layer][ch.index] = ch.value;
+        const assuming = deduction.assumingCases;
         const paragraphs = shownCase
-            ? [caseParagraph(shownCase, shown - 1, cases.length)]
+            ? [caseParagraph(shownCase, shown - 1, cases.length, !assuming)]
             : [
-                cases.every((c) => c.highlights.some((h) => h.role === "error"))
+                assuming ??
+                (cases.every((c) => c.highlights.some((h) => h.role === "error"))
                   ? cases.length === 1
                     ? "ルールに反する置き方を、盤面に置いてみましょう。"
                     : `ルールに反する置き方 ${cases.length} 通りを、順に盤面に置いてみましょう。`
                   : cases.length === 1
                     ? "置き方を盤面で確かめてみましょう。"
-                    : `${cases.length} 通りの置き方を順に見てみましょう。`,
+                    : `${cases.length} 通りの置き方を順に見てみましょう。`),
               ];
         return {
-          title: "置き方を確かめる",
+          title: assuming ? "仮に置いて確かめる" : "置き方を確かめる",
           paragraphs,
           highlights: unlabelUnnamed([...deduction.reasons, ...targets, ...(shownCase ? labelFirstError(shownCase.highlights) : [])], paragraphs),
           hypotheticalState: board,
           techniqueIds: [technique.id],
           steps: { current: shown, total: cases.length },
-          stepLabel: "次の置き方",
+          stepLabel: assuming ? "次のマス" : "次の置き方",
         };
       }
       const explained = explainDeduction(def, deduction);
