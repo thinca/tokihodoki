@@ -302,7 +302,10 @@ export function checkHints(puzzle: Puzzle, gap: number): HintFlag[] {
   const flags: HintFlag[] = [];
   let previous: { deduction: Deduction; state: BoardState; lastMove: Change[]; hint: Hint } | null = null;
   for (const { index, hint, state, lastMove } of hintsOf(puzzle)) {
-    const at = `${puzzle.name} hint ${index + 1}`;
+    // What the hint is about besides where it comes, so that a suggestion is told the same when a
+    // fix moves the hints before it.
+    const about = hint.type === "deduction" ? (puzzle.def.techniques.find((t) => t.id === hint.deduction.techniqueId)?.name ?? hint.deduction.techniqueId) : "仮定";
+    const at = `${puzzle.name} hint ${index + 1} (${about})`;
     if (hint.type === "deduction") {
       const { deduction } = hint;
       const told = describeDeduction(puzzle, state, lastMove, hint, deduction, "the hint as shown:");

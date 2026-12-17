@@ -8,7 +8,10 @@
  * is what checks a suggestion of a reading, which the analysis does not find again. Suggestions that go against the
  * guidelines are left for a person.
  *
- *   node scripts/improve-hints.ts --report=<report.json> [--budget=<USD per fix>]
+ * With `--only`, it fixes only the suggestions of those keys, the rest of the report telling what
+ * the analysis found before.
+ *
+ *   node scripts/improve-hints.ts --report=<report.json> [--only=<key>,...] [--budget=<USD per fix>]
  */
 import { execFile, type ExecFileOptions } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
@@ -73,10 +76,12 @@ async function fix(repo: string, sets: string[], before: string, entry: Entry, i
     await sh("npx", ["tsc", "--noEmit", "-p", "."], { cwd: dir });
     await sh("npx", ["vitest", "run", "--dir", "test"], { cwd: dir, env });
     const after = join(dir, "after.json");
-    await sh("node", ["scripts/find-improvements.ts", "--cli", `--out=${after}`, ...sets], { cwd: dir, env });
+    await sh("node", ["scripts/find-improvements.ts", "--cli", `--out=${after}`, `--known=${before}`, ...sets], { cwd: dir, env });
     const real = (r: Report) => new Set(r.entries.filter((e) => e.verdict === "real").map((e) => e.key));
     const [was, now] = [real(JSON.parse(readFileSync(before, "utf8")) as Report), real(JSON.parse(readFileSync(after, "utf8")) as Report)];
-    if (now.has(entry.key)) return "dropped: the analysis still finds it";
+    // A key ending in ":" stands for every suggestion it starts, as one fix for one cause takes them all.
+    const still = entry.key.endsWith(":") ? [...now].some((k) => k.startsWith(entry.key)) : now.has(entry.key);
+    if (still) return "dropped: the analysis still finds it";
     const added = [...now].filter((k) => !was.has(k));
     if (added.length) return `dropped: brings new suggestions: ${added.join("; ")}`;
     const entryFile = join(dir, "entry.json");
@@ -107,7 +112,8 @@ if (import.meta.main) {
   mkdirSync(join(repo, ".tmp"), { recursive: true });
   const report = JSON.parse(readFileSync(reportFile, "utf8")) as Report;
   const sets = report.sets.map((s) => (s.startsWith("@") ? `@${resolve(s.slice(1))}` : s));
-  const holding = report.entries.filter((e) => e.verdict === "real");
+  const only = option("only")?.split(",");
+  const holding = report.entries.filter((e) => e.verdict === "real" && (!only || only.includes(e.key)));
   const seen = new Set<string>();
   for (const [i, entry] of holding.entries()) {
     if (seen.has(entry.key)) continue;

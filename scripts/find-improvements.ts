@@ -11,9 +11,10 @@
  * assumptions, so it is the one that the checks of assumptions meet.
  *
  * With `--review[=<per>]`, Claude also reads up to that many hints of each puzzle
- * (`review-hints.ts`), and what it finds is judged with the rest.
+ * (`review-hints.ts`), and what it finds is judged with the rest. With `--known=<report.json>`,
+ * suggestions that report judged keep its verdict rather than being judged again.
  *
- *   node scripts/find-improvements.ts [--cli] [--out=<report.json>] [--against=<report.json>] [--generate=<puzzle>:<size>:<count>[:<tier>]]... [--review[=<per>]] url... | @file...
+ *   node scripts/find-improvements.ts [--cli] [--out=<report.json>] [--against=<report.json>] [--generate=<puzzle>:<size>:<count>[:<tier>]]... [--review[=<per>]] [--known=<report.json>] url... | @file...
  */
 import { execFile } from "node:child_process";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -31,7 +32,9 @@ export function keyOf(flag: Pick<FlagRecord, "kind" | "line">): string {
   const line = flag.line.trim();
   if (flag.kind === "shared") return `shared:${line.split("\n")[0].trim()}`;
   if (flag.kind === "more") return `more:${line.slice(0, line.indexOf(":"))}`;
-  if (flag.kind !== "long") return `${flag.kind}:${line.slice(0, line.indexOf(":"))}`;
+  if (flag.kind === "review") return `review:${line}`;
+  // The checks of check-hints.ts, by the puzzle and what the hint is about but not where it comes.
+  if (flag.kind !== "long") return `${flag.kind}:${line.slice(0, line.indexOf(":")).replace(/ hint \d+/, "")}`;
   const long = /^(.*?): \d+ chars against (.*?) \d+, .*, for (.*)$/.exec(line);
   return long ? `long:${long[1]}>${long[2]}:${long[3]}` : `long:${line}`;
 }
@@ -103,7 +106,14 @@ if (import.meta.main) {
   }
   const reviewing = args.find((a) => a === "--review" || a.startsWith("--review="));
   const flags = await flagsOf(sets, reviewing ? { per: Number(option("review") ?? 8), cli: args.includes("--cli") } : null);
-  const verdicts = await judgeAll(flags, args.includes("--cli"));
+  // Suggestions an earlier report judged are not judged again, as most stay when a fix changes a few.
+  const known = new Map((option("known") ? (JSON.parse(readFileSync(option("known")!, "utf8")) as Report).entries : []).filter((e) => e.verdict !== "not judged").map((e) => [e.key, e]));
+  const unknown = flags.filter((flag) => !known.has(keyOf(flag)));
+  const judged = await judgeAll(unknown, args.includes("--cli"));
+  const verdicts = flags.map((flag) => {
+    const k = known.get(keyOf(flag));
+    return k ? { verdict: k.verdict as Verdict["verdict"], reason: k.reason, suggestion: k.suggestion, conflict: k.conflict } : judged[unknown.indexOf(flag)];
+  });
   const report: Report = {
     sets,
     entries: flags.map((flag, i) => {
