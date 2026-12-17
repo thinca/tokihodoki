@@ -63,19 +63,23 @@ const TARGET_LABEL = "?";
 
 const CONTRADICTION_LABEL = "!";
 
-/** Labels one place of the contradiction; it may cover a large area. */
-function marksError(c: ContradictionCase): boolean {
-  return c.highlights.some((h) => h.role === "error");
+/**
+ * Whether ! points at the contradiction on the board: the puzzle put it there, or the contradiction
+ * labels none of its places itself. ! labels one place of it, which may cover a large area.
+ */
+function marksError(highlights: Highlight[]): boolean {
+  const errors = highlights.filter((h) => h.role === "error");
+  return errors.some((h) => h.label === CONTRADICTION_LABEL) || (errors.length > 0 && errors.every((h) => !h.label));
 }
 
 function caseParagraph(c: ContradictionCase, index: number, count: number): string {
-  const mark = marksError(c) ? `（盤面の ${CONTRADICTION_LABEL}）` : "";
+  const mark = marksError(c.highlights) ? `（盤面の ${CONTRADICTION_LABEL}）` : "";
   return count === 1 ? `${c.message}${mark}。` : `置き方 ${index + 1}${mark}: ${c.message}。`;
 }
 
 /** Labels the first error, unless the puzzle has labeled the places its message points at itself. */
 function labelFirstError(highlights: Highlight[]): Highlight[] {
-  if (highlights.some((h) => h.role === "error" && h.label === CONTRADICTION_LABEL)) return highlights;
+  if (highlights.some((h) => h.role === "error" && h.label)) return highlights;
   const first = highlights.findIndex((h) => h.role === "error");
   return highlights.map((h, i) => (i === first ? { ...h, label: CONTRADICTION_LABEL } : h));
 }
@@ -239,7 +243,7 @@ export function presentHint(
         const paragraphs = shownCase
             ? [caseParagraph(shownCase, shown - 1, cases.length)]
             : [
-                cases.every(marksError)
+                cases.every((c) => c.highlights.some((h) => h.role === "error"))
                   ? cases.length === 1
                     ? "ルールに反する置き方を、盤面に置いてみましょう。"
                     : `ルールに反する置き方 ${cases.length} 通りを、順に盤面に置いてみましょう。`
@@ -319,7 +323,7 @@ export function presentHint(
       const contradiction = relabelApart(hypothesis.contradiction, [...(last?.reasons ?? []), ...lastTargets]);
       const lastTechnique = last && techniqueOf(def, last);
       if (last) paragraphs.push([`${played} 手目`, ...(lastTechnique ? ["（", ...named(lastTechnique), "）"] : []), `: ${last.message}。`]);
-      const marked = contradiction.highlights.some((h) => h.role === "error");
+      const marked = marksError(contradiction.highlights);
       if (reached && (cases.length === 0 || shownCase)) paragraphs.push(`矛盾${marked && !shownCase ? `（盤面の ${CONTRADICTION_LABEL}）` : ""}: ${contradiction.message}`);
       if (shownCase) paragraphs.push(caseParagraph(shownCase, caseIndex, cases.length));
       if (finished) paragraphs.push(`したがって、${ASSUMPTION_LABEL} は${describe(def, conclusion[0].layer, conclusion[0].value)}に決まります。`);

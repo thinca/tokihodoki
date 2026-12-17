@@ -373,6 +373,16 @@ it("names the room a contradiction of its number is about by !", () => {
   expect(contradiction.highlights.filter((h) => h.label === "!")).toHaveLength(1);
 });
 
+it("puts no ! over a contradiction whose places its message names by letters", () => {
+  const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/8/8/hca2qmllda0003sfs0060rvgg12g3g332g0g#1BfHHdqc9bbEfKJR9V");
+  const hint = findHint(def, problem, state, { lastMove });
+  if (hint.type !== "hypothesis") throw new Error(hint.type);
+  const view = presentHint(def, problem, state, hint, 3, hint.hypothesis.steps.length);
+  expect(view.highlights.filter((h) => h.label === "!")).toEqual([]);
+  expect(view.highlights.filter((h) => h.label === "E").map((h) => h.index)).toEqual([9, 25]);
+  expect(view.paragraphs.some((p) => typeof p === "string" && p.startsWith("矛盾: E、B は"))).toBe(true);
+});
+
 function chosenHint(url: string, board: string) {
   const problem = heyawake.decode(parsePzprUrl(url)!);
   const state = decodeBoard(heyawake, problem, board)!;
