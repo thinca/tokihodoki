@@ -401,7 +401,7 @@ function shutIn([[border], whites, walls]: number[][], around: [string, number[]
 
 /** A sentence telling what `?` becomes for each reason, splitting `?` by reason when they differ. */
 function byReason(reasons: { why: string; value: string }[], end: string): string {
-  if (reasons.length === 1) return `? は${reasons[0].why}ので${reasons[0].value}${end}`;
+  if (reasons.length === 1) return `? は${/^[A-Z?]/.test(reasons[0].why) ? " " : ""}${reasons[0].why}ので${reasons[0].value}${end}`;
   if (reasons.every(({ value }) => value === reasons[0].value)) return `? は、${reasons.map(({ why }) => `${why}マスも`).join("、")}${reasons[0].value}${end}`;
   return `? のうち、${reasons.map(({ why, value }) => `${why}マスは${value}`).join("、")}${end}`;
 }

@@ -440,6 +440,13 @@ it("tells apart the ? each way of a room whitens beside its black cells and thos
   expect(labeledCells(views[1], "C")).toEqual(["r3c4", "r4c3"]);
 });
 
+it("spaces the label a way's reason begins with from the particle before it", () => {
+  const { problem, state, hint } = chosenHint("?heyawake/8/8/30o61gc30o600vo01vo700000103g12g1", "1BdFg6GtwtiYfvakAcDlN");
+  expect(hint.technique.id).toBe("heyawake.either-way");
+  const view = presentHint(heyawake as never, problem, state, hint as never, hintLevels(hint as never) - 1, 2);
+  expect(view.paragraphs).toEqual(["置き方 2: 黒マスを B に置くと、? は B の隣になるので白マスになります。"]);
+});
+
 it("decides all a room settles in the ways the rules beyond it leave, not only those the room alone settles", () => {
   const { hint } = chosenHint("?heyawake/8/8/lldb8m5ldbag0007uu3o003013g22231g21g", "1GmQ93Eijr3AMbPdkJZ");
   expect(hint.technique.id).toBe("heyawake.room-placement");

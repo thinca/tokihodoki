@@ -93,6 +93,9 @@ export function wordingProblems(text: string, few: number): string[] {
     if (/どれの/.test(sentence)) problems.push(`"どれの" for "どの": ${sentence}`);
     if (/ここ(?!に注目)|この(部屋|マス|辺|線|数字|シマ|列|ブロック)/.test(sentence)) problems.push(`refers by "this": ${sentence}`);
     if (/ので決まります/.test(sentence)) problems.push(`decided to nothing: ${sentence}`);
+    if (/[\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Han}](?:[A-Z](?![A-Za-z])|[?!])|(?<![A-Za-z])[A-Z?!][\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Han}]/u.test(sentence)) {
+      problems.push(`label not spaced from words: ${sentence}`);
+    }
   }
   return problems;
 }
