@@ -400,8 +400,8 @@ it("puts no ! over a contradiction whose places its message names by letters", (
   if (hint.type !== "hypothesis") throw new Error(hint.type);
   const view = presentHint(def, problem, state, hint, 3, hint.hypothesis.steps.length);
   expect(view.highlights.filter((h) => h.label === "!")).toEqual([]);
-  expect(view.highlights.filter((h) => h.label === "J").map((h) => h.index)).toEqual([9, 25]);
-  expect(view.paragraphs.some((p) => typeof p === "string" && p.startsWith("矛盾: J、B は"))).toBe(true);
+  expect(view.highlights.filter((h) => h.label === "B").map((h) => h.index)).toEqual([9, 25]);
+  expect(view.paragraphs.some((p) => typeof p === "string" && p.startsWith("矛盾: B、C は"))).toBe(true);
 });
 
 it("counts the ways of a room an assumption is in as its words tell, and says what the ways announced are of", () => {
@@ -795,7 +795,7 @@ describe("the black cells a hint tells cut the white cells apart", () => {
   it("names every black cell a wall of pairs goes on through to split the white cells", () => {
     const wall = view("heyawake/8/8/2gk510928i4g03o0u3o0u3v00g02231g0g#1Z51YFrsn2fWDln3uPVxcX", 3, 2);
     expect(wall.paragraphs).toContain(
-      "矛盾: K、L、C、D はそれぞれ 2 マスの組で、どれも両方を白マスにすると 3 つの部屋にまたがるので、どちらかが黒マスです。K、L、C、D は、組のどちらが黒マスになっても黒マスやほかの組と斜めにつながるので、つながって壁になります。この壁と黒マス A、仮、I、J が斜めにつながって、白マス E と F を分断しています。",
+      "矛盾: C、D、E、F はそれぞれ 2 マスの組で、どれも両方を白マスにすると 3 つの部屋にまたがるので、どちらかが黒マスです。C、D、E、F は、組のどちらが黒マスになっても黒マスやほかの組と斜めにつながるので、つながって壁になります。この壁と黒マス A、仮、I、J が斜めにつながって、白マス G と H を分断しています。",
     );
     expect([..."AIJ"].map((label) => labeledCells(wall, label))).toEqual([["r7c5"], ["r5c7"], ["r4c8"]]);
     expect(labeledCells(wall, "仮")).toEqual(["r6c6"]);

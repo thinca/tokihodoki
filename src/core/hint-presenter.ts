@@ -117,20 +117,19 @@ function relabelApart(contradiction: Contradiction, shownWith: Highlight[]): Con
   const left = new Set(highlights.flatMap((h) => (h.label ? [h.label] : [])));
   const clashing = own.filter((l) => taken.has(l) && left.has(l));
   if (clashing.length === 0 && alsoNamed.size === 0) return contradiction;
-  const used = new Set([...taken, ...own]);
+  // The letters left are given again in their order from the first free one, so that the message
+  // still lists them in the order of the alphabet.
   const renamed = new Map<string, string>();
   let code = "A".charCodeAt(0);
-  for (const l of clashing) {
-    while (used.has(String.fromCharCode(code))) code++;
-    const name = String.fromCharCode(code);
-    used.add(name);
-    renamed.set(l, name);
+  for (const l of own.filter((l) => left.has(l))) {
+    while (taken.has(String.fromCharCode(code))) code++;
+    renamed.set(l, String.fromCharCode(code++));
   }
   const rename = (label: string) => renamed.get(label) ?? label;
   const tell = (label: string) => [...(alsoNamed.get(label) ?? []), ...(left.has(label) ? [rename(label)] : [])].join(" と ");
   return {
     ...contradiction,
-    message: contradiction.message.replace(new RegExp(`(?<![A-Za-z])(${[...new Set([...clashing, ...alsoNamed.keys()])].join("|")})(?![A-Za-z])`, "g"), tell),
+    message: contradiction.message.replace(new RegExp(`(?<![A-Za-z])(${own.join("|")})(?![A-Za-z])`, "g"), tell),
     highlights: highlights.map((h) => (h.label ? { ...h, label: rename(h.label) } : h)),
   };
 }
@@ -380,7 +379,7 @@ export function presentHint(
       const lastStep = last && nameAssumed({ message: last.message, highlights: last.reasons }, assumed);
       const lastReasons = lastStep?.highlights ?? [];
       let lastTargets = last ? targetsOf(last) : [];
-      const contradiction = nameAssumed(relabelApart(hypothesis.contradiction, [...lastReasons, ...lastTargets]), assumed);
+      const contradiction = relabelApart(nameAssumed(hypothesis.contradiction, assumed), [...lastReasons, ...lastTargets]);
       let lastMessage = lastStep?.message ?? "";
       // A place the step decides that the contradiction names by a letter is told by that letter
       // alone, as one of what the step decides.

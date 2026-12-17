@@ -262,9 +262,9 @@ it("names the links that bridges across them close as a reason an island falls s
   };
   const below = contradiction("nTRIBHZILoSE");
   expect(below.text).toBe(
-    "矛盾（盤面の !）: C の数字はすでに満たされていて、これ以上橋をかけられず、! から下の B にはほかの橋が交差していてかけられないため、! の島に数字の数だけ橋をかけられません。",
+    "矛盾（盤面の !）: B の数字はすでに満たされていて、これ以上橋をかけられず、! から下の C にはほかの橋が交差していてかけられないため、! の島に数字の数だけ橋をかけられません。",
   );
-  expect(below.at("B")).toEqual(["r4c7-r8c7"]);
+  expect(below.at("C")).toEqual(["r4c7-r8c7"]);
   const above = contradiction("EXLpBl3rsM-fQ");
   expect(above.text).toBe(
     "矛盾（盤面の !）: C の数字はすでに満たされていて、これ以上橋をかけられず、! から上の D にはほかの橋が交差していてかけられないため、! の島に数字の数だけ橋をかけられません。",
@@ -482,7 +482,7 @@ it("tells by the name the step gives it an island the contradiction counts among
   if (hint.type !== "hypothesis") throw new Error(hint.type);
   const view = presentHint(def, problem, state, hint, hintLevels(hint), hintSteps(hint, hintLevels(hint)));
   const text = view.paragraphs.map((p) => plainText(def, p)).join("");
-  expect(text).toContain("B と D と C の数字はすでに満たされていて、これ以上橋をかけられないため、! の島に数字の数だけ橋をかけられません");
+  expect(text).toContain("B と C と D の数字はすでに満たされていて、これ以上橋をかけられないため、! の島に数字の数だけ橋をかけられません");
   expect(labelCountProblems(text, view.highlights)).toEqual([]);
   const places = new Map<number, string[]>();
   for (const h of view.highlights) if (h.label && h.kind === "cell") places.set(h.index, [...(places.get(h.index) ?? []), h.label]);
