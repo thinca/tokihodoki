@@ -665,6 +665,13 @@ it("names the white cells the black cells close in, not the larger part with few
   expect(shut.every(({ r, c }) => r <= 3 && c >= 2)).toBe(true);
 });
 
+it("tells the border along with the black cells when it closes in only some of the white cells told", () => {
+  const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/8/8/30o610830o6003o0vs0f03o00g1344g0g#1E58M3ZTWN2LGyYGeafPPdR");
+  const hint = findHint(def, problem, state, { lastMove });
+  if (hint.type !== "deduction") throw new Error(hint.type);
+  expect(presentHint(def, problem, state, hint, 4, 1).paragraphs.join("")).toContain("白マス C が ?・B や盤面の端に囲まれて分断される");
+});
+
 describe("the cells the white cells would be cut apart or run through rooms by", () => {
   const answer = (url: string, techniqueId: string) => {
     const { def, problem, state, lastMove } = loadBoard("gen", url);

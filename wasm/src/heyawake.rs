@@ -50,6 +50,33 @@ struct Broken {
     cells: Vec<usize>,
 }
 
+/// Whether the border of the board closes in the white cells each try shuts in, told as 0 for
+/// none, 1 for every one and 2 for some.
+#[derive(Default)]
+struct Border {
+    shut: usize,
+    reached: usize,
+}
+
+impl Border {
+    fn add(&mut self, whites: &[usize], reached: bool) {
+        if !whites.is_empty() {
+            self.shut += 1;
+            self.reached += usize::from(reached);
+        }
+    }
+
+    fn told(&self) -> i32 {
+        if self.reached == 0 {
+            0
+        } else if self.reached == self.shut {
+            1
+        } else {
+            2
+        }
+    }
+}
+
 /// A way to place the rest of the black cells of a room, with the rule it breaks as `Broken` tells
 /// it, `LEAVES_ROOM` with the cells of the room around it leaves without a way, or `KEPT`.
 struct CheckedWay {
@@ -380,23 +407,29 @@ impl Heyawake {
         groups
     }
 
-    /// What each of `tried` black would shut in: [whether it reaches the border of the board],
-    /// the white cells cut off from the rest, and the black cells around them but `tried`.
+    /// What each of `tried` black would shut in: [how the border of the board closes them in, as
+    /// `Border` tells], the white cells cut off from the rest, and the black cells around them but
+    /// `tried`.
     fn shut_in(&self, s: &[u8], tried: &[usize]) -> [Vec<i32>; 3] {
-        let (mut whites, mut walls, mut border) = (Vec::new(), Vec::new(), false);
+        let (mut whites, mut walls, mut border) = (Vec::new(), Vec::new(), Border::default());
         for &x in tried {
             let mut t = s.to_vec();
             t[x] = BLACK;
-            border |= self.cut_off(&t, tried, &mut whites, &mut walls);
+            let mut shut = Vec::new();
+            let reached = self.cut_off(&t, tried, &mut shut, &mut walls);
+            border.add(&shut, reached);
+            for c in shut {
+                push_once(&mut whites, c);
+            }
         }
-        [vec![i32::from(border)], ints(&whites), ints(&walls)]
+        [vec![border.told()], ints(&whites), ints(&walls)]
     }
 
     /// What each of `tried` black would shut in with a cell of `pair` black, the one beside it
     /// left out as it cannot be black with it, as `shut_in` tells; the white cells told are those
     /// shut in whichever cell of the pair is black, or else those shut in by any.
     fn shut_in_with_pair(&self, s: &[u8], tried: &[usize], pair: Pair) -> [Vec<i32>; 3] {
-        let (mut shut, mut any, mut walls, mut border) = (None::<Vec<usize>>, Vec::new(), Vec::new(), false);
+        let (mut shut, mut any, mut walls, mut border) = (None::<Vec<usize>>, Vec::new(), Vec::new(), Border::default());
         for &x in tried {
             for p in [pair.0, pair.1] {
                 if self.neighbors(x).contains(&p) {
@@ -406,7 +439,8 @@ impl Heyawake {
                 t[x] = BLACK;
                 t[p] = BLACK;
                 let mut whites = Vec::new();
-                border |= self.cut_off(&t, tried, &mut whites, &mut walls);
+                let reached = self.cut_off(&t, tried, &mut whites, &mut walls);
+                border.add(&whites, reached);
                 for &c in &whites {
                     push_once(&mut any, c);
                 }
@@ -420,7 +454,7 @@ impl Heyawake {
         if whites.is_empty() {
             return [vec![0], vec![], vec![]];
         }
-        [vec![i32::from(border)], ints(&whites), ints(&walls)]
+        [vec![border.told()], ints(&whites), ints(&walls)]
     }
 
     /// What white cells cut apart already shut in, as `shut_in` tells.

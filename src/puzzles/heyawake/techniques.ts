@@ -433,7 +433,8 @@ const roomPlacement = compiled(
 
 /**
  * Words telling which white cells are cut off and what shuts them in, from facts as
- * `[[whether they reach the border], white cells, black cells around them]`, the white cells
+ * `[[whether the border closes them in: 0 not, 1 all, 2 some of those each try shuts in], white
+ * cells, black cells around them]`, the white cells
  * labeled `C` and the black cells not among `around` labeled `D`. `around` gives the labels of
  * black cells the text names already, in the order to tell them.
  */
@@ -443,7 +444,7 @@ function shutIn([[border], whites, walls]: number[][], around: [string, number[]
   const labels = [...known.map(([label]) => label), ...(others.length > 0 ? [wall] : [])];
   const by = border
     ? labels.length > 0
-      ? ` ${labels.join("・")} と盤面の端`
+      ? ` ${labels.join("・")} ${border === 2 ? "や" : "と"}盤面の端`
       : "盤面の端"
     : ` ${labels.length > 1 ? `${labels.slice(0, -1).join("・")} と ${labels[labels.length - 1]}` : labels[0]} `;
   return {
