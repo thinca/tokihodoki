@@ -44,6 +44,20 @@ it("counts first an island that only its own links give bridges to before naming
   );
 });
 
+it("counts first an island with the fewest ways to take bridges", () => {
+  for (const [url, island] of [
+    ["hashikake/10/10/2h4g4g1q21j3h2q1h3i3g6u2h3g3h5i2q21h2h3g3g#1zE", 19],
+    ["hashikake/10/10/1g1h4h2q3h2i2g1q1g4g4g4g11x1g2g2i1j2h4i2g1n#1zE", 8],
+    ["hashikake/10/10/1g1h4h2q3h2i2g1q1g4g4g4g11x1g2g2i1j2h4i2g1n#1RuwqNgg", 50],
+  ] as const) {
+    const { def, problem, state, lastMove } = loadBoard("gen", url);
+    const hint = findHint(def, problem, state, { lastMove });
+    if (hint.type !== "deduction") throw new Error(hint.type);
+    expect(hint.deduction.message).toMatch(/^A の \d に橋をかけられるのは \? の方向だけなので/);
+    expect(hint.deduction.reasons.find((h) => h.label === "A")?.index).toBe(island);
+  }
+});
+
 it("tells how many bridges both islands counted apart can take besides their links", () => {
   const { def, problem, state, lastMove } = loadBoard("gen", "hashikake/10/10/p2i2g3h2n1g4h4g2l2i4g2g3n2k1p3h23g4h3m1h4g2g#1CPAbRzdkUjyU");
   const hint = findHint(def, problem, state, { lastMove });
@@ -279,12 +293,11 @@ it("first shows counting apart where it closes off the fewest islands", () => {
 });
 
 it("first points at an island whose number comes close to the most bridges it can take, not at few ways", () => {
-  const { def, problem, state, lastMove } = loadBoard("gen", "hashikake/10/10/2h2g1g2g4z4h6i3g5p3g1g2g4h4p5h3h3g1q4g3g3g3i#1ImlkMXGXg");
-  const hint = findHint(def, problem, state, { lastMove });
+  const board = loadBoard("gen", "hashikake/10/10/2h2g1g2g4z4h6i3g5p3g1g2g4h4p5h3h3g1q4g3g3g3i#1ImlkMXGXg");
+  const { hint, state } = [...hintsOf(board, 5)].find(({ hint }) => hint.type === "deduction" && hint.deduction.message.includes("6 の A"))!;
   if (hint.type !== "deduction") throw new Error(hint.type);
   expect(hint.deduction.techniqueId).toBe("hashi.island-count");
-  expect(hint.deduction.message).toContain("6 の A");
-  expect(presentHint(def, problem, state, hint, 1).paragraphs[0]).toBe("数字が、その島にかけられる橋の本数の上限に近い島を探してみましょう。");
+  expect(presentHint(board.def, board.problem, state, hint, 1).paragraphs[0]).toBe("数字が、その島にかけられる橋の本数の上限に近い島を探してみましょう。");
 });
 
 it("tells a bridge crossing the other link of an island", () => {

@@ -264,7 +264,8 @@ fn members(group: &[usize], of: &[usize]) -> Vec<usize> {
 /// and the bridges crossing links without one, then the links that take no more than they need]; the links of an island that need bridges come in
 /// one, as counting the island tells them at once. A count naming as a reason an island that its
 /// own count gives bridges to from no other island waits for that count, as a player reading that
-/// island sees its bridges at once.
+/// island sees its bridges at once. Islands that can take bridges along the counted links alone come
+/// first, as a player sees their bridges at a glance, before those weighing the most other links take.
 fn island_count(p: &Hashi, s: &State) -> Vec<Raw> {
     let e = &s.edges;
     let groups: Vec<Vec<(usize, i32, i32)>> = (0..p.clues.len()).map(|i| p.needs(e, i, |l| p.most(e, l))).collect();
@@ -313,7 +314,8 @@ fn island_count(p: &Hashi, s: &State) -> Vec<Raw> {
                     links.push(c);
                 }
             }
-            found.push(Raw {
+            let elsewhere = p.links_of[i].iter().any(|&m| !counted.contains(&m) && p.most(e, m) > 0);
+            found.push((elsewhere, Raw {
                 changes: group.iter().flat_map(|&(m, need, _)| p.up_to(e, m, need)).collect(),
                 reasons: p.decided(e, links),
                 facts: vec![
@@ -332,10 +334,11 @@ fn island_count(p: &Hashi, s: &State) -> Vec<Raw> {
                     ints(&crossing),
                     group.iter().filter(|&&(m, need, _)| p.most(e, m) == need).map(|g| g.0 as i32).collect(),
                 ],
-            });
+            }));
         }
     }
-    found
+    found.sort_by_key(|&(elsewhere, _)| elsewhere);
+    found.into_iter().map(|(_, raw)| raw).collect()
 }
 
 /// facts: [[link], the islands of the group]
