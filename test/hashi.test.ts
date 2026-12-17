@@ -351,3 +351,12 @@ it.each([
   expect(`${at(from)}-${at(to)}`).toBe(closing);
   expect(change.value).toBe(NONE);
 });
+
+it("tells in one step both bridges of a link a step found again with fewer steps before it puts", () => {
+  const { def, problem, state, lastMove } = loadBoard("gen", "hashikake/10/10/g2i3i31i2i2r1i2h3p32i5i3p2k1h2g1i5g4h3p#1aNb8MqLip4xk");
+  const hint = findHint(def, problem, state, { lastMove });
+  if (hint.type !== "hypothesis") throw new Error(hint.type);
+  const { steps } = hint.hypothesis;
+  expect(steps.map((s) => s.changes.length)).toEqual([1, 2, 1, 2]);
+  expect(steps.some((s, i) => i > 0 && s.message === steps[i - 1].message)).toBe(false);
+});

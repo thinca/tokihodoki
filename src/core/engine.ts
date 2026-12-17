@@ -590,7 +590,11 @@ function withObviousSteps<P extends Problem>(def: PuzzleDefinition<P>, problem: 
     if (!again) return hypothesis;
     if (again.changes.length === 0) continue;
     for (const ch of again.changes) board[ch.layer][ch.index] = ch.value;
-    kept.push(again);
+    const last = kept.at(-1);
+    // Found again on fewer steps before it, a step may tell all of what the next one puts, as a
+    // bridge it put one of where it was found that now has to take two.
+    if (last && last.techniqueId === again.techniqueId && last.message === again.message) kept[kept.length - 1] = { ...last, changes: [...last.changes, ...again.changes] };
+    else kept.push(again);
     broken = def.findContradiction(problem, board);
     follow(again.changes);
   }
