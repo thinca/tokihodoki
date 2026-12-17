@@ -104,8 +104,8 @@ export function wordingProblems(text: string, few: number): string[] {
 /** Quantifiers for three or more told of a label naming no more than two places. */
 export function labelCountProblems(text: string, highlights: { label?: string }[]): string[] {
   const sizes = new Map<string, number>();
-  for (const h of highlights) if (h.label && /^[A-Z]$/.test(h.label)) sizes.set(h.label, (sizes.get(h.label) ?? 0) + 1);
+  for (const h of highlights) if (h.label && /^[A-Z?]$/.test(h.label)) sizes.set(h.label, (sizes.get(h.label) ?? 0) + 1);
   return [...sizes]
-    .filter(([label, size]) => size <= 2 && new RegExp(`残りの ${label} は|${label} のどれか|${label} は(すべて|どれも)`).test(text))
+    .filter(([label, size]) => size <= 2 && new RegExp(`残りの ${label} は|${label} のどれか|${label} は(すべて|どれも)|どの ${label}`.replaceAll("?", "\\?")).test(text))
     .map(([label, size]) => `${label} of ${size}, told as many: ${text}`);
 }

@@ -48,9 +48,9 @@ function needsOf(raw: RawDeduction): Map<number, number> {
   return needs;
 }
 
-/** A count of bridges to go before "の橋が必要です". */
-function bridgeCount(count: number): string {
-  return count >= 2 ? " 2 本" : "少なくとも 1 本";
+/** A count of bridges to go before "の橋が必要です"; `exact` when the link can take no more than that. */
+function bridgeCount(count: number, exact = false): string {
+  return count >= 2 ? " 2 本" : exact ? " 1 本" : "少なくとも 1 本";
 }
 
 /** Why the link needs bridges, from the most the other links of the island can take, ending in a noun to go before "なので". */
@@ -88,7 +88,7 @@ const islandCount = compiled(
     difficulty: 2,
   },
   (problem, raw, lookFor) => {
-    const [[island, , need, others, links, alike, exact], reached, rest, ones, crossing] = raw.facts;
+    const [[island, , need, others, links, alike, exact], reached, rest, ones, crossing, full] = raw.facts;
     const clue = clueOf(problem, island);
     const each = links > 1;
     const limits = [
@@ -115,8 +115,8 @@ const islandCount = compiled(
       message: !each
         ? conclude(fromOthers(clue, others), `? には${needed(need, exact === 1 && clue === 1)}`)
         : alike
-          ? conclude(`A の ${clue} に、どの ? についても、それ以外の方向からかけられる橋は多くても ${others} 本`, `? にはそれぞれ${needed(need, exact === 1 && clue === 1)}`)
-          : `${why}A の ${clue} に、それぞれの ? 以外の方向からかけられる橋を数えると、数字に足りない分を ? にかけるしかないので、${[...needsOf(raw)].map(([link, count]) => `A から${wayFrom(problem, island, link)}の ? には${bridgeCount(count)}`).join("、")}の橋が必要です`,
+          ? conclude(`${clue} の A では、${links === 2 ? "どちらの" : "どの"} ? についても、それ以外の方向からかけられる橋は多くても ${others} 本`, `? にはそれぞれ${needed(need, exact === 1 && clue === 1)}`)
+          : `${why}A の ${clue} に、それぞれの ? 以外の方向からかけられる橋を数えると、数字に足りない分を ? にかけるしかないので、${[...needsOf(raw)].map(([link, count]) => `A から${wayFrom(problem, island, link)}の ? には${bridgeCount(count, full.includes(link))}`).join("、")}の橋が必要です`,
     };
   },
 );
@@ -188,7 +188,7 @@ const countApart = compiled(
     difficulty: 5,
   },
   (problem, raw, lookFor) => {
-    const [[island, , need, others, cap, exact], capped, closed, far] = raw.facts;
+    const [[island, , need, others, cap, exact], capped, closed, far, farOthers] = raw.facts;
     const clue = clueOf(problem, island);
     const joined = closed.filter((c) => !far.includes(c));
     const joinedLabel = joined.length > 0 ? "C" : "";
@@ -208,6 +208,11 @@ const countApart = compiled(
     const group = single
       ? `${closedLabels.length === 1 ? "A と " : "A、"}${closedLabels.join(" と ")} の島`
       : `A と、${closedLabels.join(" と ")} のうちそれでつながる島`;
+    const fromOthersOfBoth = farOthers.every((o) => o === others)
+      ? `${both}に、それぞれ ? 以外の方向からかけられる橋は多くても ${others} 本なので`
+      : far.length === 1 && farOthers.length === 1
+        ? `A の ${clue} に ? 以外の方向からかけられる橋は多くても ${others} 本、${farLabel} の ${clueOf(problem, far[0])} には多くても ${farOthers[0]} 本なので`
+        : `${both}に、それぞれ ? 以外の方向からかけられる橋を数えると、数字に足りない分を ? にかけるしかないので`;
     const isolates = `${group}の数字がどれも満たされて、そのまとまりが孤立してしまうので`;
     const look =
       cap !== 1
@@ -230,7 +235,7 @@ const countApart = compiled(
       ],
       guide: `B ${single ? "" : "のそれぞれ"}に何本かけると、${group}が孤立してしまうか考えて、${both ? `${both}に、それぞれ ` : `A の ${clue} に `}? 以外の方向から何本の橋をかけられるか数えてみましょう`,
       message: both
-        ? `${why}。そのため、${both}に、それぞれ ? 以外の方向からかけられる橋を数えると、数字に足りない分を ? にかけるしかないので、${eachNeeds}`
+        ? `${why}。そのため、${fromOthersOfBoth}、${eachNeeds}`
         : `${why}。そのため ${fromOthers(clue, others)}なので、? には${needed(need, exact === 1 && clue === 1)}`,
       tellsValue: true,
     };

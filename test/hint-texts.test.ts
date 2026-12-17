@@ -65,7 +65,7 @@ describe.each(boards())("hints on $name", (board) => {
   });
 
   // Sudoku still tells a digit to go in 「A のどれか」 of two cells.
-  it.runIf(board.def.id === "heyawake")("word how many places a label names as many as it draws", () => {
+  it.runIf(board.def.id === "heyawake" || board.def.id === "hashi")("word how many places a label names as many as it draws", () => {
     const problems = views.flatMap(({ view }) => [view.title, ...view.paragraphs].flatMap((t) => labelCountProblems(plainText(board.def, t), view.highlights)));
     expect([...new Set(problems)]).toEqual([]);
   });

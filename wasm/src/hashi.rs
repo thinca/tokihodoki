@@ -253,7 +253,7 @@ fn members(group: &[usize], of: &[usize]) -> Vec<usize> {
 /// facts: [[island, link, need, others, links, whether they all need as many, whether none of them
 /// takes more than it needs], then what keeps the other links from two bridges: islands with their
 /// numbers reached, islands with one bridge left beside those they have, islands of 1 with none yet,
-/// and the bridges crossing links without one]; the links of an island that need bridges come in
+/// and the bridges crossing links without one, then the links that take no more than they need]; the links of an island that need bridges come in
 /// one, as counting the island tells them at once.
 fn island_count(p: &Hashi, s: &State) -> Vec<Raw> {
     let e = &s.edges;
@@ -311,6 +311,7 @@ fn island_count(p: &Hashi, s: &State) -> Vec<Raw> {
                     ints(&rest),
                     ints(&ones),
                     ints(&crossing),
+                    group.iter().filter(|&&(m, need, _)| p.most(e, m) == need).map(|g| g.0 as i32).collect(),
                 ],
             });
         }
@@ -360,7 +361,8 @@ fn isolating(p: &Hashi, s: &State) -> Vec<Raw> {
 /// facts: [[island, link, need, others, the most each capped link takes or -1 if they differ, whether
 /// the link takes no more than it needs], the capped links, the islands besides the island that the
 /// capped links would close off, the islands at the other ends of the capped links where counting
-/// with the same caps gives bridges too]
+/// with the same caps gives bridges too, and for each link they need bridges on, the most the other
+/// links of its island take]
 fn count_apart(p: &Hashi, s: &State) -> Vec<Raw> {
     let e = &s.edges;
     let group = p.drawn_groups(e);
@@ -392,10 +394,11 @@ fn count_apart(p: &Hashi, s: &State) -> Vec<Raw> {
             around.extend(&closed);
             let mut changes = p.up_to(e, l, need);
             let mut far: Vec<usize> = Vec::new();
+            let mut far_others: Vec<i32> = Vec::new();
             for &m in &capped {
                 let j = p.other_end(m, i);
                 let plain_j = p.needs(e, j, |k| p.most(e, k));
-                for (k, need_j, _) in p.needs(e, j, |k| if capped.contains(&k) { p.most_apart(e, k, &group) } else { p.most(e, k) }) {
+                for (k, need_j, others_j) in p.needs(e, j, |k| if capped.contains(&k) { p.most_apart(e, k, &group) } else { p.most(e, k) }) {
                     if capped.contains(&k) || plain_j.iter().find(|n| n.0 == k).map_or(0, |n| n.1) >= need_j {
                         continue;
                     }
@@ -407,12 +410,13 @@ fn count_apart(p: &Hashi, s: &State) -> Vec<Raw> {
                     if !far.contains(&j) {
                         far.push(j);
                     }
+                    far_others.push(others_j);
                 }
             }
             found.push(Raw {
                 changes,
                 reasons: p.decided(e, p.links_among(&around)),
-                facts: vec![vec![i as i32, l as i32, need, others, cap, i32::from(p.most(e, l) == need)], ints(&capped), ints(&closed), ints(&far)],
+                facts: vec![vec![i as i32, l as i32, need, others, cap, i32::from(p.most(e, l) == need)], ints(&capped), ints(&closed), ints(&far), far_others],
             });
         }
     }
