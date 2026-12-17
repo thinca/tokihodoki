@@ -475,9 +475,11 @@ function detectContradiction<P extends Problem>(def: PuzzleDefinition<P>, proble
 /**
  * `step` as found on `state`, with only the changes still to be made, or null if nothing finds
  * them there. Found again, the deduction tells its reasons as they stand without the steps left
- * out: a cell they made white may be undecided again. When its own technique no longer finds the
- * changes, another may, as a player would see them another way: a cell left undecided may still
- * be shaded by the rule against white runs through three rooms.
+ * out: a cell they made white may be undecided again. An easier technique finding the changes
+ * there tells them, as a player would see them the easier way once the steps left out are gone:
+ * a cell the wall of pairs whitened may now just cut off a white cell. When its own technique no
+ * longer finds the changes, another may, as a player would see them another way: a cell left
+ * undecided may still be shaded by the rule against white runs through three rooms.
  */
 function rederive<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, step: Deduction): Deduction | null {
   const pending = step.changes.filter((ch) => state[ch.layer][ch.index] !== ch.value);
@@ -490,7 +492,9 @@ function rederive<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state
   }
   const key = (ch: Change) => `${ch.layer}:${ch.index}:${ch.value}`;
   const own = def.techniques.find((t) => t.id === step.techniqueId);
-  for (const technique of [...(own ? [own] : []), ...sortedTechniques(def).filter((t) => t !== own)]) {
+  const sorted = sortedTechniques(def);
+  const easier = own ? sorted.filter((t) => t.difficulty < own.difficulty) : [];
+  for (const technique of [...easier, ...(own ? [own] : []), ...sorted.filter((t) => t !== own && !easier.includes(t))]) {
     const found = new Set<string>();
     for (const deduction of technique.find(problem, state)) {
       const keys = new Set(deduction.changes.map(key));

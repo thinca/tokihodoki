@@ -443,6 +443,21 @@ it("tells where each way of a room puts its black cells and what ? becomes", () 
   expect(views.map((view) => view.highlights.filter((h) => h.label === "B").map((h) => h.index))).toEqual([[2], [3]]);
 });
 
+it("tells a step of an assumption by the easiest technique deciding it on the board the replay shows", () => {
+  const stepTechniques = (url: string) => {
+    const { def, problem, state, lastMove } = loadBoard("gen", url);
+    const hint = findHint(def, problem, state, { lastMove });
+    if (hint.type !== "hypothesis") throw new Error(hint.type);
+    return hint.hypothesis.steps.map((step) => step.techniqueId);
+  };
+  expect(stepTechniques("heyawake/8/8/hca2qmllda0003sfs0060rvgg12g3g332g0g#1BfHHdqc9bbEfKJR9V")).toEqual([
+    "heyawake.adjacent",
+    "heyawake.connectivity",
+    "heyawake.three-rooms",
+  ]);
+  expect(stepTechniques("heyawake/8/8/hca2qmllda0003sfs0060rvgg12g3g332g0g#1k-WGqNm6wpW_7Dow9")).toEqual(["heyawake.adjacent", "heyawake.room-needs-all"]);
+});
+
 it("first tells what to look for in the shape the hint points at", () => {
   const firstLevel = (url: string, techniqueId: string) => {
     const { def, problem, state, lastMove } = loadBoard("gen", url);
