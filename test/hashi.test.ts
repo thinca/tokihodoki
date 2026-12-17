@@ -14,6 +14,21 @@ it("tells every link of an island that counting gives bridges to in one hint", (
   expect(four.message).toBe("A の 4 に、どの ? についても、それ以外の方向からかけられる橋は多くても 2 本です。そのため ? にはそれぞれ 2 本の橋が必要です");
 });
 
+it("tells the count of bridges a link can take no more of than it needs", () => {
+  const def = findPuzzleByPzprId("hashikake")!;
+  const blank = [-1, -1, -1];
+  const messages = (clues: number[], id: string) => {
+    const problem = createHashiProblem(new Grid(3, 3), clues);
+    return [...def.techniques.find((t) => t.id === id)!.find(problem, def.createState(problem))].map((d) => d.message);
+  };
+  expect(messages([1, -1, 2, ...blank, -1, -1, 1], "hashi.island-count")).toContain(
+    "A の 1 に橋をかけられるのは ? の方向だけです。そのため ? にはちょうど 1 本の橋が必要です",
+  );
+  expect(messages([1, -1, 1, ...blank, 2, -1, 2], "hashi.count-apart")).toContain(
+    "B に 1 本でも橋をかけると、そこでつながる島の数字がどれも満たされて孤立してしまうので、B には橋をかけられません。そのため A の 1 に橋をかけられるのは ? の方向だけです。? にはちょうど 1 本の橋が必要です",
+  );
+});
+
 it("crosses out only links without bridges on a right click", () => {
   const def = findPuzzleByPzprId("hashikake")!;
   const problem = def.decode(parsePzprUrl("hashikake/7/7/i2h1m4h6g3h2n2i2m3g3g2g")!) as HashiProblem;

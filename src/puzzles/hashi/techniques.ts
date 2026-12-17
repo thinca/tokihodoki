@@ -33,9 +33,9 @@ function linkHighlights(links: Iterable<number>, role: Highlight["role"]): Highl
   return [...links].map((l) => ({ kind: "edge", index: firstOf(l), role }));
 }
 
-/** What the link needs, after "? には". */
-function needed(count: number): string {
-  return count >= 2 ? " 2 本の橋が必要です" : "少なくとも 1 本の橋が必要です";
+/** What the link needs, after "? には"; `exact` when it can take no more than that. */
+function needed(count: number, exact: boolean): string {
+  return count >= 2 ? " 2 本の橋が必要です" : exact ? "ちょうど 1 本の橋が必要です" : "少なくとも 1 本の橋が必要です";
 }
 
 /** Why the link needs bridges, from the most the other links of the island can take. */
@@ -55,7 +55,7 @@ const islandCount = compiled(
     difficulty: 2,
   },
   (problem, raw, lookFor) => {
-    const [[island, , need, others, links, alike], capped] = raw.facts;
+    const [[island, , need, others, links, alike, exact], capped] = raw.facts;
     const clue = clueOf(problem, island);
     const each = links > 1;
     const limited = capped.length > 0 ? "B の数字で本数が限られるため、" : "";
@@ -64,9 +64,9 @@ const islandCount = compiled(
       reasons: [...labeled("A", islandHighlights(problem, [island], "reason")), ...labeled("B", islandHighlights(problem, capped, "reason")), ...reasonsOf(raw)],
       guide: `A の ${clue} に、${each ? "それぞれの " : ""}? 以外の方向から${capped.length > 0 ? "（B の数字も考えて）" : ""}何本の橋をかけられるか数えてみましょう`,
       message: !each
-        ? `${limited}${fromOthers(clue, others)}。そのため ? には${needed(need)}`
+        ? `${limited}${fromOthers(clue, others)}。そのため ? には${needed(need, exact === 1)}`
         : alike
-          ? `${limited}A の ${clue} に、どの ? についても、それ以外の方向からかけられる橋は多くても ${others} 本です。そのため ? にはそれぞれ${needed(need)}`
+          ? `${limited}A の ${clue} に、どの ? についても、それ以外の方向からかけられる橋は多くても ${others} 本です。そのため ? にはそれぞれ${needed(need, exact === 1)}`
           : `${limited}A の ${clue} に、それぞれの ? 以外の方向からかけられる橋を数えると、数字に足りない分を ? にかけるしかありません。? には盤面に示した本数の橋が必要です`,
     };
   },
@@ -138,7 +138,7 @@ const countApart = compiled(
     difficulty: 5,
   },
   (problem, raw, lookFor) => {
-    const [[island, , need, others, cap], capped] = raw.facts;
+    const [[island, , need, others, cap, exact], capped] = raw.facts;
     const clue = clueOf(problem, island);
     const why =
       cap === 0
@@ -150,7 +150,7 @@ const countApart = compiled(
       pointers: pointTo(lookFor, islandHighlights(problem, [island], "focus"), "枠で囲んだ島に、どの方向から何本の橋をかけられるか考えてみましょう。"),
       reasons: [...labeled("A", islandHighlights(problem, [island], "reason")), ...labeled("B", linkHighlights(capped, "reason")), ...reasonsOf(raw)],
       guide: `B に何本までかけると島が孤立してしまうか考えて、A の ${clue} に ? 以外の方向から何本の橋をかけられるか数えてみましょう`,
-      message: `${why}。そのため ${fromOthers(clue, others)}。? には${needed(need)}`,
+      message: `${why}。そのため ${fromOthers(clue, others)}。? には${needed(need, exact === 1)}`,
     };
   },
 );

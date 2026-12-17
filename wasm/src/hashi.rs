@@ -246,7 +246,8 @@ fn members(group: &[usize], of: &[usize]) -> Vec<usize> {
     (0..group.len()).filter(|&i| of.contains(&group[i])).collect()
 }
 
-/// facts: [[island, link, need, others, links, whether they all need as many], islands whose
+/// facts: [[island, link, need, others, links, whether they all need as many, whether none of them
+/// takes more than it needs], islands whose
 /// numbers cap the other links]; the links of an island that need bridges come in one, as counting
 /// the island tells them at once.
 fn island_count(p: &Hashi, s: &State) -> Vec<Raw> {
@@ -269,7 +270,18 @@ fn island_count(p: &Hashi, s: &State) -> Vec<Raw> {
             found.push(Raw {
                 changes: group.iter().flat_map(|&(m, need, _)| p.up_to(e, m, need)).collect(),
                 reasons: p.decided(e, p.links_among(&around)),
-                facts: vec![vec![i as i32, l as i32, need, others, group.len() as i32, i32::from(group.iter().all(|g| g.1 == need && g.2 == others))], ints(&capped)],
+                facts: vec![
+                    vec![
+                        i as i32,
+                        l as i32,
+                        need,
+                        others,
+                        group.len() as i32,
+                        i32::from(group.iter().all(|g| g.1 == need && g.2 == others)),
+                        i32::from(group.iter().all(|&(m, need, _)| p.most(e, m) == need)),
+                    ],
+                    ints(&capped),
+                ],
             });
         }
     }
@@ -315,7 +327,8 @@ fn isolating(p: &Hashi, s: &State) -> Vec<Raw> {
     found
 }
 
-/// facts: [[island, link, need, others, the most each capped link takes or -1 if they differ], the capped links]
+/// facts: [[island, link, need, others, the most each capped link takes or -1 if they differ, whether
+/// the link takes no more than it needs], the capped links]
 fn count_apart(p: &Hashi, s: &State) -> Vec<Raw> {
     let e = &s.edges;
     let group = p.drawn_groups(e);
@@ -339,7 +352,7 @@ fn count_apart(p: &Hashi, s: &State) -> Vec<Raw> {
             found.push(Raw {
                 changes,
                 reasons: p.decided(e, p.links_among(&around)),
-                facts: vec![vec![i as i32, l as i32, need, others, cap], ints(&capped)],
+                facts: vec![vec![i as i32, l as i32, need, others, cap, i32::from(p.most(e, l) == need)], ints(&capped)],
             });
         }
     }
