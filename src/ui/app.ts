@@ -304,15 +304,17 @@ export class App {
       e.preventDefault();
       if (this.load(input.value)) input.value = "";
     });
-    // Pasting is all there is to do with the field, so a puzzle pasted opens at once; on phones
-    // this spares the button the narrow header has no room for. Not the paste event: keyboards on
-    // phones paste from their clipboard bar as text input, without one. Text typed one character at
-    // a time may read as a puzzle before it is complete, so it waits for the Go key.
+    // Pasting is all there is to do with the field, so text pasted is loaded at once, telling why
+    // when it does not open. Not the paste event: keyboards on phones paste from their clipboard
+    // bar as text input, without one. Text typed one character at a time may read as a puzzle
+    // before it is complete, so it waits for Enter; other text put in at once opens only as a puzzle.
     input.addEventListener("input", (e) => {
       const { inputType, data } = e as InputEvent;
-      const bulk = inputType === "insertFromPaste" || inputType === "insertFromDrop" || inputType === "insertReplacementText" || (data?.length ?? 0) > 1;
+      const pasted = inputType === "insertFromPaste" || inputType === "insertFromDrop";
+      const bulk = pasted || inputType === "insertReplacementText" || (data?.length ?? 0) > 1;
       const url = bulk && parsePzprUrl(sudokuQueryFromText(input.value) ?? input.value);
-      if (!url || !findPuzzleByPzprId(url.pid)) return;
+      const opens = url && findPuzzleByPzprId(url.pid);
+      if (!opens && !(pasted && input.value.trim() !== "")) return;
       if (this.load(input.value)) input.value = "";
       input.blur();
     });

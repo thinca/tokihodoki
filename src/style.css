@@ -880,11 +880,6 @@ p.technique-source {
     min-width: 0;
   }
 
-  /* A pasted puzzle opens by itself, and the keyboard's Go key loads typed text. */
-  #btn-import {
-    display: none;
-  }
-
   #sample-select {
     order: 1;
     flex-basis: 100%;
