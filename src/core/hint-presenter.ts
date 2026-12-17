@@ -1,5 +1,5 @@
 import { highlightsOfChanges, type Hint } from "./engine.ts";
-import { TECHNIQUE_KIND_LABELS, cloneState, type BoardState, type Change, type ContradictionCase, type Deduction, type Highlight, type HintPointer, type Layer, type Problem, type PuzzleDefinition, type Technique } from "./types.ts";
+import { TECHNIQUE_KIND_LABELS, cloneState, type BoardState, type Change, type Contradiction, type ContradictionCase, type Deduction, type Highlight, type HintPointer, type Layer, type Problem, type PuzzleDefinition, type Technique } from "./types.ts";
 
 /** A technique named in a hint, whose description the player may open there. */
 export interface TechniqueRef {
@@ -73,9 +73,34 @@ function caseParagraph(c: ContradictionCase, index: number, count: number): stri
   return count === 1 ? `${c.message}${mark}。` : `置き方 ${index + 1}${mark}: ${c.message}。`;
 }
 
+/** Labels the first error, unless the puzzle has labeled the places its message points at itself. */
 function labelFirstError(highlights: Highlight[]): Highlight[] {
+  if (highlights.some((h) => h.role === "error" && h.label === CONTRADICTION_LABEL)) return highlights;
   const first = highlights.findIndex((h) => h.role === "error");
   return highlights.map((h, i) => (i === first ? { ...h, label: CONTRADICTION_LABEL } : h));
+}
+
+/** Renames the letters of the contradiction that the step shown with it already uses, in its message as well. */
+function relabelApart(contradiction: Contradiction, shownWith: Highlight[]): Contradiction {
+  const taken = new Set(shownWith.flatMap((h) => (h.label ? [h.label] : [])));
+  const own = [...new Set(contradiction.highlights.flatMap((h) => (h.label && /^[A-Z]$/.test(h.label) ? [h.label] : [])))];
+  const clashing = own.filter((l) => taken.has(l));
+  if (clashing.length === 0) return contradiction;
+  const used = new Set([...taken, ...own]);
+  const renamed = new Map<string, string>();
+  let code = "A".charCodeAt(0);
+  for (const l of clashing) {
+    while (used.has(String.fromCharCode(code))) code++;
+    const name = String.fromCharCode(code);
+    used.add(name);
+    renamed.set(l, name);
+  }
+  const rename = (label: string) => renamed.get(label) ?? label;
+  return {
+    ...contradiction,
+    message: contradiction.message.replace(new RegExp(`(?<![A-Za-z])(${clashing.join("|")})(?![A-Za-z])`, "g"), rename),
+    highlights: contradiction.highlights.map((h) => (h.label ? { ...h, label: rename(h.label) } : h)),
+  };
 }
 
 /**
@@ -246,7 +271,7 @@ export function presentHint(
     }
     case "hypothesis": {
       const { hypothesis } = hint;
-      const { assumption, steps, contradiction, conclusion } = hypothesis;
+      const { assumption, steps, conclusion } = hypothesis;
       const assumed = labelAll(highlightsOfChanges([assumption], "assume"), ASSUMPTION_LABEL);
       const reason = def.describeAssumption?.(problem, state, assumption) ?? null;
       if (level <= 1) {
@@ -276,7 +301,7 @@ export function presentHint(
       }
       // A contradiction that every way something can go breaks a rule is checked way by way, as
       // further steps after the deductions.
-      const cases = contradiction.cases ?? [];
+      const cases = hypothesis.contradiction.cases ?? [];
       const total = steps.length + cases.length;
       const shown = Math.min(step ?? total, total);
       const played = Math.min(shown, steps.length);
@@ -290,13 +315,14 @@ export function presentHint(
       const reached = played === steps.length;
       const finished = shown === total;
       const paragraphs: HintText[] = [`${ASSUMPTION_LABEL} を${describe(def, assumption.layer, assumption.value)}と仮定した場合の盤面です。`];
+      const lastTargets = last ? targetsOf(last) : [];
+      const contradiction = relabelApart(hypothesis.contradiction, [...(last?.reasons ?? []), ...lastTargets]);
       const lastTechnique = last && techniqueOf(def, last);
       if (last) paragraphs.push([`${played} 手目`, ...(lastTechnique ? ["（", ...named(lastTechnique), "）"] : []), `: ${last.message}。`]);
       const marked = contradiction.highlights.some((h) => h.role === "error");
       if (reached && (cases.length === 0 || shownCase)) paragraphs.push(`矛盾${marked && !shownCase ? `（盤面の ${CONTRADICTION_LABEL}）` : ""}: ${contradiction.message}`);
       if (shownCase) paragraphs.push(caseParagraph(shownCase, caseIndex, cases.length));
       if (finished) paragraphs.push(`したがって、${ASSUMPTION_LABEL} は${describe(def, conclusion[0].layer, conclusion[0].value)}に決まります。`);
-      const lastTargets = last ? targetsOf(last) : [];
       const contradictionHighlights = shownCase
         ? [...contradiction.highlights.map((h) => ({ ...h, role: "focus" as const })), ...labelFirstError(shownCase.highlights)]
         : reached && cases.length === 0

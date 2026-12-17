@@ -1,7 +1,7 @@
 import { Grid, type Segment } from "../../core/grid.ts";
 import type { BoardState, CheckResult, Contradiction, Highlight, InputAction, InputContext, InputHandler, PuzzleDefinition } from "../../core/types.ts";
 import { nativeSearch } from "../../core/native.ts";
-import { answerClass, cellHighlights } from "../common.ts";
+import { answerClass, cellHighlights, labeled } from "../common.ts";
 import {
   BRIDGE,
   NONE,
@@ -44,13 +44,25 @@ function cutOff(group: number[]): number[] | null {
   return group.flatMap((g, i) => (g === smallest ? [i] : []));
 }
 
-const CONTRADICTION_MESSAGES = ["橋が交差しています。", "島にかかる橋が数字より多くなっています。", "島に数字の数だけ橋をかけられません。", "ほかの島とつながれない島があります。"];
-
 /** The rule the board breaks, as the compiled engine finds it, with the links or islands where. */
 function findContradiction(problem: HashiProblem, state: BoardState): Contradiction | null {
   const [rule, ...at] = engineOf(problem).brokenBy(Uint8Array.from(state.edges));
-  if (rule === undefined) return null;
-  return { message: CONTRADICTION_MESSAGES[rule], highlights: rule === 0 ? linkErrors(at) : islandErrors(problem, at) };
+  switch (rule) {
+    case undefined:
+      return null;
+    case 0:
+      return { message: "橋が交差しています。", highlights: linkErrors(at) };
+    case 1:
+      return { message: "島にかかる橋が数字より多くなっています。", highlights: islandErrors(problem, at) };
+    case 2: {
+      const [short, ...capping] = at;
+      return {
+        message: `${capping.length > 0 ? "A の数字で本数が限られるため、" : ""}! の島に数字の数だけ橋をかけられません。`,
+        highlights: [...labeled("!", islandErrors(problem, [short])), ...labeled("A", cellHighlights(capping.map((i) => problem.islands[i]), "reason"))],
+      };
+    }
+  }
+  return { message: `! の島${at.length > 1 ? "のまとまり" : ""}は、ほかの島とつながれません。`, highlights: labeled("!", islandErrors(problem, at)) };
 }
 
 function check(problem: HashiProblem, state: BoardState): CheckResult {

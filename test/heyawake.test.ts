@@ -307,6 +307,15 @@ it("goes through the ways a room placement rules out", () => {
   expect(presentHint(heyawake as never, problem, state, hint as never, 4, 1).paragraphs[0]).toBe("白マスが分断されてしまいます（盤面の !）。");
 });
 
+it("names the room a contradiction of its number is about by !", () => {
+  const grid = new Grid(3, 1);
+  const problem = createHeyawakeProblem(grid, new Set(), [1]);
+  const contradiction = heyawake.findContradiction(problem, { cells: [WHITE, WHITE, WHITE], edges: [], notes: [] })!;
+  expect(contradiction.message).toBe("! の部屋に数字の数だけ黒マスを置けません。");
+  expect(contradiction.highlights.filter((h) => h.role === "error")).toHaveLength(3);
+  expect(contradiction.highlights.filter((h) => h.label === "!")).toHaveLength(1);
+});
+
 function chosenHint(url: string, board: string) {
   const problem = heyawake.decode(parsePzprUrl(url)!);
   const state = decodeBoard(heyawake, problem, board)!;

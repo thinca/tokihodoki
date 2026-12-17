@@ -34,13 +34,15 @@ function findContradiction(problem: HeyawakeProblem, state: BoardState): Contrad
   if (!found) return null;
   const [[rule, ...numbers], ...facts] = found;
   const roomCells = () => cellHighlights(problem.rooms[numbers[0]].cells, "error");
+  // One label names the room, where one on each of its cells would cover it.
+  const namedRoom = () => roomCells().map((h, i) => (i === 0 ? { ...h, label: "!" } : h));
   switch (rule) {
     case 0:
       return { message: "黒マスが隣り合っています。", highlights: cellHighlights(numbers, "error") };
     case 1:
-      return { message: "部屋の黒マスが数字より多くなっています。", highlights: roomCells() };
+      return { message: "! の部屋の黒マスが数字より多くなっています。", highlights: namedRoom() };
     case 2:
-      return { message: "部屋に数字の数だけ黒マスを置けません。", highlights: roomCells() };
+      return { message: "! の部屋に数字の数だけ黒マスを置けません。", highlights: namedRoom() };
     case 3:
       return { message: "白マスがまっすぐ 3 つの部屋にまたがっています。", highlights: cellHighlights(facts[0], "error") };
     case 4:

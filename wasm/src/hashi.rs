@@ -200,7 +200,9 @@ impl Hashi {
         changes
     }
 
-    /// The rule the board breaks, as `findContradiction` finds it, with the links or islands where.
+    /// The rule the board breaks, as `findContradiction` finds it, with the links or islands where:
+    /// for an island short of bridges, the island and then those whose numbers keep its links from
+    /// two bridges; for islands apart, the group closed off.
     pub fn broken_by(&self, s: &[u8]) -> Option<(i32, Vec<usize>)> {
         if let Some(&(a, b)) = self.crossings.iter().find(|&&(a, b)| self.drawn(s, a) > 0 && self.drawn(s, b) > 0) {
             return Some((CROSSING, vec![a, b]));
@@ -210,10 +212,28 @@ impl Hashi {
             return Some((TOO_MANY, vec![i]));
         }
         if let Some(i) = islands.clone().find(|&i| self.clues[i] >= 0 && self.links_of[i].iter().map(|&l| self.most(s, l)).sum::<i32>() < self.clues[i]) {
-            return Some((TOO_FEW, vec![i]));
+            let mut at = vec![i];
+            at.extend(self.capped_by_numbers(s, i, usize::MAX));
+            return Some((TOO_FEW, at));
         }
         let group = self.groups(|l| self.most(s, l) > 0);
-        smallest(&group).map(|apart| (APART, apart))
+        self.closed_off(s, &group).map(|apart| (APART, apart))
+    }
+
+    /// The islands of the group a player sees closed off, or none when all are in one: the group
+    /// with the fewest islands short of their numbers, as one with all of them reached shows at once
+    /// that it is shut in, then the smallest, then the first.
+    fn closed_off(&self, s: &[u8], group: &[usize]) -> Option<Vec<usize>> {
+        let count = group.iter().max().map_or(0, |&g| g + 1);
+        if count <= 1 {
+            return None;
+        }
+        let key = |g: usize| {
+            let islands = members(group, &[g]);
+            (islands.iter().filter(|&&i| self.remaining(s, i) > 0).count(), islands.len())
+        };
+        let best = (0..count).min_by_key(|&g| key(g)).unwrap_or(0);
+        Some(members(group, &[best]))
     }
 
     /// The spare room of each island: the bridges its links can still take beyond what it needs.
@@ -224,22 +244,6 @@ impl Hashi {
         let room: i32 = self.links_of[island].iter().map(|&l| self.most(s, l) - self.drawn(s, l)).sum();
         (room - self.remaining(s, island)) as f64
     }
-}
-
-/// `cutOff`: the islands of the smallest group, the first of equally small ones, or none when all are in one.
-fn smallest(group: &[usize]) -> Option<Vec<usize>> {
-    let count = group.iter().max().map_or(0, |&g| g + 1);
-    if count <= 1 {
-        return None;
-    }
-    let sizes: Vec<usize> = (0..count).map(|g| group.iter().filter(|&&x| x == g).count()).collect();
-    let mut best = 0;
-    for g in 1..count {
-        if sizes[g] < sizes[best] {
-            best = g;
-        }
-    }
-    Some((0..group.len()).filter(|&i| group[i] == best).collect())
 }
 
 fn members(group: &[usize], of: &[usize]) -> Vec<usize> {

@@ -5,7 +5,7 @@ import { BRIDGE, NONE, createHashiProblem, drawn, firstOf, secondOf, type HashiP
 import { Grid } from "../src/core/grid.ts";
 import type { Change, InputAction, InputContext } from "../src/core/types.ts";
 import { findHint } from "../src/core/engine.ts";
-import { hintLevels, presentHint } from "../src/core/hint-presenter.ts";
+import { hintLevels, hintSteps, presentHint } from "../src/core/hint-presenter.ts";
 import { loadBoard } from "./hint-views.ts";
 
 it("tells every link of an island that counting gives bridges to in one hint", () => {
@@ -68,6 +68,33 @@ it("tells the most the other links of an island can take and what the link needs
   expect(hint.deduction.message).toBe(
     "B に 2 本の橋をかけると、そこでつながる島の数字がどれも満たされて孤立してしまうので、B には多くても 1 本しかかけられません。そのため A の 2 に ? 以外の方向からかけられる橋は多くても 1 本なので、? には少なくとも 1 本の橋が必要です",
   );
+});
+
+it("marks with ! all of what the contradiction of an assumption breaks, and names what it rests on", () => {
+  const contradiction = (url: string) => {
+    const { def, problem, state, lastMove } = loadBoard("gen", url);
+    const hint = findHint(def, problem, state, { lastMove });
+    if (hint.type !== "hypothesis") throw new Error(hint.type);
+    const view = presentHint(def, problem, state, hint, 3, hintSteps(hint, 3));
+    const at = (label: string) =>
+      view.highlights
+        .filter((h) => h.label === label)
+        .map((h) => {
+          const { r, c } = problem.grid.cellPosition(h.index);
+          return `r${r + 1}c${c + 1}`;
+        })
+        .sort();
+    return { text: view.paragraphs.find((p) => typeof p === "string" && p.startsWith("矛盾")), at };
+  };
+  const short = contradiction("hashikake/10/10/2h2g1g2g4z4h6i3g5p3g1g2g4h4p5h3h3g1q4g3g3g3i#1jfoUG81HAurTpS");
+  expect(short.text).toBe("矛盾（盤面の !）: C の数字で本数が限られるため、! の島に数字の数だけ橋をかけられません。");
+  expect(short.at("!")).toEqual(["r10c7"]);
+  expect(short.at("C")).toEqual(["r10c5", "r8c7"]);
+  const closed = contradiction("hashikake/10/10/g1g3i1g1p1h3g4g4r3g1h2i2p4h3i3g2r2g3h4g34h2l#1F1gRKOHVjUErvWak");
+  expect(closed.text).toBe("矛盾（盤面の !）: ! の島のまとまりは、ほかの島とつながれません。");
+  expect(closed.at("!")).toEqual(["r10c1", "r10c4", "r3c1", "r5c1", "r7c1"]);
+  const reached = contradiction("hashikake/10/10/g1g3i1g1p1h3g4g4r3g1h2i2p4h3i3g2r2g3h4g34h2l#1DDLCLit-tLo6xf2ieWh");
+  expect(reached.at("!")).toEqual(["r1c10", "r3c6", "r3c8", "r5c10", "r5c6", "r7c10", "r7c8", "r9c10", "r9c3", "r9c5", "r9c8"]);
 });
 
 it("labels a link counting apart crosses out by B alone, leaving ? to the link that needs bridges", () => {
