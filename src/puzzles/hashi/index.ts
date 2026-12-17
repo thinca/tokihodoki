@@ -18,7 +18,7 @@ import {
   type HashiProblem,
 } from "./model.ts";
 import { solveHashi } from "./solver.ts";
-import { hashiTechniques } from "./techniques.ts";
+import { hashiTechniques, waysAlong } from "./techniques.ts";
 
 function islandErrors(problem: HashiProblem, islands: number[]): Highlight[] {
   return cellHighlights(
@@ -55,10 +55,21 @@ function findContradiction(problem: HashiProblem, state: BoardState): Contradict
     case 1:
       return { message: "島にかかる橋が数字より多くなっています。", highlights: islandErrors(problem, at) };
     case 2: {
-      const [short, ...capping] = at;
+      const [short, count, ...rest] = at;
+      const capping = rest.slice(0, count);
+      const crossed = rest.slice(count);
+      const crossedLabel = capping.length > 0 ? "B" : "A";
+      const ways = waysAlong(problem, short, crossed);
+      const closedBy = `! から${ways.join("と")}の ${crossedLabel} には${ways.length > 1 ? "、それぞれ" : ""}ほかの橋が交差していてかけられない`;
+      const capped = "A の数字で本数が限られ";
+      const why = capping.length === 0 ? (crossed.length === 0 ? "" : `${closedBy}ため、`) : crossed.length === 0 ? `${capped}るため、` : `${capped}、${closedBy}ため、`;
       return {
-        message: `${capping.length > 0 ? "A の数字で本数が限られるため、" : ""}! の島に数字の数だけ橋をかけられません。`,
-        highlights: [...labeled("!", islandErrors(problem, [short])), ...labeled("A", cellHighlights(capping.map((i) => problem.islands[i]), "reason"))],
+        message: `${why}! の島に数字の数だけ橋をかけられません。`,
+        highlights: [
+          ...labeled("!", islandErrors(problem, [short])),
+          ...labeled("A", cellHighlights(capping.map((i) => problem.islands[i]), "reason")),
+          ...labeled(crossedLabel, crossed.map((l): Highlight => ({ kind: "edge", index: firstOf(l), role: "reason" }))),
+        ],
       };
     }
   }

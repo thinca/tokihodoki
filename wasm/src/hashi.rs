@@ -200,9 +200,15 @@ impl Hashi {
         changes
     }
 
+    /// The links of the island without bridges that a bridge across them closes.
+    fn crossed_links(&self, s: &[u8], island: usize) -> Vec<usize> {
+        self.links_of[island].iter().copied().filter(|&l| s[first(l)] != NONE && self.drawn(s, l) == 0 && self.crossed_by(s, l).is_some()).collect()
+    }
+
     /// The rule the board breaks, as `findContradiction` finds it, with the links or islands where:
-    /// for an island short of bridges, the island and then those whose numbers keep its links from
-    /// two bridges; for islands apart, the group closed off.
+    /// for an island short of bridges, the island, how many islands follow, those whose numbers keep
+    /// its links from two bridges and then its links closed by bridges across them; for islands apart, the
+    /// group closed off.
     pub fn broken_by(&self, s: &[u8]) -> Option<(i32, Vec<usize>)> {
         if let Some(&(a, b)) = self.crossings.iter().find(|&&(a, b)| self.drawn(s, a) > 0 && self.drawn(s, b) > 0) {
             return Some((CROSSING, vec![a, b]));
@@ -212,8 +218,10 @@ impl Hashi {
             return Some((TOO_MANY, vec![i]));
         }
         if let Some(i) = islands.clone().find(|&i| self.clues[i] >= 0 && self.links_of[i].iter().map(|&l| self.most(s, l)).sum::<i32>() < self.clues[i]) {
-            let mut at = vec![i];
-            at.extend(self.capped_by_numbers(s, i, usize::MAX));
+            let capped = self.capped_by_numbers(s, i, usize::MAX);
+            let mut at = vec![i, capped.len()];
+            at.extend(capped);
+            at.extend(self.crossed_links(s, i));
             return Some((TOO_FEW, at));
         }
         let group = self.groups(|l| self.most(s, l) > 0);

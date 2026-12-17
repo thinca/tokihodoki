@@ -1,12 +1,12 @@
 import { expect, it } from "vitest";
 import { parsePzprUrl } from "../src/core/pzpr-url.ts";
 import { findPuzzleByPzprId } from "../src/puzzles/registry.ts";
-import { BRIDGE, NONE, createHashiProblem, drawn, firstOf, secondOf, type HashiProblem } from "../src/puzzles/hashi/model.ts";
+import { BRIDGE, NONE, createHashiProblem, drawn, firstOf, linkOf as linkOfEdge, secondOf, type HashiProblem } from "../src/puzzles/hashi/model.ts";
 import { Grid } from "../src/core/grid.ts";
 import type { Change, InputAction, InputContext, Problem, PuzzleDefinition } from "../src/core/types.ts";
 import { findHint } from "../src/core/engine.ts";
 import { hintLevels, hintSteps, presentHint } from "../src/core/hint-presenter.ts";
-import { hintsOf, loadBoard } from "./hint-views.ts";
+import { hintsOf, loadBoard, plainText } from "./hint-views.ts";
 
 /** The puzzle without crossing out a link that closes off islands, which comes before counting apart on some of these boards. */
 function withoutIsolating<P extends Problem>(def: PuzzleDefinition<P>): PuzzleDefinition<P> {
@@ -228,6 +228,33 @@ it("marks with ! all of what the contradiction of an assumption breaks, and name
   expect(closed.at("!")).toEqual(["r10c1", "r10c4", "r3c1", "r5c1", "r7c1"]);
   const reached = contradiction("hashikake/10/10/g1g3i1g1p1h3g4g4r3g1h2i2p4h3i3g2r2g3h4g34h2l#1DDLCLit-tLo6xf2ieWh");
   expect(reached.at("!")).toEqual(["r1c10", "r3c6", "r3c8", "r5c10", "r5c6", "r7c10", "r7c8", "r9c10", "r9c3", "r9c5", "r9c8"]);
+});
+
+it("names the links that bridges across them close as a reason an island falls short in a contradiction", () => {
+  const contradiction = (code: string) => {
+    const { def, problem, state, lastMove } = loadBoard("gen", `hashikake/10/10/p1g2g5g4g2w2i2g3g5i3j1l2j1h3i2g2g1i2h3g3h3q#1${code}`);
+    const hint = findHint(def, problem, state, { lastMove });
+    if (hint.type !== "hypothesis") throw new Error(hint.type);
+    const view = presentHint(def, problem, state, hint, 3, hintSteps(hint, 3));
+    const at = (label: string) =>
+      view.highlights
+        .filter((h) => h.label === label && h.kind === "edge")
+        .map((h) => {
+          const hashi = problem as HashiProblem;
+          const { from, to } = hashi.links[linkOfEdge(h.index)];
+          return [from, to].map((i) => hashi.grid.cellPosition(hashi.islands[i])).map(({ r, c }) => `r${r + 1}c${c + 1}`).join("-");
+        });
+    return { text: view.paragraphs.map((p) => plainText(def, p)).find((p) => p.startsWith("矛盾")), at };
+  };
+  const below = contradiction("nTRIBHZILoSE");
+  expect(below.text).toBe("矛盾（盤面の !）: C の数字で本数が限られ、! から下の B にはほかの橋が交差していてかけられないため、! の島に数字の数だけ橋をかけられません。");
+  expect(below.at("B")).toEqual(["r4c7-r8c7"]);
+  const above = contradiction("EXLpBl3rsM-fQ");
+  expect(above.text).toBe("矛盾（盤面の !）: C の数字で本数が限られ、! から上の D にはほかの橋が交差していてかけられないため、! の島に数字の数だけ橋をかけられません。");
+  expect(above.at("D")).toEqual(["r4c7-r8c7"]);
+  const right = contradiction("r3-ZsItz8v2oI");
+  expect(right.text).toBe("矛盾（盤面の !）: D の数字で本数が限られ、! から右の E にはほかの橋が交差していてかけられないため、! の島に数字の数だけ橋をかけられません。");
+  expect(right.at("E")).toEqual(["r5c5-r5c9"]);
 });
 
 it("first points at an isolation by the count of bridges it takes on the board", () => {

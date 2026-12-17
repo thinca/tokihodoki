@@ -60,6 +60,11 @@ function fromOthers(clue: number, others: number): string {
 
 const WAYS = ["上", "下", "左", "右"];
 
+/** The ways from the island along the links, in the order of `WAYS`. */
+export function waysAlong(problem: HashiProblem, island: number, links: number[]): string[] {
+  return links.map((link) => wayFrom(problem, island, link)).sort((a, b) => WAYS.indexOf(a) - WAYS.indexOf(b));
+}
+
 function wayFrom(problem: HashiProblem, island: number, link: number): string {
   const { from, horizontal } = problem.links[link];
   return horizontal ? (from === island ? "右" : "左") : from === island ? "下" : "上";
@@ -67,10 +72,11 @@ function wayFrom(problem: HashiProblem, island: number, link: number): string {
 
 /** Which ways from island A the bridges labeled `label` close, by crossing the links that go there. */
 function crossedWays(problem: HashiProblem, island: number, bridges: number[], label: string): string {
-  const ways = problem.linksOf[island]
-    .filter((link) => problem.crossingsOf[link].some((other) => bridges.includes(other)))
-    .map((link) => wayFrom(problem, island, link))
-    .sort((a, b) => WAYS.indexOf(a) - WAYS.indexOf(b));
+  const ways = waysAlong(
+    problem,
+    island,
+    problem.linksOf[island].filter((link) => problem.crossingsOf[link].some((other) => bridges.includes(other))),
+  );
   return ways.length === 1
     ? `A から${ways[0]}へは、${label} の橋が交差していて橋をかけられません`
     : `A から${ways.map((way) => `${way}へ`).join("も")}も、それぞれ ${label} の橋が交差していて橋をかけられません`;
