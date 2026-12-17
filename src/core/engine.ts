@@ -639,10 +639,36 @@ export function hintWithoutAssumption<P extends Problem>(def: PuzzleDefinition<P
     type: "deduction",
     deduction: found.deduction,
     technique: found.technique as unknown as Technique<Problem>,
-    followsLastMove: found.followsLastMove,
+    followsLastMove: found.followsLastMove && !foundWithoutLastMove(def, problem, state, lastMove ?? [], found.deduction),
     leadsTo: found.leadsTo,
     stepsToKey: found.stepsToKey,
   };
+}
+
+/**
+ * Whether the deduction's conclusion follows on the board with the last move taken back, by any
+ * techniques that leave alone what the move decided, so that the move did not make it possible.
+ */
+function foundWithoutLastMove<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, lastMove: readonly Change[], deduction: Deduction): boolean {
+  const board = cloneState(state);
+  for (const ch of lastMove) board[ch.layer][ch.index] = 0;
+  const moved = new Set(lastMove.map(changeKey));
+  const techniques = sortedTechniques(def);
+  for (;;) {
+    if (deduction.changes.every((ch) => board[ch.layer][ch.index] === ch.value)) return true;
+    let progressed = false;
+    for (const technique of techniques) {
+      for (const found of [...technique.find(problem, board)]) {
+        for (const ch of found.changes) {
+          if (board[ch.layer][ch.index] !== 0 || moved.has(changeKey(ch))) continue;
+          board[ch.layer][ch.index] = ch.value;
+          progressed = true;
+        }
+      }
+      if (progressed) break;
+    }
+    if (!progressed) return false;
+  }
 }
 
 /** The hint telling the hypothesis found, made easier to follow, or that none was found. */
