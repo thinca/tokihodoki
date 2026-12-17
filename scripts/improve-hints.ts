@@ -1,17 +1,20 @@
 /**
  * Fixes what a report of `find-improvements.ts` found, with no one at hand: for each suggestion
  * judged to hold that goes against none of `docs/hint-guidelines.md`, Claude Code fixes the hints
- * on a copy of the branch and commits. The commits come onto the branch only when the tests pass
- * and the analysis, judged again on the same sets, no longer finds the suggestion and finds no
- * new one; otherwise they are dropped and the reason told. Suggestions that go against the
+ * on a copy of the branch and commits. The commits come onto the branch only when the tests pass,
+ * the analysis, judged again on the same sets, no longer finds the suggestion and finds no new one,
+ * and Claude, reading again the hints the suggestion shows (`review-hints.ts --recheck`), finds
+ * the problem gone and none new; otherwise they are dropped and the reason told. The reading again
+ * is what checks a suggestion of a reading, which the analysis does not find again. Suggestions that go against the
  * guidelines are left for a person.
  *
  *   node scripts/improve-hints.ts --report=<report.json> [--budget=<USD per fix>]
  */
 import { execFile, type ExecFileOptions } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Report } from "./find-improvements.ts";
+import type { Recheck } from "./review-hints.ts";
 
 type Entry = Report["entries"][number];
 
@@ -31,7 +34,7 @@ const TOOLS = [
 ];
 
 function promptOf(entry: Entry): string {
-  return `This repository is a pencil-puzzle hint app. The analysis (scripts/rediscover.ts, or the checks of scripts/check-hints.ts) suggested an improvement to its hints, and a reviewer judged that it holds. Fix the hints accordingly.
+  return `This repository is a pencil-puzzle hint app. The analysis (scripts/rediscover.ts, the checks of scripts/check-hints.ts, or a reading of the hints by scripts/review-hints.ts) suggested an improvement to its hints, and a reviewer judged that it holds. Fix the hints accordingly.
 
 Suggestion (${entry.kind}): ${entry.line}
 
@@ -47,8 +50,9 @@ Do this:
 1. Read README.md and docs/hint-guidelines.md first, and follow them and the repository's conventions. The guidelines record the judgments made so far; do not turn one back. If fixing this would go against them, or on a closer look it does not hold, make no commit and say why.
 2. Find where the technique is: its explanation in src/puzzles/<puzzle>/techniques.ts, and what it decides in wasm/src/<puzzle>.rs (run \`npm run wasm\` after changing Rust). For a hint that assumes something, the search and the steps it tells are in src/core/engine.ts, the search also in wasm/src/engine.rs, which has to choose exactly as engine.ts does, and the places to assume in each puzzle's assumption candidates.
 3. Fix it, keeping the change to this suggestion. Add a test in test/ that fails before the fix and passes after. Use the board of a case above only if its puzzle is named gen<number> (made by scripts/generate-samples.ts); other puzzles are someone else's work and must not be committed, so for them build a small board of your own that shows the same thing, as the other tests do.
-4. Run \`npx tsc --noEmit -p .\` and \`npx vitest run --dir test\` until both pass. Make scratch files only under .tmp/, which git ignores; a fix that leaves anything else uncommitted is dropped.
-5. Commit with a subject in the imperative telling what the hints now do, a body telling why the old ones fell short, and the line "Co-authored-by: Claude <noreply@anthropic.com>" at the end.`;
+4. The fix is then checked by reading again the hint of every case above on its board: the problem has to be gone from each, and none may have a problem it did not have before, so look at each case, not only at one.
+5. Run \`npx tsc --noEmit -p .\` and \`npx vitest run --dir test\` until both pass. Make scratch files only under .tmp/, which git ignores; a fix that leaves anything else uncommitted is dropped.
+6. Commit with a subject in the imperative telling what the hints now do, a body telling why the old ones fell short, and the line "Co-authored-by: Claude <noreply@anthropic.com>" at the end.`;
 }
 
 async function fix(repo: string, sets: string[], before: string, entry: Entry, index: number, budget: string): Promise<string> {
@@ -75,6 +79,16 @@ async function fix(repo: string, sets: string[], before: string, entry: Entry, i
     if (now.has(entry.key)) return "dropped: the analysis still finds it";
     const added = [...now].filter((k) => !was.has(k));
     if (added.length) return `dropped: brings new suggestions: ${added.join("; ")}`;
+    const entryFile = join(dir, "entry.json");
+    writeFileSync(entryFile, JSON.stringify(entry));
+    const read = JSON.parse(await sh("node", ["scripts/review-hints.ts", "--cli", `--recheck=${entryFile}`], { cwd: dir, env })) as (Recheck | string)[];
+    const unread = read.find((r) => typeof r === "string");
+    if (unread) return `dropped: a hint could not be read again: ${unread}`;
+    const readings = read as Recheck[];
+    const remaining = readings.find((r) => r.remains);
+    if (remaining) return `dropped: the hints still have it: ${remaining.why}`;
+    const introduced = readings.flatMap((r) => r.introduced);
+    if (introduced.length) return `dropped: brings new problems: ${introduced.join("; ")}`;
     await sh("git", ["cherry-pick", ...commits], { cwd: repo });
     return `fixed in ${commits.length} commit(s)`;
   } catch (error) {

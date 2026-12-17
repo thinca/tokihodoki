@@ -29,7 +29,7 @@ export interface HintFlag {
   cases: string[];
 }
 
-interface Puzzle {
+export interface Puzzle {
   name: string;
   url: string;
   def: PuzzleDefinition<Problem>;
@@ -181,7 +181,7 @@ export function shorterHypothesis(puzzle: Puzzle, state: BoardState, hypothesis:
 }
 
 /** The hints of the puzzle as the page shows them, one at a time after the last one is applied as a move. */
-function* hintsOf(puzzle: Puzzle, maxHints = 500): Generator<{ index: number; hint: Hint; state: BoardState; lastMove: Change[] }> {
+export function* hintsOf(puzzle: Puzzle, maxHints = 500): Generator<{ index: number; hint: Hint; state: BoardState; lastMove: Change[] }> {
   const { def, problem } = puzzle;
   let state = def.createState(problem);
   let lastMove: Change[] = [];
@@ -196,7 +196,7 @@ function* hintsOf(puzzle: Puzzle, maxHints = 500): Generator<{ index: number; hi
 }
 
 /** Where an element is when the analysis has no reading of the puzzle: the row and column of a cell. */
-function placeName(problem: Problem, layer: Change["layer"], index: number): string {
+export function placeName(problem: Problem, layer: Change["layer"], index: number): string {
   if (layer !== "cells") return `${layer} ${index}`;
   const { r, c } = problem.grid.cellPosition(index);
   return `r${r + 1}c${c + 1}`;

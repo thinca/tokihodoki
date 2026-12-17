@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import Anthropic from "@anthropic-ai/sdk";
 
 export interface FlagRecord {
-  kind: "shared" | "more" | "long" | "early" | "reason" | "independent" | "needless" | "shorter" | "easier" | "follows" | "incomplete" | "repeat";
+  kind: "shared" | "more" | "long" | "early" | "reason" | "independent" | "needless" | "shorter" | "easier" | "follows" | "incomplete" | "repeat" | "review";
   line: string;
   cases: string[];
 }
@@ -24,6 +24,9 @@ export interface Verdict {
   /** The judgment of `docs/hint-guidelines.md` that the suggestion or its fix would go against, if any, which a person should weigh. */
   conflict: string;
 }
+
+/** The judgments made so far on how hints are written. */
+export const GUIDELINES = readFileSync(new URL("../docs/hint-guidelines.md", import.meta.url), "utf8");
 
 const PROMPT = `あなたはペンシルパズルのヒントアプリの開発を手伝うレビュアーです。アプリは手筋ごとにヒントを出し、ヒントは盤面上の要素を A・B などのラベルで、決まる要素を ? で示しながら、推論を日本語の文で説明します。
 
@@ -40,6 +43,7 @@ const PROMPT = `あなたはペンシルパズルのヒントアプリの開発�
 - follows（直前の手のおかげという誤り）: ヒントが「直前の手によって、枠で囲んだところが進められるようになりました」と言っているのに、直前の手を戻した盤面でも同じ手筋で同じことが決まる、という指摘です。直前の手がなくても同じ推論が成り立つなら、その一文は事実と違うので real です。直前の手が推論の見え方を大きく変えていて、その一文がプレイヤーの助けになるなら noise です。
 - incomplete（決めきっていない）: ヒントを盤面に反映した直後に、同じ手筋がヒントと同じ理由の要素だけで、さらに要素を決められる、という指摘です。ヒントの推論を理解したプレイヤーが、同じ理由でその要素も決まると自然に気づくなら、同じヒントで決めるべきなので real です。理由の要素は同じでも推論が実際には別物で、次のヒントとして示すほうがわかりやすいなら noise です。
 - repeat（続けて同じ理由）: 直前のヒントと同じ手筋・同じ理由の要素で、次のヒントも決めている、という指摘です。直前のヒントを理解したプレイヤーが、同じ理由で次の分も決まると自然に気づくなら、1 つのヒントにまとめるべきなので real です。直前のヒントで決めたことが新しい理由になっていて、推論が実際には違うなら noise です。
+- review（読み手の指摘）: 解析器ではなく、別のレビュアーがヒントを読んで挙げた問題です。示された盤面とヒントの文に照らして、その指摘が正しく、直すとプレイヤーにとってよくなるなら real です。盤面を読み違えている、ヒントの文を取り違えている、好みの問題にすぎない、といった場合は noise です。
 - shorter（短くできる仮定）: 同じ仮定からもっと少ない手で、または別の場所を仮定するともっと少ない手で矛盾に着ける、という指摘です。短い方の手順がプレイヤーにとって自然に追えるもので、短い方を示すほうがわかりやすいなら real です。短い方が見つけにくい場所の仮定である、使う手筋が難しい、手数は少なくても一手ずつの推論がずっと重い、といった理由で長い方が追いやすいなら noise です。
 
 判定は、示された盤面とヒントの文だけを根拠にしてください。reason には、判定の決め手を、盤面の位置やヒントの文を引いて日本語で簡潔に書いてください。suggestion には、real ならヒントをどう直すとよいかを日本語で 1〜2 文で、noise なら解析器がどういう場合を指摘しないようにするとよいかを日本語で 1〜2 文で書いてください。
@@ -47,7 +51,7 @@ const PROMPT = `あなたはペンシルパズルのヒントアプリの開発�
 最後に、これまでの判断をまとめたヒントの指針を示します。判定と直し方は指針に沿わせてください。指摘を real とすることや直し方が、指針のどれかの判断と食い違う場合（指針が良しとしている書き方を改めることになる、指針が求めていることをやめることになる、など）は、conflict に食い違う指針の項目と理由を日本語で書いてください。食い違わなければ conflict は空文字にしてください。食い違う場合は人が判断するので、無理にどちらかに寄せる必要はありません。`;
 
 // The judgments made so far, so that a suggestion is weighed against them rather than turning one back.
-const SYSTEM = `${PROMPT}\n\n${readFileSync(new URL("../docs/hint-guidelines.md", import.meta.url), "utf8")}`;
+const SYSTEM = `${PROMPT}\n\n${GUIDELINES}`;
 
 const SCHEMA = {
   type: "object",
@@ -63,34 +67,39 @@ const SCHEMA = {
 
 let client: Anthropic | null = null;
 
-function viaCli(content: string): Promise<Verdict | string> {
-  const args = ["-p", "--model", "claude-opus-5-5", "--effort", "high", "--tools", "", "--system-prompt", SYSTEM, "--output-format", "json", "--json-schema", JSON.stringify(SCHEMA)];
+function viaCli<T>(system: string, schema: object, content: string): Promise<T | string> {
+  const args = ["-p", "--model", "claude-opus-5-5", "--effort", "high", "--tools", "", "--system-prompt", system, "--output-format", "json", "--json-schema", JSON.stringify(schema)];
   return new Promise((resolve) => {
     const child = execFile("claude", args, { maxBuffer: 1 << 26 }, (error, stdout) => {
       if (error) return resolve(`failed: ${error.message}`);
-      const result = JSON.parse(stdout) as { is_error: boolean; result: string; structured_output?: Verdict };
+      const result = JSON.parse(stdout) as { is_error: boolean; result: string; structured_output?: T };
       resolve(result.is_error || !result.structured_output ? `failed: ${result.result}` : result.structured_output);
     });
     child.stdin!.end(content);
   });
 }
 
-async function judge(flag: FlagRecord, cli: boolean): Promise<Verdict | string> {
-  const content = [`指摘の種類: ${flag.kind}`, `解析器の指摘: ${flag.line.trim()}`, ...flag.cases.map((c, i) => `--- 例 ${i + 1} ---\n${c}`)].join("\n\n");
-  if (cli) return viaCli(content);
+/** Claude's answer in the shape of `schema`, through the API or with `cli` the Claude Code CLI, or why there is none. */
+export async function ask<T>(system: string, schema: object, content: string, cli: boolean): Promise<T | string> {
+  if (cli) return viaCli<T>(system, schema, content);
   client ??= new Anthropic();
   const response = await client.beta.messages.create({
     model: "claude-opus-5-5",
     max_tokens: 16000,
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default",
-    output_config: { effort: "high", format: { type: "json_schema", schema: SCHEMA } },
-    system: SYSTEM,
+    output_config: { effort: "high", format: { type: "json_schema", schema: schema as Record<string, unknown> } },
+    system,
     messages: [{ role: "user", content }],
   });
   if (response.stop_reason === "refusal") return `refused: ${response.stop_details?.explanation ?? ""}`;
   const text = response.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
-  return JSON.parse(text) as Verdict;
+  return JSON.parse(text) as T;
+}
+
+function judge(flag: FlagRecord, cli: boolean): Promise<Verdict | string> {
+  const content = [`指摘の種類: ${flag.kind}`, `解析器の指摘: ${flag.line.trim()}`, ...flag.cases.map((c, i) => `--- 例 ${i + 1} ---\n${c}`)].join("\n\n");
+  return ask<Verdict>(SYSTEM, SCHEMA, content, cli);
 }
 
 /** The verdict on each flag, or why there is none. */

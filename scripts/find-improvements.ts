@@ -5,11 +5,15 @@
  * Given the report of an earlier run, it tells which of those are gone, which are new, and which
  * are left, to check a fix.
  *
- * With `--generate=<puzzle>:<size>:<count>`, it first makes that many new puzzles of the standard
- * tier (`generate-samples.ts`) as a set of their own, kept beside the report, so that each run
- * meets boards no one has looked at.
+ * With `--generate=<puzzle>:<size>:<count>[:<tier>]`, it first makes that many new puzzles of the
+ * tier, standard unless given (`generate-samples.ts`), as a set of their own, kept beside the
+ * report, so that each run meets boards no one has looked at. Only the hard tier needs
+ * assumptions, so it is the one that the checks of assumptions meet.
  *
- *   node scripts/find-improvements.ts [--cli] [--out=<report.json>] [--against=<report.json>] [--generate=<puzzle>:<size>:<count>]... url... | @file...
+ * With `--review[=<per>]`, Claude also reads up to that many hints of each puzzle
+ * (`review-hints.ts`), and what it finds is judged with the rest.
+ *
+ *   node scripts/find-improvements.ts [--cli] [--out=<report.json>] [--against=<report.json>] [--generate=<puzzle>:<size>:<count>[:<tier>]]... [--review[=<per>]] url... | @file...
  */
 import { execFile } from "node:child_process";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -47,16 +51,16 @@ async function inParallel(tasks: (() => Promise<unknown>)[]): Promise<void> {
 /** How long one try of the generator may take; some seeds take far longer than others. */
 const GENERATE_MS = 90_000;
 
-/** Puzzles of `spec` (`<puzzle>:<size>:<count>`) newly made, appended to `file` as a set. */
+/** Puzzles of `spec` (`<puzzle>:<size>:<count>[:<tier>]`) newly made, appended to `file` as a set. */
 async function generate(spec: string, file: string): Promise<void> {
-  const [puzzle, size, count] = spec.split(":");
+  const [puzzle, size, count, tier = "standard"] = spec.split(":");
   const start = Date.now() >>> 0;
   let made = 0;
   // Twice as many tries as puzzles wanted, as a try may run out of time.
   await inParallel(Array.from({ length: 2 * Number(count) }, (_, k) => async () => {
     if (made >= Number(count)) return;
     const seed = (start + k) >>> 0;
-    const url = await run(["scripts/generate-samples.ts", puzzle, size, size, "standard", String(seed)], GENERATE_MS).catch(() => "");
+    const url = await run(["scripts/generate-samples.ts", puzzle, size, size, tier, String(seed)], GENERATE_MS).catch(() => "");
     const line = url.split("\n").find((l) => l.startsWith(`${puzzle}/`));
     if (line && made < Number(count)) {
       made++;
@@ -65,8 +69,8 @@ async function generate(spec: string, file: string): Promise<void> {
   }));
 }
 
-/** The suggestions of the analysis on each set, run a few sets at a time. */
-async function flagsOf(sets: string[]): Promise<FlagRecord[]> {
+/** The suggestions of the analysis on each set, run a few sets at a time, and with `review`, of Claude reading the hints. */
+async function flagsOf(sets: string[], review: { per: number; cli: boolean } | null): Promise<FlagRecord[]> {
   const dir = mkdtempSync(join(tmpdir(), "find-improvements-"));
   try {
     const advice = sets.map((_, i) => join(dir, `${i}.jsonl`));
@@ -75,7 +79,10 @@ async function flagsOf(sets: string[]): Promise<FlagRecord[]> {
       ...sets.map((set, i) => () => run(["scripts/rediscover.ts", "--relate=2", "--advice", "--loose", `--flags=${advice[i]}`, set])),
       ...sets.map((set, i) => () => run(["scripts/check-hints.ts", `--flags=${checks[i]}`, set])),
     ]);
-    return [...advice, ...checks].flatMap((file) => readFlags(file));
+    const reviews = sets.map((_, i) => join(dir, `${i}.reviews.jsonl`));
+    // One set after another, as each set already asks Claude a few at a time.
+    if (review) for (const [i, set] of sets.entries()) await run(["scripts/review-hints.ts", ...(review.cli ? ["--cli"] : []), `--per=${review.per}`, `--flags=${reviews[i]}`, set]);
+    return [...advice, ...checks, ...(review ? reviews : [])].flatMap((file) => readFlags(file));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -94,7 +101,8 @@ if (import.meta.main) {
     await generate(spec, file);
     sets.push(`@${file}`);
   }
-  const flags = await flagsOf(sets);
+  const reviewing = args.find((a) => a === "--review" || a.startsWith("--review="));
+  const flags = await flagsOf(sets, reviewing ? { per: Number(option("review") ?? 8), cli: args.includes("--cli") } : null);
   const verdicts = await judgeAll(flags, args.includes("--cli"));
   const report: Report = {
     sets,

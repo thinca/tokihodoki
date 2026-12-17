@@ -183,6 +183,7 @@ The reason a hint gives must be true as stated, not just lead to the right concl
 - Add the boards of reports to `reportedBoards`, and turn each reported problem into a test on the board it was found on.
 - After changing messages, read the hints of every technique on the samples and on boards from reports.
   Check them against this document.
-- `scripts/find-improvements.ts` looks for what goes against this document with no one pointing it out: the analysis suggests where hints decide less than their reasoning, where techniques share one, where a hint is long, and `scripts/check-hints.ts` what can be told of the hints without a reader, such as an assumption going on past a contradiction or a step it does not need, and Claude, given this document, judges each on the boards.
+- `scripts/find-improvements.ts` looks for what goes against this document with no one pointing it out: the analysis suggests where hints decide less than their reasoning, where techniques share one, where a hint is long, and `scripts/check-hints.ts` what can be told of the hints without a reader, such as an assumption going on past a contradiction or a step it does not need. With `--review`, Claude also reads the hints themselves (`scripts/review-hints.ts`) for what a person would see at once. Claude, given this document, judges each on the boards.
+  What a reading finds that can be told without a reader becomes a check of `check-hints.ts`, so that it is caught from then on with no reading.
   Run it before and after a change (`--against`) to see that the change takes one away without bringing another.
 - When a judgment here changes, change this document first, so that the checks and the fixes after it follow the new one rather than turning back to the old.
