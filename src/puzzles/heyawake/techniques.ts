@@ -422,18 +422,28 @@ function shutIn([[border], whites, walls]: number[][], around: [string, number[]
   const labels = [...known.map(([label]) => label), ...(others.length > 0 ? ["D"] : [])];
   const by = border
     ? labels.length > 0
-      ? ` ${labels.join("、")} と盤面の端`
+      ? ` ${labels.join("・")} と盤面の端`
       : "盤面の端"
-    : ` ${labels.length > 1 ? `${labels.slice(0, -1).join("、")} と ${labels[labels.length - 1]}` : labels[0]} `;
+    : ` ${labels.length > 1 ? `${labels.slice(0, -1).join("・")} と ${labels[labels.length - 1]}` : labels[0]} `;
   return {
     words: `白マス C が${by}に囲まれて分断される`,
     highlights: [...labeled("C", cellHighlights(whites, "reason")), ...labeled("D", cellHighlights(others, "reason"))],
   };
 }
 
+/**
+ * A sentence telling that `?` becomes `value` because of `why`, setting a supposition of `?` as
+ * its own clause before the conclusion, `beforeValue` going between the reason and the value.
+ */
+function because(why: string, value: string, end: string, beforeValue = ""): string {
+  const supposed = /^([黒白]マス)にすると(.*)$/.exec(why);
+  if (supposed) return `? を${supposed[1]}にすると、${supposed[2]}ので、? は${value}${end}`;
+  return `? は${/^[A-Z?]/.test(why) ? " " : ""}${why}ので${beforeValue}${value}${end}`;
+}
+
 /** A sentence telling what `?` becomes for each reason, splitting `?` by reason when they differ. */
 function byReason(reasons: { why: string; value: string }[], end: string): string {
-  if (reasons.length === 1) return `? は${/^[A-Z?]/.test(reasons[0].why) ? " " : ""}${reasons[0].why}ので${reasons[0].value}${end}`;
+  if (reasons.length === 1) return because(reasons[0].why, reasons[0].value, end);
   if (reasons.every(({ value }) => value === reasons[0].value)) return `? は、${reasons.map(({ why }) => `${why}マスも`).join("、")}${reasons[0].value}${end}`;
   return `? のうち、${reasons.map(({ why, value }) => `${why}マスは${value}`).join("、")}${end}`;
 }
@@ -484,7 +494,11 @@ const eitherWay = compiled(
       cases,
       guide: `A の部屋に黒マスを置く方法は ${valid} 通りです。それぞれの置き方で ? がどうなるか比べてみましょう`,
       message: `A の部屋に黒マスを置く方法は ${valid} 通りありますが、${valid === 2 ? "どちらの" : "どの"}置き方でも${
-        blacks === 0 ? `、? は${whyWhite}ので、白マスになります` : whites === 0 ? "、? は白マスにすると 3 つの部屋にまたがるので、黒マスになります" : " ? は同じになります"
+        blacks === 0
+          ? `、${because(whyWhite, "白マス", "になります", "、")}`
+          : whites === 0
+            ? `、${because("白マスにすると 3 つの部屋にまたがる", "黒マス", "になります")}`
+            : " ? は同じになります"
       }`,
       tellsValue: blacks === 0 || whites === 0,
     };
@@ -1083,7 +1097,7 @@ const besideFoot = compiled(
         beside === targets.length
           ? "? は B の隣なので白マスになります"
           : beside === 0
-            ? `? は黒マスにすると${cut.words}ので白マスになります`
+            ? because(`黒マスにすると${cut.words}`, "白マス", "になります")
             : `B の隣の ? は白マスです。${others} も、黒マスにすると${cut.words}ので白マスになります`;
       return { changes: setAll(way, BLACK), message: `黒マスを B に置くと、${message}`, highlights: [...labeled("B", cellHighlights(way, "reason")), ...(beside < targets.length ? cut.highlights : [])] };
     });
@@ -1099,7 +1113,7 @@ const besideFoot = compiled(
       reasons: labeled("A", cellHighlights(room.cells, "reason")),
       cases,
       guide: "A の部屋の黒マスは互い違いに入るしかなく、置き方は 2 通りです。それぞれの置き方で、? を黒マスにできるか考えてみましょう",
-      message: `A は${square ? " 1 辺" : "短い辺"}が盤面の端に接する 2×${room.clue} の部屋の ${room.clue} なので、黒マスは互い違いに入るしかなく、置き方は 2 通りです。どちらの置き方でも、? は${why}ので、白マスです`,
+      message: `A は${square ? " 1 辺" : "短い辺"}が盤面の端に接する 2×${room.clue} の部屋の ${room.clue} なので、黒マスは互い違いに入るしかなく、置き方は 2 通りです。どちらの置き方でも、${because(why, "白マス", "です", "、")}`,
       tellsValue: true,
     };
   },

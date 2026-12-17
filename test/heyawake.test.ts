@@ -408,7 +408,7 @@ it("tells the one way a hint checks without numbering it", () => {
   const { problem, state, hint } = chosenHint("?heyawake/8/8/hkd38q20g41001s06v7v03u001g04i00", "1BXMqtoeY76s-LzzsDJ2dV");
   expect(hint.deduction.cases).toHaveLength(1);
   const view = presentHint(heyawake as never, problem, state, hint as never, hintLevels(hint as never) - 1, 1);
-  expect(view.paragraphs).toEqual(["A が黒マスだと、白マス C が A、D と盤面の端に囲まれて分断されてしまうので、成り立ちません。"]);
+  expect(view.paragraphs).toEqual(["A が黒マスだと、白マス C が A・D と盤面の端に囲まれて分断されてしまうので、成り立ちません。"]);
 });
 
 function labeledCells(view: { highlights: { label?: string; index: number }[] }, label: string, cols = 8): string[] {
@@ -502,10 +502,16 @@ function caseSteps(url: string, techniqueId: string) {
 
 it("tells whose white cells a black cell beside a 2×n room would shut in, and by what, in each way", () => {
   const [, first, second] = caseSteps("heyawake/8/8/30p69icb2om003o0e3vg0s000g1g4i031#1Hfv3vb_zRNm4ZdskyZx", "heyawake.beside-foot");
-  expect(first.text).toBe("置き方 1: 黒マスを B に置くと、B の隣の ? は白マスです。もう一方の ? も、黒マスにすると白マス C が ?、B と盤面の端に囲まれて分断されるので白マスになります。");
+  expect(first.text).toBe("置き方 1: 黒マスを B に置くと、B の隣の ? は白マスです。もう一方の ? も、黒マスにすると白マス C が ?・B と盤面の端に囲まれて分断されるので白マスになります。");
   expect(first.labels).toMatchObject({ B: ["r6c3", "r7c4", "r8c3"], C: ["r8c4"] });
   expect(second.text).toBe("置き方 2: 黒マスを B に置くと、B の隣の ? は白マスです。もう一方の ? も、黒マスにすると白マス C が ? と B に囲まれて分断されるので白マスになります。");
   expect(second.labels).toMatchObject({ B: ["r6c4", "r7c3", "r8c4"], C: ["r7c4"] });
+});
+
+it("tells the supposition that ? is black as a clause of its own before what ? becomes", () => {
+  const [, , second] = caseSteps("heyawake/8/8/n5pebiol59a0003g0rrv00001i01j0#1JE5Z-4ZWYv_pZPEo2mIKh", "heyawake.two-ways");
+  expect(second.text).toBe("置き方 2: B が黒マスのとき、? を黒マスにすると、白マス C が ?・B と盤面の端に囲まれて分断されるので、? は白マスです。");
+  expect(second.labels).toMatchObject({ B: ["r1c5", "r2c4"], "?": ["r1c3"], C: ["r1c4"] });
 });
 
 it("tells each cell leaving a room too few places for its black cells as the one assumed, with the places it shuts and leaves", () => {
