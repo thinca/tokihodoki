@@ -379,6 +379,37 @@ impl Heyawake {
         [vec![i32::from(border)], ints(&whites), ints(&walls)]
     }
 
+    /// What each of `tried` black would shut in with a cell of `pair` black, the one beside it
+    /// left out as it cannot be black with it, as `shut_in` tells; the white cells told are those
+    /// shut in whichever cell of the pair is black, or else those shut in by any.
+    fn shut_in_with_pair(&self, s: &[u8], tried: &[usize], pair: Pair) -> [Vec<i32>; 3] {
+        let (mut shut, mut any, mut walls, mut border) = (None::<Vec<usize>>, Vec::new(), Vec::new(), false);
+        for &x in tried {
+            for p in [pair.0, pair.1] {
+                if self.neighbors(x).contains(&p) {
+                    continue;
+                }
+                let mut t = s.to_vec();
+                t[x] = BLACK;
+                t[p] = BLACK;
+                let mut whites = Vec::new();
+                border |= self.cut_off(&t, tried, &mut whites, &mut walls);
+                for &c in &whites {
+                    push_once(&mut any, c);
+                }
+                shut = Some(match shut {
+                    None => whites,
+                    Some(before) => before.into_iter().filter(|c| whites.contains(c)).collect(),
+                });
+            }
+        }
+        let whites = shut.filter(|w| !w.is_empty()).unwrap_or(any);
+        if whites.is_empty() {
+            return [vec![0], vec![], vec![]];
+        }
+        [vec![i32::from(border)], ints(&whites), ints(&walls)]
+    }
+
     /// What white cells cut apart already shut in, as `shut_in` tells.
     fn shut_already(&self, s: &[u8]) -> [Vec<i32>; 3] {
         let (mut whites, mut walls) = (Vec::new(), Vec::new());
@@ -1885,21 +1916,32 @@ fn either_way(h: &Heyawake, s: &State) -> Vec<Raw> {
     found
 }
 
-/// facts: [the pair]
+/// facts: [the pair], then what the cells whitened would shut in, as `shut_in_with_pair` tells
 fn crossing_corridor(h: &Heyawake, s: &State) -> Vec<Raw> {
     let s = &s.cells;
     let pairs = h.run_pairs(s);
-    h.either_of_pair(s, &pairs).into_iter().map(|(i, whites)| raw(set_all(&whites, WHITE), vec![vec![pairs[i].0 as i32, pairs[i].1 as i32]])).collect()
+    h.either_of_pair(s, &pairs)
+        .into_iter()
+        .map(|(i, whites)| {
+            let mut facts = vec![vec![pairs[i].0 as i32, pairs[i].1 as i32]];
+            facts.extend(h.shut_in_with_pair(s, &whites, pairs[i]));
+            raw(set_all(&whites, WHITE), facts)
+        })
+        .collect()
 }
 
-/// facts: [[room], the pair]
+/// facts: [[room], the pair], then what the cells whitened would shut in, as `shut_in_with_pair` tells
 fn number_either_way(h: &Heyawake, s: &State) -> Vec<Raw> {
     let s = &s.cells;
     let rooms = h.number_pairs(s);
     let pairs: Vec<Pair> = rooms.iter().map(|r| r.0).collect();
     h.either_of_pair(s, &pairs)
         .into_iter()
-        .map(|(i, whites)| raw(set_all(&whites, WHITE), vec![vec![rooms[i].1 as i32], vec![pairs[i].0 as i32, pairs[i].1 as i32]]))
+        .map(|(i, whites)| {
+            let mut facts = vec![vec![rooms[i].1 as i32], vec![pairs[i].0 as i32, pairs[i].1 as i32]];
+            facts.extend(h.shut_in_with_pair(s, &whites, pairs[i]));
+            raw(set_all(&whites, WHITE), facts)
+        })
         .collect()
 }
 

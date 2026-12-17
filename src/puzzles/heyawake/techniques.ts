@@ -437,18 +437,18 @@ const roomPlacement = compiled(
  * labeled `C` and the black cells not among `around` labeled `D`. `around` gives the labels of
  * black cells the text names already, in the order to tell them.
  */
-function shutIn([[border], whites, walls]: number[][], around: [string, number[]][]) {
+function shutIn([[border], whites, walls]: number[][], around: [string, number[]][], [white, wall] = ["C", "D"]) {
   const known = around.filter(([, cells]) => cells.length === 0 || walls.some((c) => cells.includes(c)));
   const others = walls.filter((c) => !around.some(([, cells]) => cells.includes(c)));
-  const labels = [...known.map(([label]) => label), ...(others.length > 0 ? ["D"] : [])];
+  const labels = [...known.map(([label]) => label), ...(others.length > 0 ? [wall] : [])];
   const by = border
     ? labels.length > 0
       ? ` ${labels.join("・")} と盤面の端`
       : "盤面の端"
     : ` ${labels.length > 1 ? `${labels.slice(0, -1).join("・")} と ${labels[labels.length - 1]}` : labels[0]} `;
   return {
-    words: `白マス C が${by}に囲まれて分断される`,
-    highlights: [...labeled("C", cellHighlights(whites, "reason")), ...labeled("D", cellHighlights(others, "reason"))],
+    words: `白マス ${white} が${by}に囲まれて分断される`,
+    highlights: [...labeled(white, cellHighlights(whites, "reason")), ...labeled(wall, cellHighlights(others, "reason"))],
   };
 }
 
@@ -542,11 +542,11 @@ const crossingCorridor = compiled(
     source: WIKI_HEYAWAKE,
     difficulty: 5,
   },
-  (problem, { changes, facts: [pair] }, lookFor) => {
-    const fit = pairFit(problem, pair, changes, "A", lookFor, "両方を白マスにすると白マスが 3 つの部屋にまたがってしまう 2 マス");
+  (problem, { changes, facts: [pair, ...shut] }, lookFor) => {
+    const fit = pairFit(problem, pair, changes, "A", lookFor, "両方を白マスにすると白マスが 3 つの部屋にまたがってしまう 2 マス", shut, ["C", "B"]);
     return {
       pointers: pointTo(fit.lookFor, cellHighlights(pair, "focus"), "枠で囲んだ 2 マスを両方白マスにできるか考えてみましょう。"),
-      reasons: labeled("A", cellHighlights(pair, "reason")),
+      reasons: [...labeled("A", cellHighlights(pair, "reason")), ...fit.highlights],
       guide: `A の 2 マスを両方白マスにすると 3 つの部屋にまたがるので、どちらかは黒マスです。${fit.guide}`,
       message: `A の 2 マスは両方を白マスにすると 3 つの部屋にまたがるので、どちらかは黒マスです。${fit.message}`,
     };
@@ -567,12 +567,12 @@ const numberEitherWay = compiled(
     source: WIKI_HEYAWAKE,
     difficulty: 5,
   },
-  (problem, { changes, facts: [[r], pair] }, lookFor) => {
+  (problem, { changes, facts: [[r], pair, ...shut] }, lookFor) => {
     const room = problem.rooms[r];
-    const fit = pairFit(problem, pair, changes, "B", lookFor, "黒マスがあと 1 つで、置ける場所が 2 マスに絞られた部屋");
+    const fit = pairFit(problem, pair, changes, "B", lookFor, "黒マスがあと 1 つで、置ける場所が 2 マスに絞られた部屋", shut, ["C", "D"]);
     return {
       pointers: pointTo(fit.lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋の、残り 1 つの黒マスが入る場所を見てみましょう。"),
-      reasons: [...labeled("A", cellHighlights(room.cells, "reason")), ...labeled("B", cellHighlights(pair, "reason"))],
+      reasons: [...labeled("A", cellHighlights(room.cells, "reason")), ...labeled("B", cellHighlights(pair, "reason")), ...fit.highlights],
       guide: `A の部屋の残り 1 つの黒マスは B のどちらかに入ります。${fit.guide}`,
       message: `A の部屋の残り 1 つの黒マスは B のどちらかに入ります。${fit.message}`,
     };
@@ -584,26 +584,43 @@ const numberEitherWay = compiled(
  * pair is black, told by how the cells stand to the pair: touching both diagonally, as the pattern
  * is drawn, or beside one, which then cannot be black with them and leaves the other to be.
  */
-function pairFit(problem: HeyawakeProblem, pair: number[], changes: Change[], label: string, lookFor: string, place: string) {
+function pairFit(
+  problem: HeyawakeProblem,
+  pair: number[],
+  changes: Change[],
+  label: string,
+  lookFor: string,
+  place: string,
+  shut: number[][],
+  letters: [string, string],
+) {
   const besides = changes.map(({ index }) => problem.grid.cellNeighbors[index].filter((n) => pair.includes(n)).length);
+  const cut = shut[1].length > 0 ? shutIn(shut, [["?", []], [label, pair]], letters) : undefined;
+  const [white, wall] = letters;
+  const walled = cut?.highlights.some((h) => h.label === wall) ?? false;
+  const connected = cut ? `白マス ${white} がほかの白マスとつながったままでいられるか${walled ? `、${wall} の黒マスも合わせて` : ""}考えてみましょう` : "白マスがつながったままでいられるか考えてみましょう";
+  const split = cut ? cut.words.replace(/される$/, "されてしまいます") : "白マスが分断されてしまいます";
   if (besides.every((count) => count === 0)) {
     return {
       lookFor,
-      guide: `? を黒マスにしたとき、${label} のどちらが黒マスでも白マスがつながったままでいられるか考えてみましょう`,
-      message: `? を黒マスにすると、${label} のどちらが黒マスでも白マスが分断されてしまいます`,
+      guide: `? を黒マスにしたとき、${label} のどちらが黒マスでも${connected}`,
+      message: `? を黒マスにすると、${label} のどちらが黒マスでも${cut ? "、" : ""}${split}`,
+      highlights: cut?.highlights ?? [],
     };
   }
   if (besides.every((count) => count === 1)) {
     return {
       lookFor: `${place}を探して、その片方と隣り合い、もう片方と斜めに接するマスを見てみましょう。`,
-      guide: `? を黒マスにしたとき、${label} のうち ? の隣のマスは黒マスにできません。もう一方が黒マスでも白マスがつながったままでいられるか考えてみましょう`,
-      message: `? を黒マスにすると、${label} のうち ? の隣のマスは黒マスにできないので、もう一方が黒マスになり、白マスが分断されてしまいます`,
+      guide: `? を黒マスにしたとき、${label} のうち ? の隣のマスは黒マスにできません。もう一方が黒マスでも${connected}`,
+      message: `? を黒マスにすると、${label} のうち ? の隣のマスは黒マスにできないので、もう一方が黒マスになり、${split}`,
+      highlights: cut?.highlights ?? [],
     };
   }
   return {
     lookFor: `${place}を探して、そのどちらが黒マスでも黒マスにできなくなるマスを見てみましょう。`,
     guide: `? を黒マスにしたとき、${label} のどちらが黒マスでも白マスがつながったままでいられるか考えてみましょう`,
     message: `? を黒マスにすると、${label} のどちらが黒マスでも白マスが分断されるか黒マスが隣り合ってしまいます`,
+    highlights: [],
   };
 }
 
@@ -652,6 +669,7 @@ function settlingCases(
   white: number[],
   rooms: { room: number; ways: CheckedWay[] }[],
   targets: Change[],
+  placedLabel: string,
 ): ContradictionCase[] {
   const board = state.cells.slice();
   for (const c of black) board[c] = BLACK;
@@ -669,16 +687,45 @@ function settlingCases(
       const placed =
         blacks.length === 0
           ? `${label} が黒マスのとき、? のある部屋の黒マスは数字の数だけそろうので、`
-          : `${label} が黒マスで、${others.length > 0 ? "部屋の黒マスを C に置くと" : "部屋の黒マスを盤面のように置くと"}、`;
+          : `${label} が黒マスで、${others.length > 0 ? `部屋の黒マスを ${placedLabel} に置くと` : "部屋の黒マスを盤面のように置くと"}、`;
       const broken =
         rule === LEAVES_ROOM ? "まわりの部屋に黒マスをルールに反しないように置けなくなります" : rule === 0 ? "白マスがまっすぐ 3 つの部屋にまたがってしまいます" : "白マスが分断されてしまいます";
       return {
         changes: [...tied, ...undecided.map((index) => ({ layer: "cells" as const, index, value: blacks.includes(index) ? BLACK : WHITE }))],
         message: `${placed}${rule === KEPT ? `? は${becomes}` : broken}`,
-        highlights: [...labeled("C", cellHighlights(others, "reason")), ...(rule === KEPT ? [] : cellHighlights(cells, "error"))],
+        highlights: [...labeled(placedLabel, cellHighlights(others, "reason")), ...(rule === KEPT ? [] : cellHighlights(cells, "error"))],
       };
     });
   });
+}
+
+/** The white cells in line with two of `cells` that would run through three rooms with them white. */
+function runWhites(problem: HeyawakeProblem, state: BoardState, cells: number[]): number[] {
+  const { grid, roomOf } = problem;
+  const whites = new Set<number>();
+  for (const horizontal of [true, false]) {
+    const lines = horizontal ? grid.rows : grid.cols;
+    const length = horizontal ? grid.cols : grid.rows;
+    for (let l = 0; l < lines; l++) {
+      const line = Array.from({ length }, (_, i) => (horizontal ? grid.cell(l, i) : grid.cell(i, l)));
+      const white = (i: number) => i >= 0 && i < length && state.cells[line[i]] === WHITE;
+      for (let i = 0; i < length; i++) {
+        if (!cells.includes(line[i])) continue;
+        let j = i + 1;
+        while (white(j)) j++;
+        if (j >= length || !cells.includes(line[j])) continue;
+        let from = i;
+        while (white(from - 1)) from--;
+        let to = j;
+        while (white(to + 1)) to++;
+        const borders = Array.from({ length: to - from }, (_, k) => from + k).filter((k) => roomOf[line[k]] !== roomOf[line[k + 1]]);
+        if (borders.length < 2) continue;
+        const span = line.slice(Math.min(i, borders[0]), Math.max(j, borders[borders.length - 1] + 1) + 1);
+        for (const c of span) if (state.cells[c] === WHITE) whites.add(c);
+      }
+    }
+  }
+  return [...whites];
 }
 
 const BY_ADJACENT = 1;
@@ -728,9 +775,12 @@ const twoWays = compiled(
     difficulty: 6,
   },
   (problem, { changes, facts: [[by, kind, broken, failing, leaving], a, b, ...rest] }, lookFor, state) => {
+    const runs = by & BY_RUN ? runWhites(problem, state, [...a, ...b]) : [];
+    const alongRuns = runs.length > 0 ? "C の白マスと並んで " : "";
+    const caseLetters: [string, string] = runs.length > 0 ? ["D", "E"] : ["C", "D"];
     const rules = [
       by & BY_ADJACENT ? "黒マスが隣り合わないこと" : null,
-      by & BY_RUN ? "白マスが 3 つの部屋にまたがらないこと" : null,
+      by & BY_RUN ? `白マスが ${alongRuns}3 つの部屋にまたがらないこと` : null,
       by & BY_NUMBER ? "部屋の数字の数だけ黒マスが入ること" : null,
       by & BY_ROOM_WAYS ? "部屋の黒マスの置き方が 2 通りしかないこと" : null,
     ].filter((rule) => rule !== null);
@@ -741,11 +791,11 @@ const twoWays = compiled(
     const allB = b.length === 1 ? "" : b.length === 2 ? " 2 マスとも" : "すべて";
     const follow =
       a.length === 1 && b.length === 1 && by === (BY_ADJACENT | BY_RUN)
-        ? "A と B は隣り合うので両方を黒マスにはできず、両方を白マスにすると白マスが 3 つの部屋にまたがるので、どちらか一方だけが黒マスです"
+        ? `A と B は隣り合うので両方を黒マスにはできず、両方を白マスにすると白マスが ${alongRuns}3 つの部屋にまたがるので、どちらか一方だけが黒マスです`
         : `${someA}を黒マスにすると、${rules.join("と、")}から、${a.length > 1 ? `${restA("黒マス")}、` : ""}B は${allB}白マスに決まります。` +
           `${someA}を白マスにすると、同じように B は${allB}黒マス${a.length > 1 ? `、${restA("白マス")}` : ""}に決まるので、A と B のどちらか一方が${all}黒マスです`;
     const pointers = pointTo(lookFor, cellHighlights([...a, ...b], "focus"), "枠で囲んだマスの、黒マスの入り方を考えてみましょう。");
-    const reasons = [...labeled("A", cellHighlights(a, "reason")), ...labeled("B", cellHighlights(b, "reason"))];
+    const reasons = [...labeled("A", cellHighlights(a, "reason")), ...labeled("B", cellHighlights(b, "reason")), ...labeled("C", cellHighlights(runs, "reason"))];
     // Leaving a room around without a way rules out a placement too, which the hint has to tell.
     const placing = (around: number | undefined) => `部屋に残りの黒マスを${around ? "、ルールに反せず、まわりの部屋にも黒マスを置けるように" : "ルールに反しないように"}置`;
     const blacksIn = (room: number, black: number[]) => problem.rooms[room].cells.filter((c) => state.cells[c] === BLACK || black.includes(c)).length;
@@ -759,7 +809,7 @@ const twoWays = compiled(
         ? `、${over}`
         : ["", "黒マスが隣り合ってしまう", "白マスが分断されてしまう", "白マスが 3 つの部屋にまたがってしまう", "部屋に残りの黒マスをルールに反しないように置けなくなる"][broken];
       const filled = outside.every((ch) => ch.value === WHITE && problem.rooms[problem.roomOf[ch.index]].clue === blacksIn(problem.roomOf[ch.index], goodCells));
-      const cut = broken === 2 ? shutIn(rest, [[bad, failing === 0 ? a : b]]) : undefined;
+      const cut = broken === 2 ? shutIn(rest, [[bad, failing === 0 ? a : b]], caseLetters) : undefined;
       return {
         pointers,
         reasons,
@@ -783,7 +833,7 @@ const twoWays = compiled(
       return {
         pointers,
         reasons,
-        cases: ways.flatMap((rooms, i) => (i === 0 ? settlingCases(problem, state, "A", a, b, rooms, changes) : settlingCases(problem, state, "B", b, a, rooms, changes))),
+        cases: ways.flatMap((rooms, i) => (i === 0 ? settlingCases(problem, state, "A", a, b, rooms, changes, caseLetters[0]) : settlingCases(problem, state, "B", b, a, rooms, changes, caseLetters[0]))),
         guide: filled
           ? `${follow}。A と B のどちらが黒マスのときも、? のある部屋に黒マスがいくつ入るか見てみましょう`
           : `${follow}。A と B のどちらが黒マスのときも、? のある部屋に残りの黒マスをどう置けるか${leaving ? "（まわりの部屋に黒マスを置けなくならないかも含めて）" : ""}考えてみましょう`,
@@ -795,7 +845,7 @@ const twoWays = compiled(
     }
     const flags = [rest[0], rest[4]];
     const whenBlack = (label: string, black: number[], white: number[], [[beside, cutting], ...shut]: number[][]) => {
-      const cut = shutIn(shut, [["?", []], [label, black]]);
+      const cut = shutIn(shut, [["?", []], [label, black]], caseLetters);
       const reasons = [
         ...(beside ? [{ why: "黒マスの隣になる", value: "白マス" }] : []),
         ...(cutting ? [{ why: `黒マスにすると${cut.words}`, value: "白マス" }] : []),
