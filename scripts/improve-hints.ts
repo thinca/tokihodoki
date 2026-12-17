@@ -31,7 +31,7 @@ const TOOLS = [
 ];
 
 function promptOf(entry: Entry): string {
-  return `This repository is a pencil-puzzle hint app. The analysis (scripts/rediscover.ts) suggested an improvement to its hints, and a reviewer judged that it holds. Fix the hints accordingly.
+  return `This repository is a pencil-puzzle hint app. The analysis (scripts/rediscover.ts, or scripts/check-hypotheses.ts for hints that assume something) suggested an improvement to its hints, and a reviewer judged that it holds. Fix the hints accordingly.
 
 Suggestion (${entry.kind}): ${entry.line}
 
@@ -45,7 +45,7 @@ ${entry.cases.join("\n\n---\n\n")}
 
 Do this:
 1. Read README.md and docs/hint-guidelines.md first, and follow them and the repository's conventions. The guidelines record the judgments made so far; do not turn one back. If fixing this would go against them, or on a closer look it does not hold, make no commit and say why.
-2. Find where the technique is: its explanation in src/puzzles/<puzzle>/techniques.ts, and what it decides in wasm/src/<puzzle>.rs (run \`npm run wasm\` after changing Rust).
+2. Find where the technique is: its explanation in src/puzzles/<puzzle>/techniques.ts, and what it decides in wasm/src/<puzzle>.rs (run \`npm run wasm\` after changing Rust). For a hint that assumes something, the search and the steps it tells are in src/core/engine.ts, the search also in wasm/src/engine.rs, which has to choose exactly as engine.ts does, and the places to assume in each puzzle's assumption candidates.
 3. Fix it, keeping the change to this suggestion. Add a test in test/ that fails before the fix and passes after. Use the board of a case above only if its puzzle is named gen<number> (made by scripts/generate-samples.ts); other puzzles are someone else's work and must not be committed, so for them build a small board of your own that shows the same thing, as the other tests do.
 4. Run \`npx tsc --noEmit -p .\` and \`npx vitest run --dir test\` until both pass. Make scratch files only under .tmp/, which git ignores; a fix that leaves anything else uncommitted is dropped.
 5. Commit with a subject in the imperative telling what the hints now do, a body telling why the old ones fell short, and the line "Co-authored-by: Claude <noreply@anthropic.com>" at the end.`;

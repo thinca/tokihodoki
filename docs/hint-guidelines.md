@@ -77,6 +77,9 @@ The reason a hint gives must be true as stated, not just lead to the right concl
 
 - An assumption replays only the steps its contradiction needs.
   Leave out moves that do not lead to it.
+- An assumption ends at the first step that leaves the board breaking a rule, and names that rule.
+  - Bad: going on after an island group is cut off, to end at bridges crossing.
+- Prefer the assumption that reaches a contradiction in fewer steps, when a player can follow both alike.
 - Keep a step that makes the board easier to read even if the contradiction does not strictly need it.
   - An example is marking the cells beside a new black cell white, which shows how few places are left.
   - Judge this by readability, not by step count alone.
@@ -178,6 +181,6 @@ The reason a hint gives must be true as stated, not just lead to the right concl
 - Add the boards of reports to `reportedBoards`, and turn each reported problem into a test on the board it was found on.
 - After changing messages, read the hints of every technique on the samples and on boards from reports.
   Check them against this document.
-- `scripts/find-improvements.ts` looks for what goes against this document with no one pointing it out: the analysis suggests where hints decide less than their reasoning, where techniques share one, and where a hint is long, and Claude, given this document, judges each on the boards.
+- `scripts/find-improvements.ts` looks for what goes against this document with no one pointing it out: the analysis suggests where hints decide less than their reasoning, where techniques share one, where a hint is long, and where an assumption goes on past a contradiction or a shorter one would do, and Claude, given this document, judges each on the boards.
   Run it before and after a change (`--against`) to see that the change takes one away without bringing another.
 - When a judgment here changes, change this document first, so that the checks and the fixes after it follow the new one rather than turning back to the old.

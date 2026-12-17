@@ -1,6 +1,7 @@
 /**
  * Finds what the hints could do better with no one pointing it out: runs the analysis on each set
- * of puzzles for all its suggestions (`rediscover.ts --advice --loose`), has Claude judge each
+ * of puzzles for all its suggestions (`rediscover.ts --advice --loose`, and `check-hypotheses.ts`
+ * on the hints that assume something), has Claude judge each
  * (`judge-advice.ts`), and reports those that hold. Given the report of an earlier run, it tells
  * which of those are gone, which are new, and which are left, to check a fix.
  *
@@ -26,6 +27,7 @@ export function keyOf(flag: Pick<FlagRecord, "kind" | "line">): string {
   const line = flag.line.trim();
   if (flag.kind === "shared") return `shared:${line.split("\n")[0].trim()}`;
   if (flag.kind === "more") return `more:${line.slice(0, line.indexOf(":"))}`;
+  if (flag.kind !== "long") return `${flag.kind}:${line.slice(0, line.indexOf(":"))}`;
   const long = /^(.*?): \d+ chars against (.*?) \d+, .*, for (.*)$/.exec(line);
   return long ? `long:${long[1]}>${long[2]}:${long[3]}` : `long:${line}`;
 }
@@ -67,9 +69,13 @@ async function generate(spec: string, file: string): Promise<void> {
 async function flagsOf(sets: string[]): Promise<FlagRecord[]> {
   const dir = mkdtempSync(join(tmpdir(), "find-improvements-"));
   try {
-    const files = sets.map((_, i) => join(dir, `${i}.jsonl`));
-    await inParallel(sets.map((set, i) => () => run(["scripts/rediscover.ts", "--relate=2", "--advice", "--loose", `--flags=${files[i]}`, set])));
-    return files.flatMap((file) => readFlags(file));
+    const advice = sets.map((_, i) => join(dir, `${i}.jsonl`));
+    const hypotheses = sets.map((_, i) => join(dir, `${i}.hypotheses.jsonl`));
+    await inParallel([
+      ...sets.map((set, i) => () => run(["scripts/rediscover.ts", "--relate=2", "--advice", "--loose", `--flags=${advice[i]}`, set])),
+      ...sets.map((set, i) => () => run(["scripts/check-hypotheses.ts", `--flags=${hypotheses[i]}`, set])),
+    ]);
+    return [...advice, ...hypotheses].flatMap((file) => readFlags(file));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
