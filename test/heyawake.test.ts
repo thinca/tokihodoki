@@ -447,6 +447,25 @@ it("spaces the label a way's reason begins with from the particle before it", ()
   expect(view.paragraphs).toEqual(["置き方 2: 黒マスを B に置くと、? は B の隣になるので白マスになります。"]);
 });
 
+it("tells cells tied in two ways of two cells each as one and the other", () => {
+  const either = (url: string) => {
+    const { def, problem, state, lastMove } = loadBoard("gen", url);
+    const hint = findHint(def, problem, state, { lastMove });
+    if (hint.type !== "deduction") throw new Error(hint.type);
+    expect(hint.deduction.techniqueId).toBe("heyawake.two-ways");
+    return [3, hintLevels(hint)].map((level) => presentHint(def, problem, state, hint, level).paragraphs.filter((p) => typeof p === "string")[0]);
+  };
+  const follow =
+    "A の一方を黒マスにすると、黒マスが隣り合わないことと、白マスが 3 つの部屋にまたがらないことから、もう一方の A も黒マス、B は 2 マスとも白マスに決まります。" +
+    "A の一方を白マスにすると、同じように B は 2 マスとも黒マス、もう一方の A も白マスに決まるので、A と B のどちらか一方が 2 マスとも黒マスです。";
+  const tied = "黒マスが隣り合わないことと、白マスが 3 つの部屋にまたがらないことから、A と B は一方が 2 マスとも黒マス、もう一方が 2 マスとも白マスです。";
+  for (const url of ["heyawake/8/8/30o61gc128i003o0fs7vv0000g14i0h#12FIx8ytEJmIh78aW_49", "heyawake/8/8/b2om5g410800003g1vvov3vg0h0h2g02#1BFJNMQMD0F5OkvcJfjvgh"]) {
+    const [guide, message] = either(url);
+    expect(guide.slice(0, follow.length)).toBe(follow);
+    expect(message.slice(0, tied.length)).toBe(tied);
+  }
+});
+
 it("decides all a room settles in the ways the rules beyond it leave, not only those the room alone settles", () => {
   const { hint } = chosenHint("?heyawake/8/8/lldb8m5ldbag0007uu3o003013g22231g21g", "1GmQ93Eijr3AMbPdkJZ");
   expect(hint.technique.id).toBe("heyawake.room-placement");
@@ -525,7 +544,7 @@ it("calls the assumed cell 仮 and tells a cell a step decided by the one letter
   const wall = replay("heyawake/8/8/28icj4p68200u3o00070vrvg052i23g#1OVenPgZpbHXSOj2mu54JB");
   expect(wall.paragraphs.slice(1, 3)).toEqual([
     ["1 手目", "（", "基本ルール「", { technique: "heyawake.adjacent" }, "」", "）", ": 黒マス 仮 の上下左右の ? と D を黒マスにすると、黒マスが隣り合ってしまいます。"],
-    "矛盾: A、B はそれぞれ 2 マスの組で、どれも両方を白マスにすると 3 つの部屋にまたがるので、どちらかが黒マスです。A、B は、組のどちらが黒マスになっても黒マス 仮 やほかの組と斜めにつながるので、つながって壁になります。この壁で白マス C と D が分断されています。",
+    "矛盾: A、B はそれぞれ 2 マスの組で、どちらも両方を白マスにすると 3 つの部屋にまたがるので、どちらかが黒マスです。A、B は、組のどちらが黒マスになっても黒マス 仮 やほかの組と斜めにつながるので、つながって壁になります。この壁で白マス C と D が分断されています。",
   ]);
   expect(stacked(wall)).toEqual([]);
 });

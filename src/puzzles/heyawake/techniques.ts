@@ -654,15 +654,16 @@ const twoWays = compiled(
       by & BY_NUMBER ? "部屋の数字の数だけ黒マスが入ること" : null,
       by & BY_ROOM_WAYS ? "部屋の黒マスの置き方が 2 通りしかないこと" : null,
     ].filter((rule) => rule !== null);
-    const all = a.length > 1 || b.length > 1 ? "すべて" : "";
+    const all = a.length === 2 && b.length === 2 ? " 2 マスとも" : a.length > 1 || b.length > 1 ? "すべて" : "";
     const tied = `${rules.join("と、")}から、A と B は一方が${all}黒マス、もう一方が${all}白マスです`;
-    const someA = a.length > 1 ? "A のどれか" : "A ";
-    const allB = b.length > 1 ? "すべて" : "";
+    const someA = a.length === 1 ? "A " : a.length === 2 ? "A の一方" : "A のどれか";
+    const restA = (value: string) => (a.length === 1 ? "" : a.length === 2 ? `もう一方の A も${value}` : `残りの A はすべて${value}`);
+    const allB = b.length === 1 ? "" : b.length === 2 ? " 2 マスとも" : "すべて";
     const follow =
       a.length === 1 && b.length === 1 && by === (BY_ADJACENT | BY_RUN)
         ? "A と B は隣り合うので両方を黒マスにはできず、両方を白マスにすると白マスが 3 つの部屋にまたがるので、どちらか一方だけが黒マスです"
-        : `${someA}を黒マスにすると、${rules.join("と、")}から、${a.length > 1 ? "残りの A はすべて黒マス、" : ""}B は${allB}白マスに決まります。` +
-          `${someA}を白マスにすると、同じように B は${allB}黒マス${a.length > 1 ? "、残りの A はすべて白マス" : ""}に決まるので、A と B のどちらか一方が${all}黒マスです`;
+        : `${someA}を黒マスにすると、${rules.join("と、")}から、${a.length > 1 ? `${restA("黒マス")}、` : ""}B は${allB}白マスに決まります。` +
+          `${someA}を白マスにすると、同じように B は${allB}黒マス${a.length > 1 ? `、${restA("白マス")}` : ""}に決まるので、A と B のどちらか一方が${all}黒マスです`;
     const pointers = pointTo(lookFor, cellHighlights([...a, ...b], "focus"), "枠で囲んだマスの、黒マスの入り方を考えてみましょう。");
     const reasons = [...labeled("A", cellHighlights(a, "reason")), ...labeled("B", cellHighlights(b, "reason"))];
     // Leaving a room around without a way rules out a placement too, which the hint has to tell.
@@ -744,7 +745,7 @@ function letters(pairs: NamedPair[]): string {
 
 /** Sentences telling why each pair has a black cell. */
 function whyPairs(pairs: NamedPair[]): string[] {
-  const each = (some: NamedPair[]) => (some.length === 1 ? `${some[0].letter} の 2 マスは` : `${letters(some)} はそれぞれ 2 マスの組で、どれも`);
+  const each = (some: NamedPair[]) => (some.length === 1 ? `${some[0].letter} の 2 マスは` : `${letters(some)} はそれぞれ 2 マスの組で、${some.length === 2 ? "どちらも" : "どれも"}`);
   const runs = pairs.filter((p) => p.run);
   const numbers = pairs.filter((p) => !p.run);
   return [

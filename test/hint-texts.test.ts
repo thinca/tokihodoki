@@ -3,7 +3,7 @@ import { FEW_WAYS } from "../src/puzzles/common.ts";
 import { puzzles } from "../src/puzzles/registry.ts";
 import { explainDeduction } from "../src/core/hint-presenter.ts";
 import { needlessStep } from "../scripts/check-hints.ts";
-import { boards, hintViews, hintsOf, labelsIn, plainText, wordingProblems } from "./hint-views.ts";
+import { boards, hintViews, hintsOf, labelCountProblems, labelsIn, plainText, wordingProblems } from "./hint-views.ts";
 
 describe.each(boards())("hints on $name", (board) => {
   const views = [...hintViews(board)];
@@ -61,6 +61,12 @@ describe.each(boards())("hints on $name", (board) => {
 
   it("word counts and places as docs/hint-guidelines.md asks", () => {
     const problems = views.flatMap(({ view }) => [view.title, ...view.paragraphs].flatMap((t) => wordingProblems(plainText(board.def, t), FEW_WAYS)));
+    expect([...new Set(problems)]).toEqual([]);
+  });
+
+  // Sudoku still tells a digit to go in 「A のどれか」 of two cells.
+  it.runIf(board.def.id === "heyawake")("word how many places a label names as many as it draws", () => {
+    const problems = views.flatMap(({ view }) => [view.title, ...view.paragraphs].flatMap((t) => labelCountProblems(plainText(board.def, t), view.highlights)));
     expect([...new Set(problems)]).toEqual([]);
   });
 });
