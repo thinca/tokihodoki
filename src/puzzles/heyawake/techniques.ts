@@ -1185,7 +1185,7 @@ const besideFoot = compiled(
       reasons: labeled("A", cellHighlights(room.cells, "reason")),
       cases,
       guide: "A の部屋の黒マスは互い違いに入るしかなく、置き方は 2 通りです。それぞれの置き方で、? を黒マスにできるか考えてみましょう",
-      message: `A は${square ? " 1 辺" : "短い辺"}が盤面の端に接する 2×${room.clue} の部屋の ${room.clue} なので、黒マスは互い違いに入るしかなく、置き方は 2 通りです。どちらの置き方でも、${because(why, "白マス", "です", "、")}`,
+      message: `A は 2×${room.clue} の部屋の ${room.clue} なので、黒マスは互い違いに入るしかなく、置き方は 2 通りです。A の${square ? " 1 辺" : "短い辺"}は盤面の端に接しているので、どちらの置き方でも、${because(why, "白マス", "です", "、")}`,
       tellsValue: true,
     };
   },
