@@ -254,22 +254,33 @@ fn members(group: &[usize], of: &[usize]) -> Vec<usize> {
 /// takes more than it needs], then what keeps the other links from two bridges: islands with their
 /// numbers reached, islands with one bridge left beside those they have, islands of 1 with none yet,
 /// and the bridges crossing links without one, then the links that take no more than they need]; the links of an island that need bridges come in
-/// one, as counting the island tells them at once.
+/// one, as counting the island tells them at once. A count naming as a reason an island that its
+/// own count gives bridges to from no other island waits for that count, as a player reading that
+/// island sees its bridges at once.
 fn island_count(p: &Hashi, s: &State) -> Vec<Raw> {
     let e = &s.edges;
+    let groups: Vec<Vec<(usize, i32, i32)>> = (0..p.clues.len()).map(|i| p.needs(e, i, |l| p.most(e, l))).collect();
+    let capped_of = |i: usize| {
+        let mut capped: Vec<usize> = Vec::new();
+        for &(m, _, _) in &groups[i] {
+            for c in p.capped_by_numbers(e, i, m) {
+                if !capped.contains(&c) {
+                    capped.push(c);
+                }
+            }
+        }
+        capped
+    };
+    let alone: Vec<bool> = (0..p.clues.len()).map(|i| !groups[i].is_empty() && capped_of(i).iter().all(|&c| p.remaining(e, c) == 0)).collect();
     let mut found = Vec::new();
     for i in 0..p.clues.len() {
-        let group = p.needs(e, i, |l| p.most(e, l));
+        let group = &groups[i];
         if !group.is_empty() {
             let (l, need, others) = group[0];
             let counted: Vec<usize> = group.iter().map(|g| g.0).collect();
-            let mut capped: Vec<usize> = Vec::new();
-            for &m in &counted {
-                for c in p.capped_by_numbers(e, i, m) {
-                    if !capped.contains(&c) {
-                        capped.push(c);
-                    }
-                }
+            let capped = capped_of(i);
+            if capped.iter().any(|&c| alone[c]) {
+                continue;
             }
             let (mut reached, mut rest, mut ones) = (Vec::new(), Vec::new(), Vec::new());
             for other in capped {

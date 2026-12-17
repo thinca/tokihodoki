@@ -31,6 +31,19 @@ it("tells as one bridge the need of a link that can take no more", () => {
   );
 });
 
+it("counts first an island that only its own links give bridges to before naming it as a reason", () => {
+  const { def, problem, state } = loadBoard("gen", "hashikake/10/10/1g1h4h2q3h2i2g1q1g4g4g4g11x1g2g2i1j2h4i2g1n#1RuwqNgg");
+  const technique = def.techniques.find((t) => t.id === "hashi.island-count")!;
+  const deciding = (s: typeof state, link: number) => [...technique.find(problem, s)].find((d) => d.changes.some((c) => c.index === firstOf(link)));
+  expect(deciding(state, 6)).toBeUndefined();
+  const one = deciding(state, 7)!;
+  expect(one.message).toBe("A の 1 に橋をかけられるのは ? の方向だけなので、? にはちょうど 1 本の橋が必要です");
+  const after = { ...state, edges: state.edges.map((v, e) => one.changes.find((c) => c.index === e)?.value ?? v) };
+  expect(deciding(after, 6)?.message).toBe(
+    "B の数字はすでに満たされていて、B へはこれ以上橋をかけられません。C の 1 には 1 本しかかけられません。そのため A の 3 に ? 以外の方向からかけられる橋は多くても 2 本なので、? には少なくとも 1 本の橋が必要です",
+  );
+});
+
 it("tells how many bridges both islands counted apart can take besides their links", () => {
   const { def, problem, state, lastMove } = loadBoard("gen", "hashikake/10/10/p2i2g3h2n1g4h4g2l2i4g2g3n2k1p3h23g4h3m1h4g2g#1CPAbRzdkUjyU");
   const hint = findHint(def, problem, state, { lastMove });
