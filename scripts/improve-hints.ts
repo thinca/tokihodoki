@@ -54,7 +54,7 @@ Do this:
 2. Find where the technique is: its explanation in src/puzzles/<puzzle>/techniques.ts, and what it decides in wasm/src/<puzzle>.rs (run \`npm run wasm\` after changing Rust). For a hint that assumes something, the search and the steps it tells are in src/core/engine.ts, the search also in wasm/src/engine.rs, which has to choose exactly as engine.ts does, and the places to assume in each puzzle's assumption candidates.
 3. Fix it, keeping the change to this suggestion. Add a test in test/ that fails before the fix and passes after. Use the board of a case above only if its puzzle is named gen<number> (made by scripts/generate-samples.ts); other puzzles are someone else's work and must not be committed, so for them build a small board of your own that shows the same thing, as the other tests do.
 4. The fix is then checked by reading again the hint of every case above on its board: the problem has to be gone from each, and none may have a problem it did not have before, so look at each case, not only at one.
-5. Run \`npx tsc --noEmit -p .\` and \`npx vitest run --dir test\` until both pass. Make scratch files only under .tmp/, which git ignores; a fix that leaves anything else uncommitted is dropped.
+5. Run \`npx tsc --noEmit -p .\` and \`npx vitest run --dir test\` until both pass. Make scratch files only under .tmp/, which git ignores; untracked files are removed before the fix is checked, and a fix that leaves a tracked file changed and uncommitted is dropped.
 6. Commit with a subject in the imperative telling what the hints now do, a body telling why the old ones fell short, and the line "Co-authored-by: Claude <noreply@anthropic.com>" at the end.`;
 }
 
@@ -71,6 +71,8 @@ async function fix(repo: string, sets: string[], before: string, entry: Entry, i
     const said = await sh("claude", ["-p", "--model", "claude-opus-5-5", "--permission-mode", "dontAsk", "--allowedTools", ...TOOLS, "--max-budget-usd", budget], { cwd: dir, env }, promptOf(entry));
     const commits = (await sh("git", ["rev-list", "--reverse", `${base}..HEAD`], { cwd: dir })).trim().split("\n").filter(Boolean);
     if (commits.length === 0) return `no fix: ${said.trim().split("\n").slice(-3).join(" ")}`;
+    // Untracked files never reach the cherry-pick, and the checks below run without them.
+    await sh("git", ["clean", "-fdq", "-e", "node_modules"], { cwd: dir });
     const left = (await sh("git", ["status", "--porcelain"], { cwd: dir })).split("\n").filter((line) => line.trim() && line !== "?? node_modules");
     if (left.length) return `dropped: changes left uncommitted: ${left.join(", ")}`;
     await sh("npx", ["tsc", "--noEmit", "-p", "."], { cwd: dir });
