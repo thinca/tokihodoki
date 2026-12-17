@@ -2391,11 +2391,6 @@ fn pair_wall(h: &Heyawake, s: &State) -> Vec<Raw> {
         if cascades && !h.closes_wall(&walls, &blackened.blacks) {
             continue;
         }
-        let mut named = Vec::new();
-        for &(_, white, black) in &blackened.causes {
-            push_once(&mut named, white);
-            push_once(&mut named, black);
-        }
         let cells = &blackened.cells;
         // The pairs change only along the rows and the columns of the cells decided, and in the
         // rooms they touch, so the others are taken from the board as it is, as finding them all
@@ -2420,7 +2415,9 @@ fn pair_wall(h: &Heyawake, s: &State) -> Vec<Raw> {
             let pair = if rooms.contains(&room) { h.number_pair(cells, room) } else { base };
             pairs_after.extend(pair);
         }
-        let Some((a, b)) = h.whites_split(cells, &pairs_after, Some(x), Some(&named)) else { continue };
+        // A cell white only because `x` is black would need telling why it is white, while a cell
+        // white on the board already reads as one.
+        let Some((a, b)) = h.whites_split(cells, &pairs_after, Some(x), Some(&blackened.changed)) else { continue };
         let wall = h.along_wall(&h.needed_pairs(cells, &pairs_after), Some(x));
         let causes = blackened.causes.iter().flat_map(|&(by, white, black)| [by as i32, white as i32, black as i32, i32::from(runs.contains(&key(white, black)))]).collect();
         found.push(raw(vec![(x, WHITE)], vec![vec![x as i32], causes, Heyawake::flag_runs(&runs_after, &wall), vec![a as i32, b as i32]]));

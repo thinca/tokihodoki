@@ -309,7 +309,7 @@ describe("heyawake patterns", () => {
     const technique = heyawakeTechniques.find((t) => t.id === "heyawake.pair-wall")!;
     const [deduction] = technique.find(problem, stateOf(["...o...", "o.o.o..", "#o#o#o.", "o.o.o..", "...o..."]));
     expect(deduction.message).toContain("黒マスと組でできた壁で白マス D と E が分断されてしまいます");
-    expect([...labels(deduction.reasons, "D"), ...labels(deduction.reasons, "E")]).toEqual([13, 27]);
+    expect([...labels(deduction.reasons, "D"), ...labels(deduction.reasons, "E")]).toEqual([11, 25]);
     const contradiction = heyawake.findContradiction(problem, stateOf(["...o...", "o.o.o.o", "#o#o#o#", "o.o.o.o", "...o..."]))!;
     expect(contradiction.message).toContain("この壁で白マス D と E が分断されています");
   });
@@ -610,6 +610,20 @@ it("first tells what to look for in the shape the hint points at", () => {
   expect(firstLevel("heyawake/8/8/g40118aaikl003vvo0vg0000g2323g0g0#1P19hraoSIPQttJl", "heyawake.pair-wall")).toBe(
     "黒マスにすると、どちらかが黒マスになる 2 マスの組と斜めにつながって、白マスを分ける壁ができるマスを探してみましょう。",
   );
+});
+
+it("names as split apart by a wall white cells the board already shows white", () => {
+  const splitCells = (url: string) => {
+    const { def, problem, state, lastMove } = loadBoard("gen", url);
+    const hint = findHint(def, problem, state, { lastMove });
+    if (hint.type !== "deduction") throw new Error(hint.type);
+    expect(hint.deduction.techniqueId).toBe("heyawake.pair-wall");
+    const view = presentHint(def, problem, state, hint, hintLevels(hint) - 1);
+    const [, k, l] = /白マス (\S+) と (\S+) が/.exec(view.paragraphs.flat().join(""))!;
+    return [k, l].map((label) => state.cells[view.highlights.find((h) => h.label === label)!.index]);
+  };
+  expect(splitCells("heyawake/8/8/30p69icb2om003o0e3vg0s000g1g4i031#1IEbifrR4z1KBfO1pBgNMwxV")).toEqual([WHITE, WHITE]);
+  expect(splitCells("heyawake/8/8/2gk510928i4g03o0u3o0u3v00g02231g0g#1Mb_hm5Oiz4xjj8H7Ku_h")).toEqual([WHITE, WHITE]);
 });
 
 it("calls the assumed cell 仮 and tells a cell a step decided by the one letter its other role gives it", () => {
