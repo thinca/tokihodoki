@@ -245,6 +245,8 @@ export class App {
   private gestureStarted = false;
   /** Whether the last hint was just applied, to offer the next one in the same place. */
   private hintApplied = false;
+  /** Until when the hint panel tells that the link to the board and the hint was copied, as it takes the place of notices. */
+  private hintCopiedUntil = 0;
   /**
    * The record of the hint shown last and the board it was shown on. The same board gives the same
    * hint, so showing it again, even after closing it, raises the level recorded instead.
@@ -566,7 +568,7 @@ export class App {
       await navigator.clipboard.writeText(link);
       this.notice = { message: done, highlights: [] };
     } catch {
-      prompt(`${done.replace("コピーしました。", "")}です。コピーしてください。`, link);
+      prompt(`${done.replace("をコピーしました。", "")}です。コピーしてください。`, link);
     }
     this.render();
   }
@@ -581,21 +583,6 @@ export class App {
       this.recordHint(this.hint);
       this.render();
     });
-  }
-
-  /** Tells on the button that the link was copied, as the hint panel takes the place of notices. */
-  private async shareHint(button: HTMLButtonElement): Promise<void> {
-    const session = this.session;
-    const hint = this.hint;
-    if (!session || !hint) return;
-    const link = this.shareLink(encodeBoard(session.def, session.problem, session.history.state, session.lastMove, { level: hint.level, step: hint.step }));
-    try {
-      await navigator.clipboard.writeText(link);
-      button.textContent = "コピー済み";
-      window.setTimeout(() => (button.textContent = "共有"), 2000);
-    } catch {
-      prompt("盤面とこのヒントを開く URL です。コピーしてください。", link);
-    }
   }
 
   private shareLink(code: string): string {
@@ -731,11 +718,25 @@ export class App {
     this.onHistoryMoved();
   }
 
+  /** Shares the hint shown with the board, opening it at the same level and step, so that a report on a hint shows the text it is about. */
   private async shareBoard(): Promise<void> {
     const session = this.session;
     if (!session) return;
-    this.hint = null;
-    await this.copyLink(this.shareLink(encodeBoard(session.def, session.problem, session.history.state, session.lastMove)), "今の盤面を開く URL をコピーしました。");
+    const hint = this.hint;
+    const link = this.shareLink(encodeBoard(session.def, session.problem, session.history.state, session.lastMove, hint ? { level: hint.level, step: hint.step } : undefined));
+    if (!hint) {
+      await this.copyLink(link, "今の盤面を開く URL をコピーしました。");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(link);
+      const shownMs = 2500;
+      this.hintCopiedUntil = performance.now() + shownMs;
+      this.render();
+      window.setTimeout(() => this.render(), shownMs);
+    } catch {
+      prompt("盤面とこのヒントを開く URL です。コピーしてください。", link);
+    }
   }
 
   private progressKey(url: PzprUrl): string {
@@ -1776,7 +1777,8 @@ export class App {
     back.addEventListener("click", () => this.previousHint());
     const controls = this.hintControls(levels > 1 ? `ヒント ${hint.level} / ${levels}` : "ヒント", back);
     if (steps) controls.append(el("div", { class: "steps" }, el("span", {}, `${steps.current} / ${steps.total}`)));
-    panel.replaceChildren(controls, ...this.hintText("h3", view.title), ...view.paragraphs.flatMap((p) => this.hintText("p", p)));
+    const copied = performance.now() < this.hintCopiedUntil ? [el("p", { class: "notice" }, "盤面とこのヒントを開く URL をコピーしました。")] : [];
+    panel.replaceChildren(controls, ...copied, ...this.hintText("h3", view.title), ...view.paragraphs.flatMap((p) => this.hintText("p", p)));
     panel.classList.add("visible", "showing-hint");
   }
 
@@ -1824,9 +1826,7 @@ export class App {
       this.notice = null;
       this.render();
     });
-    const share = el("button", { type: "button", class: "hint-share", title: "盤面とこのヒントを開く URL をコピーします" }, "共有") as HTMLButtonElement;
-    share.addEventListener("click", () => void this.shareHint(share));
-    return el("div", { class: "hint-controls" }, el("div", { class: "hint-level" }, level), el("div", { class: "hint-actions" }, ...(back ? [share, back] : []), close));
+    return el("div", { class: "hint-controls" }, el("div", { class: "hint-level" }, level), el("div", { class: "hint-actions" }, ...(back ? [back] : []), close));
   }
 
   private applyHint(changes: Change[]): void {
