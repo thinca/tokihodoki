@@ -29,6 +29,19 @@ it("tells the count of bridges a link can take no more of than it needs", () => 
   );
 });
 
+it("tells a link needs exactly one bridge only where the island's 1 tells why it takes no more", () => {
+  const { def, problem, state, lastMove } = loadBoard("gen", "hashikake/10/10/2g4i3h2k3h2h2g2h2h4u3i4i3i2i3i3i3q2g1n1h3i2#1CCyxwoKwG2I");
+  const hint = findHint(def, problem, state, { lastMove });
+  if (hint.type !== "deduction") throw new Error(hint.type);
+  expect(hint.deduction.message).toContain("A の 2 に ? 以外の方向からかけられる橋は多くても 1 本なので、? には少なくとも 1 本の橋が必要です");
+});
+
+it("keeps a space between a number and the particle after it in what to count", () => {
+  const { def, problem, state, lastMove } = loadBoard("gen", "hashikake/10/10/2g4i3h2k3h2h2g2h2h4u3i4i3i2i3i3i3q2g1n1h3i2#1BPQ3U");
+  const hint = findHint(def, problem, state, { lastMove });
+  expect(presentHint(def, problem, state, hint, 3).paragraphs.join("")).toContain("（B の 1 も考えて）");
+});
+
 it("leaves a link any bridge would close off to 孤立させる橋 rather than counting apart around it", () => {
   const def = findPuzzleByPzprId("hashikake")!;
   // The 1s in the top row would close each other off with any bridge.
