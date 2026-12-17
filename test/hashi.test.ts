@@ -373,3 +373,13 @@ it("tells in one step both bridges of a link a step found again with fewer steps
   expect(steps.map((s) => s.changes.length)).toEqual([1, 2, 1, 2]);
   expect(steps.some((s, i) => i > 0 && s.message === steps[i - 1].message)).toBe(false);
 });
+
+it("names an island with its number reached that closes another way of an island counted apart", () => {
+  const { def, problem, state, lastMove } = loadBoard("gen", "hashikake/10/10/2i3i1zg2i5i3i1i1m2k2g5i4j2g3g1h3g1g2n4g5h4g2g#1D-ckkdiA8NLgtR4rJN");
+  const hint = findHint(def, problem, state, { lastMove });
+  if (hint.type !== "deduction") throw new Error(hint.type);
+  expect(hint.deduction.message).toBe(
+    "B に 2 本の橋をかけると、A と C の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、B には多くても 1 本しかかけられません。D の数字はすでに満たされていて、D へはこれ以上橋をかけられません。そのため、A の 2 と C の 2 に、それぞれ ? 以外の方向からかけられる橋は多くても 1 本なので、? にはそれぞれ少なくとも 1 本の橋が必要です",
+  );
+  expect(hint.deduction.reasons.filter((h) => h.label === "D").map((h) => h.index)).toEqual([60]);
+});

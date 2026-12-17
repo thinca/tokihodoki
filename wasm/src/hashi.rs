@@ -373,7 +373,8 @@ fn isolating(p: &Hashi, s: &State) -> Vec<Raw> {
 /// the link takes no more than it needs], the capped links, the islands besides the island that the
 /// capped links would close off, the islands at the other ends of the capped links where counting
 /// with the same caps gives bridges too, and for each link they need bridges on, the most the other
-/// links of its island take, then whether the islands counted have all those bridges drawn already]
+/// links of its island take, then whether the islands counted have all those bridges drawn already,
+/// then the islands whose numbers are reached that close the other links of the islands counted]
 fn count_apart(p: &Hashi, s: &State) -> Vec<Raw> {
     let e = &s.edges;
     let group = p.drawn_groups(e);
@@ -426,10 +427,32 @@ fn count_apart(p: &Hashi, s: &State) -> Vec<Raw> {
                     all_drawn &= p.drawn_at(e, j) - p.drawn(e, k) == others_j;
                 }
             }
+            let needing: Vec<usize> = changes.iter().map(|ch| ch.index as usize / 2).collect();
+            let mut reached: Vec<usize> = Vec::new();
+            for &x in std::iter::once(&i).chain(&far) {
+                for &m in &p.links_of[x] {
+                    if needing.contains(&m) || capped.contains(&m) || e[first(m)] == NONE || p.drawn(e, m) > 0 || p.crossed_by(e, m).is_some() {
+                        continue;
+                    }
+                    let other = p.other_end(m, x);
+                    if p.remaining(e, other) == 0 && !around.contains(&other) && !far.contains(&other) && !reached.contains(&other) {
+                        reached.push(other);
+                    }
+                }
+            }
+            around.extend(&reached);
             found.push(Raw {
                 changes,
                 reasons: p.decided(e, p.links_among(&around)),
-                facts: vec![vec![i as i32, l as i32, need, others, cap, i32::from(p.most(e, l) == need)], ints(&capped), ints(&closed), ints(&far), far_others, vec![i32::from(all_drawn)]],
+                facts: vec![
+                    vec![i as i32, l as i32, need, others, cap, i32::from(p.most(e, l) == need)],
+                    ints(&capped),
+                    ints(&closed),
+                    ints(&far),
+                    far_others,
+                    vec![i32::from(all_drawn)],
+                    ints(&reached),
+                ],
             });
         }
     }

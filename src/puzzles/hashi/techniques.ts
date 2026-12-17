@@ -188,12 +188,14 @@ const countApart = compiled(
     difficulty: 5,
   },
   (problem, raw, lookFor, state) => {
-    const [[island, , need, others, cap, exact], capped, closed, far, farOthers, [allDrawn]] = raw.facts;
+    const [[island, , need, others, cap, exact], capped, closed, far, farOthers, [allDrawn], reached] = raw.facts;
     const clue = clueOf(problem, island);
     const joined = closed.filter((c) => !far.includes(c));
     const joinedLabel = joined.length > 0 ? "C" : "";
     const farLabel = far.length === 0 ? "" : joined.length > 0 ? "D" : "C";
     const closedLabels = [joinedLabel, farLabel].filter((l) => l !== "");
+    const reachedLabel = reached.length > 0 ? String.fromCharCode("C".charCodeAt(0) + closedLabels.length) : "";
+    const reachedWhy = reachedLabel ? `。${reachedLabel} の数字はすでに満たされていて、${reachedLabel} へはこれ以上橋をかけられません` : "";
     const both = far.length > 0 ? `A の ${clue} と ${farLabel} の${far.length === 1 ? ` ${clueOf(problem, far[0])} ` : "島"}` : "";
     const single = capped.length === 1;
     const needs = needsOf(raw);
@@ -233,14 +235,15 @@ const countApart = compiled(
         ...labeled("B", linkHighlights(capped, "reason")),
         ...labeled(joinedLabel, islandHighlights(problem, joined, "reason")),
         ...labeled(farLabel, islandHighlights(problem, far, "reason")),
+        ...labeled(reachedLabel, islandHighlights(problem, reached, "reason")),
         ...reasonsOf(raw),
       ],
-      guide: `B ${single ? "" : "のそれぞれ"}に何本かけると、${group}が孤立してしまうか考えて、${both ? `${both}に、それぞれ ` : `A の ${clue} に `}? 以外の方向から何本の橋をかけられるか数えてみましょう`,
+      guide: `B ${single ? "" : "のそれぞれ"}に何本かけると、${group}が孤立してしまうか考えて、${both ? `${both}に、それぞれ ` : `A の ${clue} に `}? 以外の方向から${reachedLabel ? `（${reachedLabel} の数字も考えて）` : ""}何本の橋をかけられるか数えてみましょう`,
       message: both
         ? allDrawn === 1 && allNeed.size === 1
-          ? `${why}。そのため、${both}は、${far.length === 1 ? "どちら" : "どれ"}も ? 以外の方向にかけられる橋がすでにすべてかかっているので、? にはそれぞれ${bridgeCount([...allNeed][0], true)}の橋が必要です`
-          : `${why}。そのため、${fromOthersOfBoth}、${eachNeeds}`
-        : `${why}。そのため ${fromOthers(clue, others)}なので、? には${needed(need, exact === 1 && clue === 1)}`,
+          ? `${why}${reachedWhy}。そのため、${both}は、${far.length === 1 ? "どちら" : "どれ"}も ? 以外の方向にかけられる橋がすでにすべてかかっているので、? にはそれぞれ${bridgeCount([...allNeed][0], true)}の橋が必要です`
+          : `${why}${reachedWhy}。そのため、${fromOthersOfBoth}、${eachNeeds}`
+        : `${why}${reachedWhy}。そのため ${fromOthers(clue, others)}なので、? には${needed(need, exact === 1 && clue === 1)}`,
       tellsValue: true,
     };
   },
