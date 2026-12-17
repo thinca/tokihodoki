@@ -86,6 +86,24 @@ const adjacent = compiled(
   }),
 );
 
+const lastBlack = compiled(
+  {
+    id: "heyawake.last-black",
+    name: "黒マスは 1 つ以上",
+    kind: "rule",
+    lookFor: "黒マスがまだ 1 つもなく、未確定のマスが 1 つだけ残っていないか見てみましょう。",
+    description: "盤面には黒マスが 1 つ以上入ります。ほかのマスがすべて白マスなら、残った 1 マスは黒マスです。",
+    difficulty: 1,
+  },
+  (_problem, { facts: [[c]] }, lookFor) => ({
+    pointers: pointTo(lookFor, cellHighlights([c], "focus"), "枠で囲んだマスのほかに、黒マスを置けるマスがあるか見てみましょう。"),
+    reasons: [],
+    guide: "? を白マスにすると、盤面に黒マスが残るか考えてみましょう",
+    message: "? のほかのマスはすべて白マスで、盤面には黒マスが 1 つ以上入るので、? は黒マスです",
+    tellsValue: true,
+  }),
+);
+
 const roomFull = compiled(
   {
     id: "heyawake.room-full",
@@ -1015,6 +1033,7 @@ const besideFoot = compiled(
 export const heyawakeTechniques: HeyawakeTechnique[] = [
   zero,
   adjacent,
+  lastBlack,
   roomFull,
   roomNeedsAll,
   steppingStones,

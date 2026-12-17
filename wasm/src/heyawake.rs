@@ -1289,6 +1289,9 @@ impl Heyawake {
         if let Some((pairs, (a, b))) = self.wall_of_pairs(s, None, None) {
             return Some(vec![vec![5], self.named_pairs(s, &pairs), vec![a as i32, b as i32]]);
         }
+        if s.iter().all(|&v| v == WHITE) {
+            return Some(vec![vec![7]]);
+        }
         let reach = OnceCell::new();
         for (i, room) in self.rooms.iter().enumerate() {
             if room.clue <= 0 || Self::count_in(s, &room.cells, UNKNOWN) == 0 {
@@ -1342,6 +1345,19 @@ fn adjacent(h: &Heyawake, s: &State) -> Vec<Raw> {
         });
     }
     found
+}
+
+/// facts: [[the one undecided cell]]
+fn last_black(_h: &Heyawake, s: &State) -> Vec<Raw> {
+    let s = &s.cells;
+    if s.contains(&BLACK) {
+        return vec![];
+    }
+    let mut unknown = (0..s.len()).filter(|&c| s[c] == UNKNOWN);
+    match (unknown.next(), unknown.next()) {
+        (Some(c), None) => vec![raw(vec![(c, BLACK)], vec![vec![c as i32]])],
+        _ => vec![],
+    }
 }
 
 /// facts: [[room]]
@@ -2259,9 +2275,10 @@ fn pair_wall(h: &Heyawake, s: &State) -> Vec<Raw> {
     found
 }
 
-pub const TECHNIQUE_IDS: [&str; 19] = [
+pub const TECHNIQUE_IDS: [&str; 20] = [
     "heyawake.zero",
     "heyawake.adjacent",
+    "heyawake.last-black",
     "heyawake.room-full",
     "heyawake.room-needs-all",
     "heyawake.stepping-stones",
@@ -2281,9 +2298,10 @@ pub const TECHNIQUE_IDS: [&str; 19] = [
     "heyawake.pair-wall",
 ];
 
-const TECHNIQUES: [Technique<Heyawake>; 19] = [
+const TECHNIQUES: [Technique<Heyawake>; 20] = [
     Technique { difficulty: 1, merges: false, find: zero },
     Technique { difficulty: 1, merges: true, find: adjacent },
+    Technique { difficulty: 1, merges: false, find: last_black },
     Technique { difficulty: 2, merges: false, find: room_full },
     Technique { difficulty: 2, merges: false, find: room_needs_all },
     Technique { difficulty: 2, merges: false, find: stepping_stones },

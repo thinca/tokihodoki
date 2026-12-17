@@ -23,6 +23,7 @@ export function solveHeyawake(problem: HeyawakeProblem, initial: BoardState, tim
   for (let c = 0; c < grid.cellCount; c++) {
     for (const n of grid.cellNeighbors[c]) if (n > c) solver.addClause([negative(c), negative(n)]);
   }
+  solver.addClause(cells.map(positive));
   for (const room of rooms) {
     if (room.clue >= 0) addCount(solver, room.cells.map(positive), room.clue, room.clue);
   }

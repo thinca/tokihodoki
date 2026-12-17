@@ -49,6 +49,8 @@ function findContradiction(problem: HeyawakeProblem, state: BoardState): Contrad
       return { message: "白マスが分断されています。", highlights: cellHighlights(facts[0], "error") };
     case 5:
       return wallContradiction(facts[0], facts[1]);
+    case 7:
+      return { message: "盤面に黒マスが 1 つもありません。", highlights: [] };
   }
   // A room may be left no placement while each rule alone still holds, as when its black cells
   // would have to touch or to cut the white cells apart. Only a few ways can be checked by hand.
@@ -78,6 +80,7 @@ function check(problem: HeyawakeProblem, state: BoardState): CheckResult {
   const run = longRun(problem, filled);
   if (run) errors.push({ message: "白マスがまっすぐ 3 つの部屋にまたがっています。", highlights: cellHighlights(run, "error") });
   if (!whitesConnected(problem, filled)) errors.push({ message: "白マスがひとつながりになっていません。", highlights: [] });
+  if (!filled.cells.includes(BLACK)) errors.push({ message: "盤面に黒マスが 1 つもありません。", highlights: [] });
   return { solved: errors.length === 0, errors };
 }
 
