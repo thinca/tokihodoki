@@ -1431,10 +1431,12 @@ fn stepping_stones(h: &Heyawake, s: &State) -> Vec<Raw> {
     found
 }
 
-/// facts: [[1 if horizontal], the white cells of the run]; the cells the same run rules out come in one
+/// facts: [[1 if horizontal], the white cells of the run]; the cells a run rules out come in one with
+/// those a part of it rules out, as both stop the same white cells
 fn three_rooms(h: &Heyawake, s: &State) -> Vec<Raw> {
     let s = &s.cells;
     let mut found: Vec<(Vec<usize>, bool, Vec<usize>, Vec<usize>)> = Vec::new();
+    let within = |part: &[usize], whole: &[usize]| part.iter().all(|x| whole.binary_search(x).is_ok());
     for c in 0..h.grid.cell_count {
         if s[c] != UNKNOWN {
             continue;
@@ -1447,10 +1449,26 @@ fn three_rooms(h: &Heyawake, s: &State) -> Vec<Raw> {
             let others: Vec<usize> = cells.into_iter().filter(|&x| x != c).collect();
             let mut run = others.clone();
             run.sort_unstable();
-            match found.iter_mut().find(|(_, along, cells, _)| *along == horizontal && *cells == run) {
-                Some((ends, ..)) => ends.push(c),
-                None => found.push((vec![c], horizontal, run, others)),
+            let mut entry = (vec![c], horizontal, run, others);
+            let mut i = 0;
+            while i < found.len() {
+                let (_, along, cells, _) = &found[i];
+                if *along != horizontal || !(within(cells, &entry.2) || within(&entry.2, cells)) {
+                    i += 1;
+                    continue;
+                }
+                let mut met = found.remove(i);
+                if met.2.len() < entry.2.len() {
+                    std::mem::swap(&mut met.2, &mut entry.2);
+                    std::mem::swap(&mut met.3, &mut entry.3);
+                }
+                met.0.extend(entry.0);
+                entry = met;
+                i = 0;
             }
+            entry.0.sort_unstable();
+            let at = found.iter().position(|(ends, ..)| ends[0] > entry.0[0]).unwrap_or(found.len());
+            found.insert(at, entry);
             break;
         }
     }

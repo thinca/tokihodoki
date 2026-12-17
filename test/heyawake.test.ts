@@ -91,6 +91,19 @@ describe("heyawake patterns", () => {
     expect(found[0].message).toBe("どちらの ? を白マスにしても、A の白マスと横につながって 3 つの部屋にまたがってしまいます");
   });
 
+  it("shades in the same hint the end of a part of the white run that would run through three rooms", () => {
+    const problem = problemOf(["aabbcd"], [-1, -1, -1, -1, -1, -1]);
+    const state = { cells: [WHITE, WHITE, 0, WHITE, WHITE, 0], edges: [], notes: [] };
+    const found = [...heyawakeTechniques.find((t) => t.id === "heyawake.three-rooms")!.find(problem, state)];
+    expect(found.map((d) => d.changes.map((ch) => [ch.index, ch.value]))).toEqual([
+      [
+        [2, BLACK],
+        [5, BLACK],
+      ],
+    ]);
+    expect(found[0].message).toBe("どちらの ? を白マスにしても、A の白マスと横につながって 3 つの部屋にまたがってしまいます");
+  });
+
   it("keeps black cells of a room from shutting in a white cell", () => {
     expect(deduce("heyawake.room-placement", ["baa", "ccc"], [-1, 1, -1], ["o..", "#.."])).toEqual([".o#", "..."]);
   });

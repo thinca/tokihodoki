@@ -164,7 +164,7 @@ const threeRooms = compiled(
       pointers: pointTo(lookFor, cellHighlights(run, "focus"), "枠で囲んだ白マスの並びが、いくつの部屋にまたがりそうか見てみましょう。"),
       reasons: labeled("A", cellHighlights(run, "reason")),
       guide: `${both ? "それぞれの " : ""}? を白マスにすると、A の白マスと合わせていくつの部屋にまたがるか数えてみましょう`,
-      message: `${both ? "どちらの ? を白マスにしても" : "? を白マスにすると"}、A の白マスと${horizontal ? "横" : "縦"}につながって 3 つの部屋にまたがってしまいます`,
+      message: `${both ? `${changes.length > 2 ? "どの" : "どちらの"} ? を白マスにしても` : "? を白マスにすると"}、A の白マスと${horizontal ? "横" : "縦"}につながって 3 つの部屋にまたがってしまいます`,
     };
   },
 );
