@@ -31,7 +31,7 @@ const TOOLS = [
 ];
 
 function promptOf(entry: Entry): string {
-  return `This repository is a pencil-puzzle hint app. The analysis (scripts/rediscover.ts, or scripts/check-hypotheses.ts for hints that assume something) suggested an improvement to its hints, and a reviewer judged that it holds. Fix the hints accordingly.
+  return `This repository is a pencil-puzzle hint app. The analysis (scripts/rediscover.ts, or the checks of scripts/check-hints.ts) suggested an improvement to its hints, and a reviewer judged that it holds. Fix the hints accordingly.
 
 Suggestion (${entry.kind}): ${entry.line}
 

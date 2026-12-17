@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FEW_WAYS } from "../src/puzzles/common.ts";
 import { puzzles } from "../src/puzzles/registry.ts";
-import { needlessStep } from "../scripts/check-hypotheses.ts";
+import { needlessStep } from "../scripts/check-hints.ts";
 import { boards, hintViews, hintsOf, labelsIn, plainText, wordingProblems } from "./hint-views.ts";
 
 describe.each(boards())("hints on $name", (board) => {

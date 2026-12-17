@@ -1,12 +1,16 @@
 /**
- * Checks the hints that assume something, as the page shows them, along the hints through each
- * puzzle: steps told after the board already breaks a rule (`early`, or `reason` when the rule
- * broken first is not the one the hint names), steps the contradiction does not need
- * (`needless`), and hints that a shorter way to a contradiction would tell in fewer steps, from
- * the same assumption or another (`shorter`). Written as
- * suggestions for `judge-advice.ts`, as `rediscover.ts --flags` writes them.
+ * Checks the hints as the page shows them, along the hints through each puzzle, for what can be
+ * told without a reader. Of a hint that assumes something: steps told after the board already
+ * breaks a rule (`early`, or `reason` when the rule broken first is not the one the hint names),
+ * a step found without the assumption (`independent`), steps the contradiction does not need
+ * (`needless`), and a shorter way to a contradiction, from the same assumption or another
+ * (`shorter`). Of a hint deciding by a technique: an easier technique finding what it decides
+ * (`easier`), the hint saying the last move made it possible though the technique finds it
+ * without that move (`follows`), the same technique deciding more on the same reasons right after
+ * it (`incomplete`), and the hint right before telling the same reasons by the same technique
+ * (`repeat`). Written as suggestions for `judge-advice.ts`, as `rediscover.ts --flags` writes them.
  *
- *   node scripts/check-hypotheses.ts [--gap=3] [--flags=<file>] url... | @file...
+ *   node scripts/check-hints.ts [--gap=3] [--flags=<file>] url... | @file...
  */
 import { writeFileSync } from "node:fs";
 import "../src/core/native-node.ts";
@@ -19,8 +23,8 @@ import { findPuzzleByPzprId } from "../src/puzzles/registry.ts";
 import { targetsOf } from "./grade-puzzles.ts";
 import { readingOf } from "./rediscover.ts";
 
-export interface HypothesisFlag {
-  kind: "early" | "reason" | "needless" | "shorter";
+export interface HintFlag {
+  kind: "early" | "reason" | "independent" | "needless" | "shorter" | "easier" | "follows" | "incomplete" | "repeat";
   line: string;
   cases: string[];
 }
@@ -55,6 +59,24 @@ export function earlyContradiction(puzzle: Puzzle, state: BoardState, hypothesis
   return null;
 }
 
+const changeKey = (ch: Change) => `${ch.layer}:${ch.index}:${ch.value}`;
+
+/** The changes still to make that techniques no harder than `maxDifficulty` find on the board. */
+function findable(puzzle: Puzzle, state: BoardState, maxDifficulty = Infinity): Set<string> {
+  return new Set(
+    puzzle.def.techniques
+      .filter((t) => t.difficulty <= maxDifficulty)
+      .flatMap((t) => [...t.find(puzzle.problem, state)].flatMap((d) => d.changes.filter((ch) => state[ch.layer][ch.index] !== ch.value).map(changeKey))),
+  );
+}
+
+/** The first step that the techniques find on the board without the assumption, as the hint would need none. */
+export function independentStep(puzzle: Puzzle, state: BoardState, hypothesis: Hypothesis): number | null {
+  const found = findable(puzzle, state);
+  const i = hypothesis.steps.findIndex((step) => !step.assumed && step.changes.every((ch) => found.has(changeKey(ch))));
+  return i < 0 ? null : i + 1;
+}
+
 /** Whether some technique finds a deduction on the board that would change a decided element. */
 function conflicting(puzzle: Puzzle, state: BoardState): boolean {
   return puzzle.def.techniques.some((t) => [...t.find(puzzle.problem, state)].some((d) => d.changes.some((ch) => state[ch.layer][ch.index] !== 0 && state[ch.layer][ch.index] !== ch.value)));
@@ -66,9 +88,7 @@ function conflicting(puzzle: Puzzle, state: BoardState): boolean {
  * ends breaking a rule.
  */
 export function needlessStep(puzzle: Puzzle, state: BoardState, hypothesis: Hypothesis): number | null {
-  const { def, problem } = puzzle;
-  const key = (ch: Change) => `${ch.layer}:${ch.index}:${ch.value}`;
-  const found = (board: BoardState) => new Set(def.techniques.flatMap((t) => [...t.find(problem, board)].flatMap((d) => d.changes.map(key))));
+  const { def } = puzzle;
   const { steps } = hypothesis;
   for (const [i, left] of steps.entries()) {
     if (left.assumed || def.techniques.find((t) => t.id === left.techniqueId)?.madeAtOnce) continue;
@@ -78,8 +98,8 @@ export function needlessStep(puzzle: Puzzle, state: BoardState, hypothesis: Hypo
       const pending = step.changes.filter((ch) => board[ch.layer][ch.index] !== ch.value);
       if (pending.length === 0) continue;
       if (!step.assumed) {
-        const findable = found(board);
-        if (!pending.every((ch) => findable.has(key(ch)))) {
+        const found = findable(puzzle, board);
+        if (!pending.every((ch) => found.has(changeKey(ch)))) {
           follows = false;
           break;
         }
@@ -175,6 +195,13 @@ function* hintsOf(puzzle: Puzzle, maxHints = 500): Generator<{ index: number; hi
   }
 }
 
+/** Where an element is when the analysis has no reading of the puzzle: the row and column of a cell. */
+function placeName(problem: Problem, layer: Change["layer"], index: number): string {
+  if (layer !== "cells") return `${layer} ${index}`;
+  const { r, c } = problem.grid.cellPosition(index);
+  return `r${r + 1}c${c + 1}`;
+}
+
 /** The hypothesis as text for a reader without the page: the board, the assumption and each step. */
 function describe(puzzle: Puzzle, state: BoardState, lastMove: Change[], hint: Hint, hypothesis: Hypothesis, title: string): string {
   const { def, problem, url } = puzzle;
@@ -182,7 +209,7 @@ function describe(puzzle: Puzzle, state: BoardState, lastMove: Change[], hint: H
   const element = (ch: Change) => reading?.facts({ ...ch, value: ch.value || 1 })[0]?.element;
   const nameOf = (ch: Change) => {
     const e = element(ch);
-    return e === undefined || !reading ? `${ch.layer} ${ch.index}` : reading.name(e);
+    return e === undefined || !reading ? placeName(problem, ch.layer, ch.index) : reading.name(e);
   };
   const assumed = hypothesis.assumption;
   const marks = new Map<number, string>();
@@ -200,13 +227,114 @@ function describe(puzzle: Puzzle, state: BoardState, lastMove: Change[], hint: H
   ].join("\n");
 }
 
-/** What the hints that assume something on the puzzle could do better. */
-export function checkHypotheses(puzzle: Puzzle, gap: number): HypothesisFlag[] {
-  const flags: HypothesisFlag[] = [];
+/** The deduction as text for a reader without the page: the board, the reasons and what it decides. */
+function describeDeduction(puzzle: Puzzle, state: BoardState, lastMove: Change[], hint: Hint, deduction: Deduction, title: string): string {
+  const { def, problem, url } = puzzle;
+  const reading = readingOf(parsePzprUrl(url)!.pid, problem);
+  const element = (layer: Change["layer"], index: number) => reading?.facts({ layer, index, value: 1 })[0]?.element;
+  const nameOf = (layer: Change["layer"], index: number) => {
+    const e = element(layer, index);
+    return e === undefined || !reading ? placeName(problem, layer, index) : reading.name(e);
+  };
+  const marks = new Map<number, string>();
+  for (const ch of deduction.changes) {
+    const e = element(ch.layer, ch.index);
+    if (e !== undefined) marks.set(e, "?");
+  }
+  const query = url.slice(url.indexOf("?") + 1);
+  const technique = def.techniques.find((t) => t.id === deduction.techniqueId);
+  return [
+    title,
+    `puzzle: ${puzzle.name} (${url})`,
+    `shared board: ?${query}#${encodeBoard(def, problem, state, lastMove, { level: hintLevels(hint) })}`,
+    ...(reading ? ["board before the hint (? marks what it decides):", reading.draw(state, marks)] : []),
+    `technique: ${technique?.name ?? deduction.techniqueId} (difficulty ${technique?.difficulty ?? "?"})`,
+    `hint: ${deduction.message}`,
+    `reasons: ${deduction.reasons.map((h) => `${h.label ? `${h.label}=` : ""}${nameOf(h.kind === "edge" ? "edges" : "cells", h.index)}`).join(" ")}`,
+    `decides: ${deduction.changes.map((ch) => `${nameOf(ch.layer, ch.index)} = ${def.describeValue(ch.layer, ch.value)}`).join(", ")}`,
+  ].join("\n");
+}
+
+/** The easiest deduction of a technique easier than the hint's that decides any of what the hint decides. */
+export function easierDeduction(puzzle: Puzzle, state: BoardState, deduction: Deduction): Deduction | null {
+  const { def, problem } = puzzle;
+  const difficulty = def.techniques.find((t) => t.id === deduction.techniqueId)?.difficulty ?? Infinity;
+  const decided = new Set(deduction.changes.filter((ch) => state[ch.layer][ch.index] !== ch.value).map(changeKey));
+  for (const technique of sortedTechniques(def)) {
+    if (technique.difficulty >= difficulty) break;
+    const found = [...technique.find(problem, state)].find((d) => d.changes.some((ch) => decided.has(changeKey(ch))));
+    if (found) return found;
+  }
+  return null;
+}
+
+/** Whether the hint's technique finds all it decides on the board with the last move taken back. */
+export function foundWithoutLastMove(puzzle: Puzzle, state: BoardState, lastMove: Change[], deduction: Deduction): boolean {
+  if (lastMove.length === 0) return false;
+  const before = applied(state, lastMove.map((ch) => ({ ...ch, value: 0 })));
+  const technique = puzzle.def.techniques.find((t) => t.id === deduction.techniqueId);
+  if (!technique) return false;
+  const decided = deduction.changes.map(changeKey);
+  return [...technique.find(puzzle.problem, before)].some((d) => {
+    const keys = new Set(d.changes.map(changeKey));
+    return decided.every((k) => keys.has(k));
+  });
+}
+
+/**
+ * A deduction the hint's technique finds right after it, deciding more from no other reasons than
+ * the hint's, which the hint would have decided too. What it decided is no reason here: a step
+ * from that is the next step, not the same reasoning.
+ */
+export function leftUndecided(puzzle: Puzzle, state: BoardState, deduction: Deduction): Deduction | null {
+  const technique = puzzle.def.techniques.find((t) => t.id === deduction.techniqueId);
+  if (!technique) return null;
+  const after = applied(state, deduction.changes);
+  const element = (kind: string, index: number) => `${kind}:${index}`;
+  const allowed = new Set(deduction.reasons.map((h) => element(h.kind, h.index)));
+  return [...technique.find(puzzle.problem, after)].find((d) => d.changes.some((ch) => after[ch.layer][ch.index] !== ch.value) && d.reasons.every((h) => allowed.has(element(h.kind, h.index)))) ?? null;
+}
+
+const reasonsKey = (deduction: Deduction) => [...new Set(deduction.reasons.map((h) => `${h.kind}:${h.index}`))].sort().join(" ");
+
+/** What the hints on the puzzle could do better, as far as can be told without a reader. */
+export function checkHints(puzzle: Puzzle, gap: number): HintFlag[] {
+  const flags: HintFlag[] = [];
+  let previous: { deduction: Deduction; state: BoardState; lastMove: Change[]; hint: Hint } | null = null;
   for (const { index, hint, state, lastMove } of hintsOf(puzzle)) {
+    const at = `${puzzle.name} hint ${index + 1}`;
+    if (hint.type === "deduction") {
+      const { deduction } = hint;
+      const told = describeDeduction(puzzle, state, lastMove, hint, deduction, "the hint as shown:");
+      const easier = easierDeduction(puzzle, state, deduction);
+      let more: Deduction | null;
+      if (easier) {
+        flags.push({
+          kind: "easier",
+          line: `${at}: ${puzzle.def.techniques.find((t) => t.id === easier.techniqueId)?.name} decides some of what ${puzzle.def.techniques.find((t) => t.id === deduction.techniqueId)?.name} is shown deciding`,
+          cases: [told, describeDeduction(puzzle, state, lastMove, hint, easier, "the easier deduction:")],
+        });
+      } else if (hint.followsLastMove && foundWithoutLastMove(puzzle, state, lastMove, deduction)) {
+        flags.push({ kind: "follows", line: `${at}: the hint says the last move made it possible, though the technique finds it without that move`, cases: [told] });
+      } else if ((more = leftUndecided(puzzle, state, deduction))) {
+        flags.push({
+          kind: "incomplete",
+          line: `${at}: the same technique decides more right after on the same reasons`,
+          cases: [told, describeDeduction(puzzle, applied(state, deduction.changes), deduction.changes, hint, more, "what it decides right after:")],
+        });
+      } else if (previous && previous.deduction.techniqueId === deduction.techniqueId && reasonsKey(previous.deduction) === reasonsKey(deduction)) {
+        flags.push({
+          kind: "repeat",
+          line: `${at}: the hint before tells the same reasons by the same technique`,
+          cases: [describeDeduction(puzzle, previous.state, previous.lastMove, previous.hint, previous.deduction, "the hint before:"), told],
+        });
+      }
+      previous = { deduction, state, lastMove, hint };
+      continue;
+    }
+    previous = null;
     if (hint.type !== "hypothesis") continue;
     const { hypothesis } = hint;
-    const at = `${puzzle.name} hint ${index + 1}`;
     const told = describe(puzzle, state, lastMove, hint, hypothesis, "the hint as shown:");
     const early = earlyContradiction(puzzle, state, hypothesis);
     if (early) {
@@ -216,6 +344,11 @@ export function checkHypotheses(puzzle: Puzzle, gap: number): HypothesisFlag[] {
         line: `${at}: the board breaks a rule after step ${early.after} of ${hypothesis.steps.length} (${early.contradiction.message})${same ? "" : `, though the hint names another (${hypothesis.contradiction.message})`}`,
         cases: [told],
       });
+      continue;
+    }
+    const independent = independentStep(puzzle, state, hypothesis);
+    if (independent !== null) {
+      flags.push({ kind: "independent", line: `${at}: step ${independent} of ${hypothesis.steps.length} is found without the assumption`, cases: [told] });
       continue;
     }
     const needless = needlessStep(puzzle, state, hypothesis);
@@ -240,12 +373,12 @@ if (import.meta.main) {
   const args = process.argv.slice(2);
   const option = (name: string) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
   const gap = Number(option("gap") ?? 3);
-  const flags: HypothesisFlag[] = [];
+  const flags: HintFlag[] = [];
   for (const { name, url } of targetsOf(args.filter((a) => !a.startsWith("--")))) {
     const parsed = parsePzprUrl(url);
     const def = parsed && findPuzzleByPzprId(parsed.pid);
     if (!parsed || !def) continue;
-    const found = checkHypotheses({ name, url, def: def as PuzzleDefinition<Problem>, problem: def.decode(parsed) }, gap);
+    const found = checkHints({ name, url, def: def as PuzzleDefinition<Problem>, problem: def.decode(parsed) }, gap);
     for (const flag of found) console.log(`[${flag.kind}] ${flag.line}`);
     flags.push(...found);
   }
