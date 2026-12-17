@@ -206,7 +206,16 @@ it("tells a bridge crossing the other link of an island", () => {
   const technique = def.techniques.find((t) => t.id === "hashi.island-count")!;
   const messages = [...technique.find(problem, state)].map((d) => d.message);
   expect(messages).toContain(
-    "B の 1 には 1 本しかかけられません。C の橋が交差していて、その方向には橋をかけられません。そのため A の 2 に ? 以外の方向からかけられる橋は多くても 1 本なので、? には少なくとも 1 本の橋が必要です",
+    "B の 1 には 1 本しかかけられません。A から右へは、C の橋が交差していて橋をかけられません。そのため A の 2 に ? 以外の方向からかけられる橋は多くても 1 本なので、? には少なくとも 1 本の橋が必要です",
+  );
+});
+
+it("tells each way from an island that a crossing bridge closes", () => {
+  const { def, problem, state, lastMove } = loadBoard("gen", "hashikake/10/10/2g4i3h2k3h2h2g2h2h4u3i4i3i2i3i3i3q2g1n1h3i2#1CAd-3-E2PcA");
+  const hint = findHint(def, problem, state, { lastMove });
+  if (hint.type !== "deduction") throw new Error(hint.type);
+  expect(hint.deduction.message).toBe(
+    "A から上へも左へも、それぞれ B の橋が交差していて橋をかけられません。そのため A の 2 に橋をかけられるのは ? の方向だけなので、? には 2 本の橋が必要です",
   );
 });
 

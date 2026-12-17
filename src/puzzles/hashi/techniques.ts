@@ -46,6 +46,24 @@ function fromOthers(clue: number, others: number): string {
   return others === 0 ? `A の ${clue} に橋をかけられるのは ? の方向だけ` : `A の ${clue} に ? 以外の方向からかけられる橋は多くても ${others} 本`;
 }
 
+const WAYS = ["上", "下", "左", "右"];
+
+function wayFrom(problem: HashiProblem, island: number, link: number): string {
+  const { from, horizontal } = problem.links[link];
+  return horizontal ? (from === island ? "右" : "左") : from === island ? "下" : "上";
+}
+
+/** Which ways from island A the bridges labeled `label` close, by crossing the links that go there. */
+function crossedWays(problem: HashiProblem, island: number, bridges: number[], label: string): string {
+  const ways = problem.linksOf[island]
+    .filter((link) => problem.crossingsOf[link].some((other) => bridges.includes(other)))
+    .map((link) => wayFrom(problem, island, link))
+    .sort((a, b) => WAYS.indexOf(a) - WAYS.indexOf(b));
+  return ways.length === 1
+    ? `A から${ways[0]}へは、${label} の橋が交差していて橋をかけられません`
+    : `A から${ways.map((way) => `${way}へ`).join("も")}も、それぞれ ${label} の橋が交差していて橋をかけられません`;
+}
+
 const islandCount = compiled(
   {
     id: "hashi.island-count",
@@ -65,7 +83,7 @@ const islandCount = compiled(
       { places: reached, edges: false, look: "の数字", why: (x: string) => `${x} の数字はすでに満たされていて、${x} へはこれ以上橋をかけられません` },
       { places: rest, edges: false, look: "にすでにかかった橋", why: (x: string) => `${x} にはすでにほかの橋がかかっていて、あと 1 本しかかけられません` },
       { places: ones, edges: false, look: "の 1", why: (x: string) => `${x} の 1 には 1 本しかかけられません` },
-      { places: crossing, edges: true, look: "の交差する橋", why: (x: string) => `${x} の橋が交差していて、その方向には橋をかけられません` },
+      { places: crossing, edges: true, look: "の交差する橋", why: (x: string) => crossedWays(problem, island, crossing, x) },
     ]
       .filter((limit) => limit.places.length > 0)
       .map((limit, n) => ({ ...limit, label: String.fromCharCode("B".charCodeAt(0) + n) }));
