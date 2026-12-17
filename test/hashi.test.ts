@@ -87,7 +87,7 @@ it("tells the most the other links of an island can take and what the link needs
   if (hint.type !== "deduction") throw new Error(hint.type);
   expect(hint.deduction.techniqueId).toBe("hashi.count-apart");
   expect(hint.deduction.message).toBe(
-    "B に 2 本の橋をかけると、A、C と D の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、B には多くても 1 本しかかけられません。そのため、A の 2 と D の 3 に、それぞれ ? 以外の方向からかけられる橋を数えると、数字に足りない分を ? にかけるしかないので、? には盤面に示した本数の橋が必要です",
+    "B に 2 本の橋をかけると、A、C と D の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、B には多くても 1 本しかかけられません。そのため、A の 2 と D の 3 に、それぞれ ? 以外の方向からかけられる橋を数えると、数字に足りない分を ? にかけるしかないので、? にはそれぞれ少なくとも 1 本の橋が必要です",
   );
 });
 
@@ -125,7 +125,7 @@ it("labels the whole group a link counting apart would close off, not only its t
   if (hint.type !== "deduction") throw new Error(hint.type);
   expect(hint.deduction.techniqueId).toBe("hashi.count-apart");
   expect(hint.deduction.message).toBe(
-    "B に 2 本の橋をかけると、A、C と D の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、B には多くても 1 本しかかけられません。そのため、A の 4 と D の 2 に、それぞれ ? 以外の方向からかけられる橋を数えると、数字に足りない分を ? にかけるしかないので、? には盤面に示した本数の橋が必要です",
+    "B に 2 本の橋をかけると、A、C と D の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、B には多くても 1 本しかかけられません。そのため、A の 4 と D の 2 に、それぞれ ? 以外の方向からかけられる橋を数えると、数字に足りない分を ? にかけるしかないので、? にはそれぞれ少なくとも 1 本の橋が必要です",
   );
   const at = (label: string) =>
     hint.deduction.reasons

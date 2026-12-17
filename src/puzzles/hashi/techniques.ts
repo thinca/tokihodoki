@@ -3,7 +3,7 @@ import { compiledTechnique, reasonsOf, type RawDeduction } from "../../core/nati
 import type { BoardState, Deduction, Highlight, Side, Technique, TechniqueExample } from "../../core/types.ts";
 import { HashiEngine } from "../../native/tokihodoki_engine.js";
 import { cellHighlights, labeled, pointTo } from "../common.ts";
-import { UNKNOWN, clueOf, createHashiProblem, engineOf, firstOf, type HashiProblem } from "./model.ts";
+import { UNKNOWN, clueOf, createHashiProblem, engineOf, firstOf, linkOf, secondOf, type HashiProblem } from "./model.ts";
 
 type HashiTechnique = Technique<HashiProblem>;
 
@@ -39,6 +39,18 @@ function linkHighlights(links: Iterable<number>, role: Highlight["role"]): Highl
  */
 function needed(count: number, exact: boolean): string {
   return count >= 2 ? " 2 本の橋が必要です" : exact ? "ちょうど 1 本の橋が必要です" : "少なくとも 1 本の橋が必要です";
+}
+
+/** How many bridges each link the deduction draws on needs: two where it draws the second one. */
+function needsOf(raw: RawDeduction): Map<number, number> {
+  const needs = new Map<number, number>();
+  for (const ch of raw.changes) needs.set(linkOf(ch.index), Math.max(needs.get(linkOf(ch.index)) ?? 0, ch.index === secondOf(linkOf(ch.index)) ? 2 : 1));
+  return needs;
+}
+
+/** A count of bridges to go before "の橋が必要です". */
+function bridgeCount(count: number): string {
+  return count >= 2 ? " 2 本" : "少なくとも 1 本";
 }
 
 /** Why the link needs bridges, from the most the other links of the island can take, ending in a noun to go before "なので". */
@@ -104,7 +116,7 @@ const islandCount = compiled(
         ? conclude(fromOthers(clue, others), `? には${needed(need, exact === 1 && clue === 1)}`)
         : alike
           ? conclude(`A の ${clue} に、どの ? についても、それ以外の方向からかけられる橋は多くても ${others} 本`, `? にはそれぞれ${needed(need, exact === 1 && clue === 1)}`)
-          : `${why}A の ${clue} に、それぞれの ? 以外の方向からかけられる橋を数えると、数字に足りない分を ? にかけるしかないので、? には盤面に示した本数の橋が必要です`,
+          : `${why}A の ${clue} に、それぞれの ? 以外の方向からかけられる橋を数えると、数字に足りない分を ? にかけるしかないので、${[...needsOf(raw)].map(([link, count]) => `A から${wayFrom(problem, island, link)}の ? には${bridgeCount(count)}`).join("、")}の橋が必要です`,
     };
   },
 );
@@ -184,6 +196,15 @@ const countApart = compiled(
     const closedLabels = [joinedLabel, farLabel].filter((l) => l !== "");
     const both = far.length > 0 ? `A の ${clue} と ${farLabel} の${far.length === 1 ? ` ${clueOf(problem, far[0])} ` : "島"}` : "";
     const single = capped.length === 1;
+    const needs = needsOf(raw);
+    const farNeeds = new Set([...needs].filter(([link]) => link !== raw.facts[0][1]).map(([, count]) => count));
+    const allNeed = new Set(needs.values());
+    const eachNeeds =
+      allNeed.size === 1
+        ? `? にはそれぞれ${bridgeCount([...allNeed][0])}の橋が必要です`
+        : farNeeds.size === 1
+          ? `A の ? には${bridgeCount(needs.get(raw.facts[0][1]) ?? need)}、${farLabel} の ? には${bridgeCount([...farNeeds][0])}の橋が必要です`
+          : "? にはそれぞれ数字に足りない分の橋が必要です";
     const group = single
       ? `${closedLabels.length === 1 ? "A と " : "A、"}${closedLabels.join(" と ")} の島`
       : `A と、${closedLabels.join(" と ")} のうちそれでつながる島`;
@@ -209,7 +230,7 @@ const countApart = compiled(
       ],
       guide: `B ${single ? "" : "のそれぞれ"}に何本かけると、${group}が孤立してしまうか考えて、${both ? `${both}に、それぞれ ` : `A の ${clue} に `}? 以外の方向から何本の橋をかけられるか数えてみましょう`,
       message: both
-        ? `${why}。そのため、${both}に、それぞれ ? 以外の方向からかけられる橋を数えると、数字に足りない分を ? にかけるしかないので、? には盤面に示した本数の橋が必要です`
+        ? `${why}。そのため、${both}に、それぞれ ? 以外の方向からかけられる橋を数えると、数字に足りない分を ? にかけるしかないので、${eachNeeds}`
         : `${why}。そのため ${fromOthers(clue, others)}なので、? には${needed(need, exact === 1 && clue === 1)}`,
       tellsValue: true,
     };
