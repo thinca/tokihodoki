@@ -83,13 +83,22 @@ function labelAll(highlights: Highlight[], label: string): Highlight[] {
   return highlights.map((h) => ({ ...h, label }));
 }
 
+/**
+ * Frames what a deduction decides, labeling it `?`. A message that tells what is decided tells
+ * it of a labeled reason by that label, which the place keeps alone, as a place carries one label.
+ */
+function targetsOf(deduction: Deduction): Highlight[] {
+  const named = new Set(deduction.tellsValue ? deduction.reasons.filter((h) => h.label).map((h) => `${h.kind}:${h.index}`) : []);
+  return highlightsOfChanges(deduction.changes, "target").map((h) => (named.has(`${h.kind}:${h.index}`) ? h : { ...h, label: TARGET_LABEL }));
+}
+
 function asFocus(highlights: Highlight[]): Highlight[] {
   return highlights.map((h) => ({ ...h, role: "focus" }));
 }
 
 function pointersOf(deduction: Deduction, lookFor: string): HintPointer[] {
   if (deduction.pointers) return deduction.pointers;
-  const targets = labelAll(highlightsOfChanges(deduction.changes, "target"), TARGET_LABEL);
+  const targets = targetsOf(deduction);
   return [
     { message: lookFor, highlights: [] },
     { message: "枠で囲んだあたりがそうです。", highlights: asFocus([...deduction.reasons, ...targets]) },
@@ -136,7 +145,7 @@ export function explainDeduction(def: PuzzleDefinition<Problem>, deduction: Dedu
   return {
     showsBoard,
     paragraphs: [`${deduction.message}。`, ...decided],
-    highlights: [...deduction.reasons, ...labelAll(highlightsOfChanges(deduction.changes, "target"), TARGET_LABEL)],
+    highlights: [...deduction.reasons, ...targetsOf(deduction)],
   };
 }
 
@@ -167,7 +176,7 @@ export function presentHint(
       };
     case "deduction": {
       const { deduction, technique } = hint;
-      const targets = labelAll(highlightsOfChanges(deduction.changes, "target"), TARGET_LABEL);
+      const targets = targetsOf(deduction);
       const pointers = pointersOf(deduction, technique.lookFor);
       if (level <= pointers.length) {
         const pointer = pointers[Math.max(level, 1) - 1];
@@ -278,7 +287,7 @@ export function presentHint(
       if (reached && (cases.length === 0 || shownCase)) paragraphs.push(`矛盾${marked && !shownCase ? `（盤面の ${CONTRADICTION_LABEL}）` : ""}: ${contradiction.message}`);
       if (shownCase) paragraphs.push(`置き方 ${caseIndex + 1}（盤面の ${CONTRADICTION_LABEL}）: ${shownCase.message}。`);
       if (finished) paragraphs.push(`したがって、${ASSUMPTION_LABEL} は${describe(def, conclusion[0].layer, conclusion[0].value)}に決まります。`);
-      const lastTargets = last ? labelAll(highlightsOfChanges(last.changes, "target"), TARGET_LABEL) : [];
+      const lastTargets = last ? targetsOf(last) : [];
       const contradictionHighlights = shownCase
         ? [...contradiction.highlights.map((h) => ({ ...h, role: "focus" as const })), ...labelFirstError(shownCase.highlights)]
         : reached && cases.length === 0

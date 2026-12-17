@@ -70,6 +70,25 @@ it("tells the most the other links of an island can take and what the link needs
   );
 });
 
+it("labels a link counting apart crosses out by B alone, leaving ? to the link that needs bridges", () => {
+  const { def, problem, state, lastMove } = loadBoard("gen", "hashikake/10/10/g2i3h3r3g1w3i5h5g2k2j1g1r4g4g4h4g3g1j1g2g2g2g#1CV840EDTxcwZRC");
+  const hint = findHint(def, problem, state, { lastMove });
+  if (hint.type !== "deduction") throw new Error(hint.type);
+  expect(hint.deduction.techniqueId).toBe("hashi.count-apart");
+  const levels = hintLevels(hint);
+  for (const level of [levels - 1, levels]) {
+    const labels = new Map<string, Set<string>>();
+    for (const h of presentHint(def, problem, state, hint, level).highlights) {
+      if (!h.label) continue;
+      const place = `${h.kind}:${h.index}`;
+      labels.set(place, (labels.get(place) ?? new Set()).add(h.label));
+    }
+    expect([...labels.values()].map((set) => [...set].sort())).toEqual(expect.arrayContaining([["?"], ["A"], ["B"]]));
+    expect([...labels.values()].every((set) => set.size === 1)).toBe(true);
+    expect([...labels.values()].filter((set) => set.has("?"))).toHaveLength(1);
+  }
+});
+
 it("tells a bridge crossing the other link of an island", () => {
   const def = findPuzzleByPzprId("hashikake")!;
   const blank = [-1, -1, -1, -1, -1];

@@ -66,7 +66,10 @@ export interface Deduction {
   guide: string;
   /** Concrete explanation for this occurrence. */
   message: string;
-  /** Whether the message already tells what `?` becomes, so that no sentence follows to tell it again. */
+  /**
+   * Whether the message already tells what `?` becomes, so that no sentence follows to tell it
+   * again, and what a labeled reason it decides becomes by that label, which then marks it alone.
+   */
   tellsValue?: boolean;
   /**
    * Hints that lead to this deduction before the technique is named, the vaguest first. How to
