@@ -1,5 +1,5 @@
 import { highlightsOfChanges, type Hint } from "./engine.ts";
-import { TECHNIQUE_KIND_LABELS, cloneState, type BoardState, type Change, type Deduction, type Highlight, type HintPointer, type Layer, type Problem, type PuzzleDefinition, type Technique } from "./types.ts";
+import { TECHNIQUE_KIND_LABELS, cloneState, type BoardState, type Change, type ContradictionCase, type Deduction, type Highlight, type HintPointer, type Layer, type Problem, type PuzzleDefinition, type Technique } from "./types.ts";
 
 /** A technique named in a hint, whose description the player may open there. */
 export interface TechniqueRef {
@@ -64,6 +64,15 @@ const TARGET_LABEL = "?";
 const CONTRADICTION_LABEL = "!";
 
 /** Labels one place of the contradiction; it may cover a large area. */
+function marksError(c: ContradictionCase): boolean {
+  return c.highlights.some((h) => h.role === "error");
+}
+
+function caseParagraph(c: ContradictionCase, index: number, count: number): string {
+  const mark = marksError(c) ? `（盤面の ${CONTRADICTION_LABEL}）` : "";
+  return count === 1 ? `${c.message}${mark}。` : `置き方 ${index + 1}${mark}: ${c.message}。`;
+}
+
 function labelFirstError(highlights: Highlight[]): Highlight[] {
   const first = highlights.findIndex((h) => h.role === "error");
   return highlights.map((h, i) => (i === first ? { ...h, label: CONTRADICTION_LABEL } : h));
@@ -203,9 +212,9 @@ export function presentHint(
         const board = cloneState(state);
         if (shownCase) for (const ch of shownCase.changes) board[ch.layer][ch.index] = ch.value;
         const paragraphs = shownCase
-            ? [`置き方 ${shown}${shownCase.highlights.length > 0 ? `（盤面の ${CONTRADICTION_LABEL}）` : ""}: ${shownCase.message}。`]
+            ? [caseParagraph(shownCase, shown - 1, cases.length)]
             : [
-                cases.every((c) => c.highlights.length > 0)
+                cases.every(marksError)
                   ? cases.length === 1
                     ? "ルールに反する置き方を、盤面に置いてみましょう。"
                     : `ルールに反する置き方 ${cases.length} 通りを、順に盤面に置いてみましょう。`
@@ -285,7 +294,7 @@ export function presentHint(
       if (last) paragraphs.push([`${played} 手目`, ...(lastTechnique ? ["（", ...named(lastTechnique), "）"] : []), `: ${last.message}。`]);
       const marked = contradiction.highlights.some((h) => h.role === "error");
       if (reached && (cases.length === 0 || shownCase)) paragraphs.push(`矛盾${marked && !shownCase ? `（盤面の ${CONTRADICTION_LABEL}）` : ""}: ${contradiction.message}`);
-      if (shownCase) paragraphs.push(`置き方 ${caseIndex + 1}（盤面の ${CONTRADICTION_LABEL}）: ${shownCase.message}。`);
+      if (shownCase) paragraphs.push(caseParagraph(shownCase, caseIndex, cases.length));
       if (finished) paragraphs.push(`したがって、${ASSUMPTION_LABEL} は${describe(def, conclusion[0].layer, conclusion[0].value)}に決まります。`);
       const lastTargets = last ? targetsOf(last) : [];
       const contradictionHighlights = shownCase

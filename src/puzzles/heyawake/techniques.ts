@@ -267,6 +267,22 @@ const oneTheorem = compiled(
   },
 );
 
+/**
+ * One of the ways a room can take its black cells, telling where they go and what `?` becomes.
+ * The black cells that are `?` themselves keep that label alone, as a place carries one label.
+ */
+function placementCase(way: number[], targets: Change[]): ContradictionCase {
+  const targeted = new Set(targets.map((ch) => ch.index));
+  const others = way.filter((cell) => !targeted.has(cell));
+  const values = new Set(targets.map((ch) => ch.value));
+  const becomes = values.size > 1 ? "盤面に示したとおりになります" : `${values.has(BLACK) ? "黒マス" : "白マス"}になります`;
+  return {
+    changes: setAll(way, BLACK),
+    message: others.length > 0 ? `黒マスを B に置くと、? は${becomes}` : `? は${becomes}`,
+    highlights: labeled("B", cellHighlights(others, "reason")),
+  };
+}
+
 const roomPlacement = compiled(
   {
     id: "heyawake.room-placement",
@@ -281,7 +297,7 @@ const roomPlacement = compiled(
     example: () => heyawakeExample(["bbbbb", "baaab", "baaab", "baaab", "bbbbb"], { a: 5 }, ["top", "bottom", "left", "right"]),
     difficulty: 5,
   },
-  (problem, { facts: [[kind, r, ...numbers], ...rest] }, lookFor) => {
+  (problem, { facts: [[kind, r, ...numbers], ...rest], changes }, lookFor) => {
     const room = problem.rooms[r];
     const pointers = pointTo(lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋に、黒マスを置く方法を考えてみましょう。");
     const reasons = labeled("A", cellHighlights(room.cells, "reason"));
@@ -290,7 +306,7 @@ const roomPlacement = compiled(
       return {
         pointers,
         reasons,
-        cases: ways > 1 ? rest.map((w) => ({ changes: setAll(w, BLACK), message: "この置き方でも ? は同じになります", highlights: [] })) : undefined,
+        cases: ways > 1 ? rest.map((way) => placementCase(way, changes)) : undefined,
         guide: "A の部屋に黒マスを隣り合わせずに置く方法を挙げて、? がどうなるか比べてみましょう",
         message:
           ways === 1

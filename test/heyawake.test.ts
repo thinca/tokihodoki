@@ -4,6 +4,7 @@ import { BLACK, WHITE, createHeyawakeProblem, decodeHeyawake, encodeHeyawake } f
 import { heyawakeTechniques } from "../src/puzzles/heyawake/techniques.ts";
 import { chooseDeduction, propagate, solve } from "../src/core/engine.ts";
 import { parsePzprUrl } from "../src/core/pzpr-url.ts";
+import { decodeBoard } from "../src/core/board-code.ts";
 import { heyawake } from "../src/puzzles/heyawake/index.ts";
 import { hintLevels, presentHint } from "../src/core/hint-presenter.ts";
 
@@ -293,5 +294,32 @@ it("goes through the ways a room placement rules out", () => {
   expect(deduction.cases?.map((c) => c.message)).toEqual(["白マスが分断されてしまいます"]);
   const hint = { type: "deduction" as const, deduction, technique, followsLastMove: false };
   expect(hintLevels(hint as never)).toBe(5);
-  expect(presentHint(heyawake as never, problem, state, hint as never, 4, 1).paragraphs[0]).toMatch(/^置き方 1（盤面の !）: 白マスが分断されてしまいます/);
+  expect(presentHint(heyawake as never, problem, state, hint as never, 4, 1).paragraphs[0]).toBe("白マスが分断されてしまいます（盤面の !）。");
+});
+
+function chosenHint(url: string, board: string) {
+  const problem = heyawake.decode(parsePzprUrl(url)!);
+  const state = decodeBoard(heyawake, problem, board)!;
+  const { deduction } = chooseDeduction(heyawake, problem, state)!;
+  const technique = heyawake.techniques.find((t) => t.id === deduction.techniqueId)!;
+  return { problem, state, hint: { type: "deduction" as const, deduction, technique, followsLastMove: false } };
+}
+
+it("tells the one way a hint checks without numbering it", () => {
+  const { problem, state, hint } = chosenHint("?heyawake/8/8/hkd38q20g41001s06v7v03u001g04i00", "1BXMqtoeY76s-LzzsDJ2dV");
+  expect(hint.deduction.cases).toHaveLength(1);
+  const view = presentHint(heyawake as never, problem, state, hint as never, hintLevels(hint as never) - 1, 1);
+  expect(view.paragraphs).toEqual(["A が黒マスだと白マスが分断されてしまうので、成り立ちません。"]);
+});
+
+it("tells where each way of a room puts its black cells and what ? becomes", () => {
+  const { problem, state, hint } = chosenHint("?heyawake/8/8/lldb8m5ldbag0007uu3o003013g22231g21g", "1GmQ93Eijr3AMbPdkJZ");
+  expect(hint.technique.id).toBe("heyawake.room-placement");
+  const level = hintLevels(hint as never) - 1;
+  const views = hint.deduction.cases!.map((_, i) => presentHint(heyawake as never, problem, state, hint as never, level, i + 1));
+  expect(views.map((v) => v.paragraphs)).toEqual(views.map((_, i) => [`置き方 ${i + 1}: 黒マスを B に置くと、? は白マスになります。`]));
+  for (const [i, view] of views.entries()) {
+    const way = hint.deduction.cases![i].changes.map((ch) => ch.index);
+    expect(view.highlights.filter((h) => h.label === "B").map((h) => h.index)).toEqual(way);
+  }
 });
