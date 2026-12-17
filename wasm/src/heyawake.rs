@@ -50,6 +50,17 @@ struct Broken {
     cells: Vec<usize>,
 }
 
+/// A way to place the rest of the black cells of a room, with the rule it breaks as `Broken` tells
+/// it, `LEAVES_ROOM` with the cells of the room around it leaves without a way, or `KEPT`.
+struct CheckedWay {
+    blacks: Vec<usize>,
+    rule: i32,
+    cells: Vec<usize>,
+}
+
+const KEPT: i32 = -1;
+const LEAVES_ROOM: i32 = 2;
+
 /// What a way to place the black cells of a room decides outside it, in the order found.
 struct Forced {
     beside: Vec<usize>,
@@ -499,13 +510,13 @@ impl Heyawake {
         }
     }
 
-    /// Whether placing `blacks` in the room, its other undecided cells white, leaves one of the
-    /// rooms `around` without a way to place the rest of its black cells keeping the rules. A room
+    /// The one of the rooms `around` that placing `blacks` in the room, its other undecided cells
+    /// white, leaves without a way to place the rest of its black cells keeping the rules. A room
     /// with too many ways to go through is taken to have one.
-    fn leaves_room(&self, s: &[u8], room: usize, blacks: &[usize], around: &[usize]) -> bool {
+    fn room_left_without_way(&self, s: &[u8], room: usize, blacks: &[usize], around: &[usize]) -> Option<usize> {
         let placed = self.with_placement(s, room, blacks);
         let reach = OnceCell::new();
-        around.iter().any(|&r| {
+        around.iter().copied().find(|&r| {
             r != room
                 && self.rooms[r].clue > 0
                 && self.need(&placed, r) > 0
@@ -1887,10 +1898,13 @@ impl Implications {
 /// in the other, then for each way [whether a cell decided would touch a black cell, whether it
 /// would cut the white cells apart] and what those cutting them apart would shut in, as `shut_in`
 /// tells], or [[the bits, 1, 0, 0, whether a placement left a room around without a way], the cells
-/// black in each way] for the cells of their rooms that the black cells left to place there decide
-/// the same in either way, or [[the bits, 2, what the way breaks, the way, whether a placement left
-/// a room around without a way], the cells black in each way, and for white cells cut apart what
-/// that shuts in, as `shut_in` tells] for the cells decided as one way breaks a rule by itself]
+/// black in each way, then for each way [the rooms whose placements decide a cell not beside a black
+/// cell], for each [room, placements] and for each placement [what it breaks, as `CheckedWay` tells,
+/// ...its black cells] and the cells where] for the cells of their rooms that the black cells left
+/// to place there decide the same in either way, when the placements are few, or [[the bits, 2,
+/// what the way breaks, the way, whether a placement left a room around without a way], the cells
+/// black in each way, and for white cells cut apart what that shuts in, as `shut_in` tells] for the
+/// cells decided as one way breaks a rule by itself]
 fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
     let s = &s.cells;
     let n = h.grid.cell_count;
@@ -1984,7 +1998,7 @@ fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
         // the rules and leaving the rooms around a way each, per way; None for a room with too many
         // to go through.
         let mut leaving = [false; 2];
-        let placements: Vec<Vec<Option<Vec<Vec<usize>>>>> = ways
+        let checked: Vec<Vec<Option<Vec<CheckedWay>>>> = ways
             .iter()
             .zip(leaving.iter_mut())
             .map(|(w, leaving)| {
@@ -1999,11 +2013,31 @@ fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
                             return Some(vec![]);
                         }
                         let all = h.placement_ways(w, r, MAX_TIED_PLACEMENTS)?;
-                        let kept: Vec<Vec<usize>> = all.into_iter().filter(|p| h.broken_rule(w, &reach, r, p).is_none()).collect();
-                        let left: Vec<Vec<usize>> = kept.iter().filter(|p| !h.leaves_room(w, r, p, &around)).cloned().collect();
-                        *leaving |= left.len() < kept.len();
-                        Some(left)
+                        let checked: Vec<CheckedWay> = all
+                            .into_iter()
+                            .map(|blacks| {
+                                let (rule, cells) = match h.broken_rule(w, &reach, r, &blacks) {
+                                    Some(b) => (b.kind, b.cells),
+                                    None => match h.room_left_without_way(w, r, &blacks, &around) {
+                                        Some(other) => (LEAVES_ROOM, h.rooms[other].cells.clone()),
+                                        None => (KEPT, vec![]),
+                                    },
+                                };
+                                CheckedWay { blacks, rule, cells }
+                            })
+                            .collect();
+                        *leaving |= checked.iter().any(|way| way.rule == LEAVES_ROOM);
+                        Some(checked)
                     })
+                    .collect()
+            })
+            .collect();
+        let placements: Vec<Vec<Option<Vec<Vec<usize>>>>> = checked
+            .iter()
+            .map(|rooms| {
+                rooms
+                    .iter()
+                    .map(|ways| ways.as_ref().map(|ways| ways.iter().filter(|way| way.rule == KEPT).map(|way| way.blacks.clone()).collect()))
                     .collect()
             })
             .collect();
@@ -2056,6 +2090,7 @@ fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
         // In each way, the rooms the cells lie in may take the rest of their black cells in a few
         // ways only; what comes out the same in all of them in both ways holds.
         let mut settled: Vec<(usize, u8)> = Vec::new();
+        let mut settling: Vec<usize> = Vec::new();
         for (j, &r) in rooms.iter().enumerate() {
             let mut agreed: Option<Vec<(usize, u8)>> = None;
             for (w, p) in ways.iter().zip(&placements) {
@@ -2076,10 +2111,39 @@ fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
                     Some(before) => before.into_iter().filter(|x| same.contains(x)).collect(),
                 });
             }
+            let before = settled.len();
             settled.extend(agreed.unwrap_or_default().into_iter().filter(|&(c, _)| s[c] == UNKNOWN && !chain.contains(&c)));
+            if settled.len() > before {
+                settling.push(j);
+            }
         }
-        if !settled.is_empty() {
-            found.push(raw(settled, vec![vec![by, 1, 0, 0, i32::from(leaving[0] || leaving[1])], ints(&blacks), ints(&whites)]));
+        // In each way, the rooms whose ways decide a cell not already beside a black cell, which
+        // the hint shows one by one, and so only when they are few.
+        let told: Vec<Vec<usize>> = ways
+            .iter()
+            .map(|w| {
+                settling
+                    .iter()
+                    .copied()
+                    .filter(|&j| settled.iter().any(|&(c, _)| h.room_of[c] == rooms[j] && w[c] == UNKNOWN && h.neighbors(c).iter().all(|&m| w[m] != BLACK)))
+                    .collect()
+            })
+            .collect();
+        let shown = |k: usize| told[k].iter().map(|&j| checked[k][j].as_ref().map_or(0, |ways| ways.len())).sum::<usize>();
+        if !settled.is_empty() && shown(0) <= MAX_CHECKED_WAYS && shown(1) <= MAX_CHECKED_WAYS {
+            let mut facts = vec![vec![by, 1, 0, 0, i32::from(leaving[0] || leaving[1])], ints(&blacks), ints(&whites)];
+            for (rooms_checked, told) in checked.iter().zip(&told) {
+                facts.push(vec![told.len() as i32]);
+                for &j in told {
+                    let ways_here = rooms_checked[j].as_deref().unwrap_or_default();
+                    facts.push(vec![rooms[j] as i32, ways_here.len() as i32]);
+                    for way in ways_here {
+                        facts.push(std::iter::once(way.rule).chain(ints(&way.blacks)).collect());
+                        facts.push(ints(&way.cells));
+                    }
+                }
+            }
+            found.push(raw(settled, facts));
         }
         let mut decided = Vec::new();
         let mut cutting: [Vec<usize>; 2] = [vec![], vec![]];

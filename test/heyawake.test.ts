@@ -181,10 +181,17 @@ describe("heyawake patterns", () => {
 
   it("whitens the rest of a room that cells tied in two ways fill either way leaving the rooms around a way", () => {
     const problem = heyawake.decode(parsePzprUrl("?heyawake/8/8/30o6928ikk5003ofu00f03o00g1h44g00")!);
-    const rows = ["oooo..oo", "oooo..oo", ".....ooo", "........", "........", ".....ooo", "......oo", "oooo..oo"];
+    const rows = ["oooo..oo", "oooo..oo", ".....ooo", "...o....", ".o......", "..o..ooo", ".o#o..oo", "oooo..oo"];
     const [deduction] = twoWaysOn(problem, rows).filter((d) => d.message.includes("どちらが黒マスでも"));
     expect(deduction.message).toContain("? のある部屋に残りの黒マスを、ルールに反せず、まわりの部屋にも黒マスを置けるように置くと、? は同じになります");
     expect(deduction.changes.map((ch) => [ch.index, ch.value])).toEqual([[35, WHITE]]);
+    expect(deduction.cases?.filter((c) => c.message.endsWith("まわりの部屋に黒マスをルールに反しないように置けなくなります"))).toHaveLength(2);
+  });
+
+  it("leaves to other techniques the rest of a room that cells tied in two ways settle in too many ways to show", () => {
+    const problem = heyawake.decode(parsePzprUrl("?heyawake/8/8/30o6928ikk5003ofu00f03o00g1h44g00")!);
+    const rows = ["oooo..oo", "oooo..oo", ".....ooo", "........", "........", ".....ooo", "......oo", "oooo..oo"];
+    expect(twoWaysOn(problem, rows).filter((d) => d.message.includes("どちらが黒マスでも"))).toEqual([]);
   });
 
   it("tells cells tied in two ways as single cells when A and B are one cell each", () => {
@@ -193,8 +200,25 @@ describe("heyawake patterns", () => {
     const deduction = [...heyawakeTechniques.find((t) => t.id === "heyawake.two-ways")!.find(problem, state)].find((d) =>
       d.changes.some((ch) => ch.index === problem.grid.cell(1, 1)),
     )!;
-    expect(deduction.guide).toContain("A を黒マスにすると、黒マスが隣り合わないことと、白マスが 3 つの部屋にまたがらないことから、B は白マスに決まります。B を黒マスにしても同じです");
     expect(deduction.message).toContain("A と B は一方が黒マス、もう一方が白マスです");
+  });
+
+  it("tells why cells tied in two ways cannot both be white, and shows the ways a room takes its black cells in each", () => {
+    const problem = heyawake.decode(parsePzprUrl("?heyawake/8/8/lldb8q6jkt70001ng07s0000g2g20g403h")!);
+    const state = decodeBoard(heyawake, problem, "1C2ApZ4VrG_lMOAJh")!;
+    const deduction = [...heyawakeTechniques.find((t) => t.id === "heyawake.two-ways")!.find(problem, state)].find((d) =>
+      d.changes.some((ch) => ch.index === problem.grid.cell(1, 1)),
+    )!;
+    expect(deduction.guide).toContain("A と B は隣り合うので両方を黒マスにはできず、両方を白マスにすると白マスが 3 つの部屋にまたがるので、どちらか一方だけが黒マスです");
+    const blacksOf = (c: { changes: { index: number; value: number }[] }) =>
+      c.changes.filter((ch) => ch.value === BLACK).map((ch) => ch.index).sort((x, y) => x - y);
+    const cell = (r: number, c: number) => problem.grid.cell(r, c);
+    expect(deduction.cases?.map((c) => [blacksOf(c), c.message])).toEqual([
+      [[cell(0, 1), cell(1, 2), cell(2, 0)].sort((x, y) => x - y), "A が黒マスで、部屋の黒マスを C に置くと、? は白マスになります"],
+      [[cell(0, 2), cell(1, 1), cell(2, 0)].sort((x, y) => x - y), "A が黒マスで、部屋の黒マスを C に置くと、白マスが分断されてしまいます"],
+      [[cell(2, 1)], "B が黒マスのとき、? は黒マスの隣なので白マスです"],
+    ]);
+    expect(deduction.cases?.[1].highlights.filter((h) => h.role === "error").length).toBeGreaterThan(0);
   });
 
   it("decides cells tied in two ways when one way breaks a rule", () => {
