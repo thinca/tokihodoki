@@ -225,10 +225,10 @@ export interface HypothesisOptions {
   /** Upper bound of deductions followed after an assumption. */
   maxSteps?: number;
   /**
-   * Stops searching once a hypothesis this short is found. Candidates come in the order a
-   * look-ahead finds promising, so a larger value prefers those over the shortest chain.
+   * Steps by which a hypothesis may be longer than the shortest and still be chosen for coming
+   * earlier among the candidates, which come in the order a look-ahead finds promising.
    */
-  goodEnough?: number;
+  slack?: number;
   timeLimitMs?: number;
 }
 
@@ -398,53 +398,61 @@ export function tryAssumption<P extends Problem>(
 }
 
 /**
- * Chooses among the hypotheses of the candidates as trying them in order would: the shortest,
- * the earliest of equally short ones, unless one of at most `goodEnough` steps comes first. The
- * candidates may be tried in any order, as by several workers at once.
+ * Chooses among the hypotheses of the candidates as trying them all in order would: the earliest
+ * that is at most `slack` steps longer than the shortest. Candidates come in the order a player
+ * would look at them, which is worth a few more steps but not many. The candidates may be tried
+ * in any order, as by several workers at once.
  */
 export class HypothesisChoice {
   private readonly maxStepsAtMost: number;
-  private readonly goodEnough: number;
+  private readonly slack: number;
   private readonly tried: (Assessment | null)[] = [];
   private inOrder = 0;
-  private bestInOrder: Assessment | null = null;
 
   constructor(options: HypothesisOptions = {}) {
     this.maxStepsAtMost = options.maxSteps ?? 300;
-    this.goodEnough = options.goodEnough ?? 8;
+    this.slack = options.slack ?? 2;
+  }
+
+  /** Deductions to follow when trying a candidate: one longer than this is never chosen. */
+  get maxSteps(): number {
+    const shortest = this.shortest(this.tried);
+    return shortest ? Math.min(this.maxStepsAtMost, shortest.steps + this.slack) : this.maxStepsAtMost;
   }
 
   /**
-   * Deductions to follow when trying a candidate. A hypothesis longer than one already found is
-   * never chosen, except one of at most `goodEnough` steps coming before it.
+   * Whether candidates not tried yet can no longer change the choice: the one chosen among those
+   * tried in order is within `slack` steps of any length, and those before it are too long
+   * already.
    */
-  get maxSteps(): number {
-    const shortest = this.shortest();
-    return shortest ? Math.min(this.maxStepsAtMost, Math.max(this.goodEnough, shortest.steps)) : this.maxStepsAtMost;
-  }
-
-  /** Whether candidates not tried yet can no longer be chosen. */
   get settled(): boolean {
-    return this.bestInOrder !== null && this.bestInOrder.steps <= this.goodEnough;
+    const chosen = this.chosenAmong(this.tried.slice(0, this.inOrder));
+    return chosen !== null && chosen.steps <= this.slack;
   }
 
   /** The hypothesis chosen among the candidates tried so far. */
   get best(): Assessment | null {
-    return this.settled ? this.bestInOrder : this.shortest();
+    return this.chosenAmong(this.tried);
   }
 
   /** Records the hypothesis of the candidate at `index` in the order, or null if it gave none. */
   add(index: number, hypothesis: Assessment | null): void {
     this.tried[index] = hypothesis;
-    while (!this.settled && this.inOrder in this.tried) {
-      const next = this.tried[this.inOrder++];
-      if (next && (!this.bestInOrder || next.steps < this.bestInOrder.steps)) this.bestInOrder = next;
-    }
+    while (this.inOrder in this.tried) this.inOrder++;
   }
 
-  private shortest(): Assessment | null {
+  private chosenAmong(tried: (Assessment | null)[]): Assessment | null {
+    const shortest = this.shortest(tried);
+    if (!shortest) return null;
+    for (const hypothesis of tried) {
+      if (hypothesis && hypothesis.steps <= shortest.steps + this.slack) return hypothesis;
+    }
+    return null;
+  }
+
+  private shortest(tried: (Assessment | null)[]): Assessment | null {
     let shortest: Assessment | null = null;
-    for (const hypothesis of this.tried) {
+    for (const hypothesis of tried) {
       if (hypothesis && (!shortest || hypothesis.steps < shortest.steps)) shortest = hypothesis;
     }
     return shortest;
@@ -674,7 +682,7 @@ export function solve<P extends Problem>(
     }
     const remaining = deadline - performance.now();
     if (remaining <= 0) return { status: "stuck", state, hypotheses };
-    const hypothesis = findHypothesis(def, problem, state, { goodEnough: Infinity, maxSteps: 2000, timeLimitMs: remaining });
+    const hypothesis = findHypothesis(def, problem, state, { slack: Infinity, maxSteps: 2000, timeLimitMs: remaining });
     if (!hypothesis) return { status: "stuck", state, hypotheses };
     hypotheses++;
     for (const ch of hypothesis.conclusion) state[ch.layer][ch.index] = ch.value;

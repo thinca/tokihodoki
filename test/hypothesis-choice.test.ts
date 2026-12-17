@@ -6,7 +6,7 @@ function hypothesis(steps: number): Assessment {
 }
 
 function choose(lengths: (number | null)[], order: number[]) {
-  const choice = new HypothesisChoice({ goodEnough: 8 });
+  const choice = new HypothesisChoice({ slack: 2 });
   const tried = lengths.map((n) => (n === null ? null : hypothesis(n)));
   for (const i of order) {
     if (choice.settled) break;
@@ -16,26 +16,34 @@ function choose(lengths: (number | null)[], order: number[]) {
 }
 
 describe("HypothesisChoice", () => {
-  it("chooses the shortest, the earliest of equally short ones", () => {
-    expect(choose([12, null, 10, 10, 11], [0, 1, 2, 3, 4]).best).toBe(2);
-    expect(choose([12, null, 10, 10, 11], [4, 3, 2, 1, 0]).best).toBe(2);
+  it("chooses the earliest of those at most the slack longer than the shortest", () => {
+    expect(choose([12, null, 10, 9, 11], [0, 1, 2, 3, 4]).best).toBe(2);
+    expect(choose([12, null, 10, 9, 11], [4, 3, 2, 1, 0]).best).toBe(2);
   });
 
-  it("settles on one short enough, though a shorter one comes later", () => {
-    expect(choose([12, 8, 3], [0, 1, 2])).toEqual({ best: 1, settled: true });
-    expect(choose([12, 8, 3], [2, 1, 0])).toEqual({ best: 1, settled: true });
+  it("chooses a later one much shorter than the earlier", () => {
+    expect(choose([12, 8, 3], [0, 1, 2])).toEqual({ best: 2, settled: false });
   });
 
-  it("does not settle on one short enough until those before it are tried", () => {
-    expect(choose([12, 8, 3], [2, 1])).toEqual({ best: 2, settled: false });
+  it("settles once the one chosen among those tried in order is within the slack of any length", () => {
+    expect(choose([2, 12, 1], [0, 1, 2])).toEqual({ best: 0, settled: true });
+    expect(choose([12, 2, 1], [0, 1, 2])).toEqual({ best: 1, settled: true });
+    expect(choose([4, 12, 1], [0, 1])).toEqual({ best: 0, settled: false });
+    expect(choose([4, 12, 1], [0, 1, 2])).toEqual({ best: 2, settled: true });
   });
 
-  it("follows deductions as far as one short enough coming earlier could take", () => {
-    const choice = new HypothesisChoice({ goodEnough: 8, maxSteps: 300 });
+  it("does not settle until those before are tried", () => {
+    expect(choose([12, 2], [1])).toEqual({ best: 1, settled: false });
+  });
+
+  it("follows deductions only as far as one still chosen could take", () => {
+    const choice = new HypothesisChoice({ slack: 2, maxSteps: 300 });
     expect(choice.maxSteps).toBe(300);
     choice.add(3, hypothesis(5));
-    expect(choice.maxSteps).toBe(8);
+    expect(choice.maxSteps).toBe(7);
     choice.add(4, hypothesis(20));
-    expect(choice.maxSteps).toBe(8);
+    expect(choice.maxSteps).toBe(7);
+    choice.add(1, hypothesis(3));
+    expect(choice.maxSteps).toBe(5);
   });
 });
