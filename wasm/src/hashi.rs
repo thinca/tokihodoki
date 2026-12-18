@@ -497,6 +497,52 @@ fn isolating(p: &Hashi, s: &State) -> Vec<Raw> {
     found.into_iter().map(|(_, raw)| raw).collect()
 }
 
+/// facts: [[link], the islands a bridge on it would keep from the rest, the links to them that it
+/// crosses, the islands at its ends whose numbers it reaches]; a bridge closes the links across it
+/// and the other links of an island it gives its last bridge, which may leave some islands no link
+/// to the rest: the fewest of those it parts are told. The links `isolating` tells are left to it.
+fn blocking(p: &Hashi, s: &State) -> Vec<Raw> {
+    let e = &s.edges;
+    let group = p.drawn_groups(e);
+    let most: Vec<i32> = (0..p.links.len()).map(|l| p.most(e, l)).collect();
+    let mut found = Vec::new();
+    for l in 0..p.links.len() {
+        if e[first(l)] != UNKNOWN || most[l] == 0 || p.closing(e, l, &group) == 1 {
+            continue;
+        }
+        let Link { from, to } = p.links[l];
+        let reached: Vec<usize> = [from, to].into_iter().filter(|&i| p.remaining(e, i) == 1).collect();
+        let crossed: Vec<usize> = p.crossings_of[l].iter().copied().filter(|&x| most[x] > 0).collect();
+        if reached.is_empty() && crossed.is_empty() {
+            continue;
+        }
+        let mut bridged = e.to_vec();
+        bridged[first(l)] = BRIDGE;
+        let after = p.groups(|x| p.most(&bridged, x) > 0);
+        let Some(apart) = (1..=after.iter().max().copied().unwrap_or(0)).map(|g| members(&after, &[g])).chain([members(&after, &[0])]).min_by_key(|m| m.len()).filter(|m| m.len() < after.len())
+        else {
+            continue;
+        };
+        let exits: Vec<usize> = (0..p.links.len()).filter(|&x| x != l && most[x] > 0 && apart.contains(&p.links[x].from) != apart.contains(&p.links[x].to)).collect();
+        let blocked: Vec<usize> = exits.iter().copied().filter(|x| crossed.contains(x)).collect();
+        let full: Vec<usize> = reached.into_iter().filter(|&i| exits.iter().any(|&x| !crossed.contains(&x) && (p.links[x].from == i || p.links[x].to == i))).collect();
+        let mut around = apart.clone();
+        around.extend(full.iter().filter(|i| !apart.contains(i)));
+        let mut links = p.links_among(&around);
+        for &x in &blocked {
+            if !links.contains(&x) {
+                links.push(x);
+            }
+        }
+        found.push(Raw {
+            changes: vec![edge(first(l), NONE)],
+            reasons: p.decided(e, links),
+            facts: vec![vec![l as i32], ints(&apart), ints(&blocked), ints(&full)],
+        });
+    }
+    found
+}
+
 /// facts: [[island, link, need, others, the most each capped link takes or -1 if they differ, whether
 /// the link takes no more than it needs], the capped links, the islands besides the island that the
 /// capped links would close off, the islands at the other ends of the capped links where counting
@@ -787,13 +833,22 @@ fn bridge_total(p: &Hashi, s: &State) -> Vec<Raw> {
 }
 
 /// In the order of `hashiTechniques` sorted by difficulty.
-pub const TECHNIQUE_IDS: [&str; 7] =
-    ["hashi.island-count", "hashi.only-exit", "hashi.isolating", "hashi.count-apart", "hashi.used-up", "hashi.pair-count", "hashi.bridge-total"];
+pub const TECHNIQUE_IDS: [&str; 8] = [
+    "hashi.island-count",
+    "hashi.only-exit",
+    "hashi.isolating",
+    "hashi.blocking",
+    "hashi.count-apart",
+    "hashi.used-up",
+    "hashi.pair-count",
+    "hashi.bridge-total",
+];
 
-const TECHNIQUES: [Technique<Hashi>; 7] = [
+const TECHNIQUES: [Technique<Hashi>; 8] = [
     Technique { difficulty: 2, merges: false, find: island_count },
     Technique { difficulty: 3, merges: false, find: only_exit },
     Technique { difficulty: 4, merges: false, find: isolating },
+    Technique { difficulty: 5, merges: false, find: blocking },
     Technique { difficulty: 5, merges: false, find: count_apart },
     Technique { difficulty: 5, merges: false, find: used_up },
     Technique { difficulty: 6, merges: false, find: pair_count },

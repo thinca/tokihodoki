@@ -22,7 +22,7 @@ function without<P extends Problem>(def: PuzzleDefinition<P>, ...ids: string[]):
 }
 
 /** The techniques that decide what the boards of the tests of assumptions below were assumed on. */
-const BEYOND_COUNTING = ["hashi.used-up", "hashi.pair-count", "hashi.bridge-total"];
+const BEYOND_COUNTING = ["hashi.blocking", "hashi.used-up", "hashi.pair-count", "hashi.bridge-total"];
 
 it("tells every link of an island that counting gives bridges to in one hint", () => {
   const def = findPuzzleByPzprId("hashikake")!;
@@ -647,6 +647,30 @@ it("takes bridges too few to join the groups of islands for a contradiction", ()
   expect(def.findContradiction(problem, state)).toBeNull();
   state.edges[secondOf(middle)] = BRIDGE;
   expect(def.findContradiction(problem, state)?.message).toBe("残りの橋は 5 本しかなく、7 個に分かれた島のまとまりをひとつながりにできません。");
+});
+
+it("crosses out a link whose bridge would close the links across it that some islands need to join the rest", () => {
+  const def = findPuzzleByPzprId("hashikake")!;
+  const technique = def.techniques.find((t) => t.id === "hashi.blocking")!;
+  const { problem, link } = boardOf([".2.2.", ".....", "1...2", ".....", "22.23"]);
+  const found = [...technique.find(problem, def.createState(problem))];
+  expect(found.map((d) => d.changes)).toEqual([[{ layer: "edges", index: firstOf(link([2, 0], [2, 4])), value: NONE }]]);
+  expect(found[0].message).toBe("? に橋をかけると、交差する B には橋をかけられなくなり、A の島がほかの島とつながれなくなります");
+  expect(found[0].reasons.filter((h) => h.label === "A").map((h) => h.index)).toEqual([1, 3]);
+  expect(found[0].reasons.filter((h) => h.label === "B").map((h) => h.index).sort((x, y) => x - y)).toEqual([firstOf(link([0, 1], [4, 1])), firstOf(link([0, 3], [4, 3]))].sort((x, y) => x - y));
+});
+
+it("crosses out a link whose bridge would reach the numbers of the islands some others need to join the rest", () => {
+  const def = findPuzzleByPzprId("hashikake")!;
+  const technique = def.techniques.find((t) => t.id === "hashi.blocking")!;
+  const { problem, link } = boardOf(["2.2.1", ".....", "..2.2", ".....", "1...."]);
+  const state = def.createState(problem);
+  state.edges[firstOf(link([0, 0], [0, 2]))] = BRIDGE;
+  const found = [...technique.find(problem, state)];
+  expect(found.map((d) => d.changes)).toEqual([[{ layer: "edges", index: firstOf(link([0, 2], [0, 4])), value: NONE }]]);
+  expect(found[0].message).toBe("? に橋をかけると、B の数字が満たされて B にはそれ以上橋をかけられなくなり、A の島がほかの島とつながれなくなります");
+  expect(found[0].reasons.filter((h) => h.label === "A").map((h) => h.index)).toEqual([12, 14]);
+  expect(found[0].reasons.filter((h) => h.label === "B").map((h) => h.index)).toEqual([2, 4]);
 });
 
 it("gives a bridge to the only link joining islands to the rest before bridges join them", () => {

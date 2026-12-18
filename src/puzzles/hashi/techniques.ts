@@ -204,6 +204,7 @@ function isolatingAround(problem: HashiProblem, raw: RawDeduction, lookFor: stri
 const isolating = compiled(
   {
     id: "hashi.isolating",
+    principles: ["hashi.blocking"],
     name: "孤立させる橋",
     kind: "pattern",
     lookFor: "橋をかけると、つながる島の数字がどれも満たされてしまうところを探してみましょう。隣り合う 1 と 1 が代表例です。",
@@ -226,6 +227,44 @@ const isolating = compiled(
       message: pair
         ? `? に橋をかけると、A の ${clueOf(problem, from)} と ${clueOf(problem, to)} がどちらも満たされて、ほかの島とつながれなくなります`
         : "? に橋をかけると、A の島の数字がどれも満たされて、ほかの島とつながれなくなります",
+    };
+  },
+);
+
+const blocking = compiled(
+  {
+    id: "hashi.blocking",
+    name: "道をふさぐ橋",
+    kind: "rule",
+    lookFor: "橋をかけると、ほかの島へ橋を伸ばせる方向がすべてふさがれてしまう島ができるところを探してみましょう。",
+    description:
+      "すべての島は、橋でひとつながりにならなければいけません。" +
+      "橋は交差できないので、橋をかけると、それと交差する方向には橋をかけられなくなります。" +
+      "また、橋で数字が満たされた島には、それ以上橋をかけられません。" +
+      "こうして、ある島やそのまわりの島から、ほかの島へ橋を伸ばせる方向がすべてなくなってしまうなら、その橋はかけられません。" +
+      "となり合う 1 と 1 の間の「孤立させる橋」も、この考え方の特別な場合です。",
+    difficulty: 5,
+  },
+  (problem, raw, lookFor) => {
+    const [, apart, blocked, full] = raw.facts;
+    const rest = apart.filter((i) => !full.includes(i));
+    const blockedLabel = blocked.length > 0 ? "B" : "";
+    const fullLabel = full.length === 0 ? "" : blockedLabel ? "C" : "B";
+    const closes = [
+      blockedLabel ? `交差する ${blockedLabel} には橋をかけられなくなり、` : "",
+      fullLabel ? `${fullLabel} の数字が満たされて ${fullLabel} にはそれ以上橋をかけられなくなり、` : "",
+    ].join("");
+    const considering = [blockedLabel ? `交差する ${blockedLabel} の方向` : null, fullLabel ? `${fullLabel} の数字` : null].filter((c) => c !== null).join("や ");
+    return {
+      pointers: pointTo(lookFor, islandHighlights(problem, apart, "focus"), "枠で囲んだ島から、ほかの島へ橋を伸ばせる方向を確かめてみましょう。"),
+      reasons: [
+        ...labeled("A", islandHighlights(problem, rest, "reason")),
+        ...labeled(blockedLabel, linkHighlights(blocked, "reason")),
+        ...labeled(fullLabel, islandHighlights(problem, full, "reason")),
+        ...reasonsOf(raw),
+      ],
+      guide: `? に橋をかけたとき、A の島がほかの島とつながれるか、${considering}も合わせて考えてみましょう`,
+      message: `? に橋をかけると、${closes}A の島がほかの島とつながれなくなります`,
     };
   },
 );
@@ -474,4 +513,4 @@ const bridgeTotal = compiled(
   },
 );
 
-export const hashiTechniques: HashiTechnique[] = [islandCount, onlyExit, isolating, countApart, usedUp, pairCount, bridgeTotal];
+export const hashiTechniques: HashiTechnique[] = [islandCount, onlyExit, isolating, blocking, countApart, usedUp, pairCount, bridgeTotal];
