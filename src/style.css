@@ -1186,6 +1186,11 @@ svg.with-rooms .grid-frame {
   font-size: 20px;
 }
 
+/* ナンバーリンク: a number sits on a disc that hides the end of its line. */
+.number-disc {
+  fill: #fff;
+}
+
 /* Hashikake: islands and the bridges between them, over a grid only faint, as islands sit in cells but bridges ignore them. */
 .faint .grid-line {
   opacity: 0.35;

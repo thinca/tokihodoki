@@ -9,7 +9,7 @@
  * it all; clues the tier does without are removed at the end. In Nurikabe, where each island has
  * its one clue, clues are put or changed so that some solution is left, which may be another.
  *
- *   node scripts/generate-samples.ts <slither|nurikabe|sudoku|heyawake|hashikake|masyu|yajilin> <cols> <rows> <intro|standard|hard> [seed]
+ *   node scripts/generate-samples.ts <slither|nurikabe|sudoku|heyawake|hashikake|masyu|yajilin|numberlink> <cols> <rows> <intro|standard|hard> [seed]
  *
  * As is customary, clue positions in slither and sudoku are symmetric under a half turn.
  * The tier is judged by the path the hints lead along (see scripts/grade-puzzles.ts):
@@ -28,6 +28,7 @@ import { heyawake } from "../src/puzzles/heyawake/index.ts";
 import { BLACK, WHITE, createHeyawakeProblem, encodeHeyawake, whiteRun, whitesConnected } from "../src/puzzles/heyawake/model.ts";
 import { masyu } from "../src/puzzles/masyu/index.ts";
 import { BLACK as PEARL_BLACK, DOWN, LEFT, LINE as MASYU_LINE, CROSS as MASYU_CROSS, RIGHT, UNKNOWN as MASYU_UNKNOWN, UP, WHITE as PEARL_WHITE, encodeCircles, isLink, linkAt, stepFrom } from "../src/puzzles/masyu/model.ts";
+import { numberlink } from "../src/puzzles/numberlink/index.ts";
 import { nurikabe } from "../src/puzzles/nurikabe/index.ts";
 import { yajilin } from "../src/puzzles/yajilin/index.ts";
 import { BLACK as YAJILIN_BLACK, cellsSeen, encodeArrowNumbers, type Clue } from "../src/puzzles/yajilin/model.ts";
@@ -811,6 +812,52 @@ function generateYajilin(cols: number, rows: number): string | null {
   return null;
 }
 
+/**
+ * ナンバーリンク: lines are laid as random walks over free cells, each kept from running beside
+ * itself, as such a bend could be cut short, until most cells are taken; their ends get numbers.
+ * Boards with another solution are thrown away.
+ */
+function generateNumberlink(cols: number, rows: number): string | null {
+  const grid = new Grid(cols, rows);
+  const taken = new Int32Array(grid.cellCount).fill(-1);
+  const walks: number[][] = [];
+  const target = Math.floor(grid.cellCount * 0.85);
+  let count = 0;
+  for (let tries = 0; count < target && tries < 500; tries++) {
+    const free = Array.from({ length: grid.cellCount }, (_, c) => c).filter((c) => taken[c] < 0);
+    const start = free[Math.floor(random() * free.length)];
+    const walk = [start];
+    const length = 3 + Math.floor(random() * (cols + rows));
+    while (walk.length < length) {
+      const last = walk.at(-1)!;
+      const next = shuffle(grid.cellNeighbors[last].filter((m) => taken[m] < 0 && !walk.includes(m) && grid.cellNeighbors[m].every((x) => x === last || !walk.includes(x))));
+      if (next.length === 0) break;
+      walk.push(next[0]);
+    }
+    if (walk.length < 3) continue;
+    for (const c of walk) taken[c] = walks.length;
+    walks.push(walk);
+    count += walk.length;
+  }
+  const numbers = new Array<number>(grid.cellCount).fill(-1);
+  walks.forEach((walk, i) => {
+    numbers[walk[0]] = i + 1;
+    numbers[walk.at(-1)!] = i + 1;
+  });
+  const problem = { grid, numbers };
+  if (!unique(numberlink, problem)) {
+    console.error("not unique");
+    return null;
+  }
+  const g = gradeForTier(numberlink, problem);
+  if (!meetsTier(numberlink, g, tier)) {
+    console.error(`not in the tier: ${g.solved ? `hypotheses [${g.hypotheses}]` : "unsolved"}`);
+    return null;
+  }
+  console.error(`hypotheses: [${g.hypotheses}], pairs: ${walks.length}`);
+  return `numlin/${cols}/${rows}/${encodeNumber16(numbers)}`;
+}
+
 const [kind, cols, rows] = [process.argv[2], Number(process.argv[3]), Number(process.argv[4])];
 for (;;) {
   const url =
@@ -824,6 +871,8 @@ for (;;) {
           ? generateMasyu(cols, rows)
         : kind === "yajilin"
           ? generateYajilin(cols, rows)
+        : kind === "numberlink"
+          ? generateNumberlink(cols, rows)
         : kind === "nurikabe" ? generateNurikabe(cols, rows, 7) : generateSudoku(cols);
   if (url) {
     console.log(url);

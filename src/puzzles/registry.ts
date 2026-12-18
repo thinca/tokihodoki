@@ -3,6 +3,7 @@ import { hashi } from "./hashi/index.ts";
 import { heyawake } from "./heyawake/index.ts";
 import { lightUp } from "./lightup/index.ts";
 import { masyu } from "./masyu/index.ts";
+import { numberlink } from "./numberlink/index.ts";
 import { nurikabe } from "./nurikabe/index.ts";
 import { shikaku } from "./shikaku/index.ts";
 import { slither } from "./slither/index.ts";
@@ -19,6 +20,7 @@ export const puzzles: PuzzleDefinition<Problem>[] = [
   hashi as unknown as PuzzleDefinition<Problem>,
   masyu as unknown as PuzzleDefinition<Problem>,
   yajilin as unknown as PuzzleDefinition<Problem>,
+  numberlink as unknown as PuzzleDefinition<Problem>,
 ];
 
 export function findPuzzleByPzprId(pid: string): PuzzleDefinition<Problem> | undefined {
