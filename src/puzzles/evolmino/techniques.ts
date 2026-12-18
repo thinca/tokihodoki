@@ -1,6 +1,7 @@
 import { Grid } from "../../core/grid.ts";
-import type { BoardState, Change, Deduction, Side, Technique, TechniqueExample } from "../../core/types.ts";
+import type { BoardState, Change, Deduction, Highlight, Side, Technique, TechniqueExample } from "../../core/types.ts";
 import { cellHighlights, labeled, pointTo } from "../common.ts";
+import { analyze, maxOf, type Analysis, type ArrowAnalysis, type Candidate } from "./analysis.ts";
 import { EMPTY, MAY_SQUARE, SQUARE, UNKNOWN, blocksOf, connected, createEvolminoProblem, masksOf, type Block, type EvolminoProblem } from "./model.ts";
 
 type EvolminoTechnique = Technique<EvolminoProblem>;
@@ -422,35 +423,174 @@ const closedNext: EvolminoTechnique = {
   },
 };
 
+/**
+ * Each two blocks placed on the arrow, the first before the second: how many blocks on the second
+ * is from the first, counting those placed between them, and whether no cell between them may
+ * hold another block.
+ */
+function* placedPairs(arrow: ArrowAnalysis): Generator<{ before: Candidate; after: Candidate; gap: number; exact: boolean }> {
+  const placed = arrow.chain.flatMap((c, i) => (c.placed ? [i] : []));
+  for (let p = 0; p < placed.length; p++) {
+    for (let q = p + 1; q < placed.length; q++) {
+      yield { before: arrow.chain[placed[p]], after: arrow.chain[placed[q]], gap: q - p, exact: placed[q] - placed[p] === q - p };
+    }
+  }
+}
+
+/**
+ * The cells of the arrow between two of its cells that hold no square, as reasons of a deduction
+ * relying on none of them holding one: where one is still to be marked, the mark comes first.
+ */
+function cellsBetween(problem: EvolminoProblem, state: BoardState, a: Candidate, b: Candidate): Highlight[] {
+  const [from, to] = [Math.min(a.position, b.position), Math.max(a.position, b.position)];
+  return cellHighlights(
+    problem.arrows[a.arrow].slice(from + 1, to).filter((c) => state.cells[c] !== SQUARE),
+    "reason",
+  );
+}
+
+/** What two blocks placed on an arrow tell of the size of one of them. */
+interface SizeBound {
+  block: Candidate;
+  before: Candidate;
+  after: Candidate;
+  gap: number;
+  /** Whether it holds only as no cell between the two may hold a further block. */
+  exactly: boolean;
+  /** The fewest cells the block has, or the most, by which of the two it is told of. */
+  value: number;
+}
+
+/**
+ * Per block placed on the arrow, the tightest bounds on its size that another block placed on it
+ * tells, each told by the nearest block telling it; null when two of the blocks cannot be on one arrow.
+ */
+function sizeBounds(arrow: ArrowAnalysis): { least: Map<Candidate, SizeBound>; most: Map<Candidate, SizeBound> } | null {
+  const least = new Map<Candidate, SizeBound>();
+  const most = new Map<Candidate, SizeBound>();
+  for (const { before, after, gap, exact } of placedPairs(arrow)) {
+    const [a, b] = [before.core.length, after.core.length];
+    const [roomBefore, roomAfter] = [maxOf(before.sizes), maxOf(after.sizes)];
+    if (roomAfter < a + gap || (exact && roomBefore + gap < b)) return null;
+    const atLeast = (block: Candidate, value: number, exactly: boolean) => {
+      const known = least.get(block);
+      if (known ? value > known.value || (value === known.value && gap < known.gap) : value > block.core.length) least.set(block, { block, before, after, gap, exactly, value });
+    };
+    const atMost = (block: Candidate, value: number, exactly: boolean) => {
+      const known = most.get(block);
+      if (!known || value < known.value || (value === known.value && gap < known.gap)) most.set(block, { block, before, after, gap, exactly, value });
+    };
+    atLeast(after, a + gap, false);
+    atMost(before, roomAfter - gap, false);
+    if (exact) {
+      atLeast(before, b - gap, true);
+      atMost(after, roomBefore + gap, true);
+    }
+  }
+  return { least, most };
+}
+
 const sizes: EvolminoTechnique = {
   id: "evolmino.sizes",
   name: "前後のブロックの大きさ",
   kind: "rule",
-  lookFor: "矢印の上で続く 2 つのブロックのうち、後のブロックの広がれる範囲が狭いものを探してみましょう。",
+  lookFor: "矢印の上にある 2 つのブロックの大きさと、それぞれが広がれるマスの数を比べてみましょう。",
   description:
-    "矢印の上で続く 2 つのブロックは、後のほうがちょうど 1 マス大きくなります。後のブロックが広がれるマスが、前のブロックの今の大きさより 1 マス多いだけなら、" +
-    "前のブロックはもう大きくなれず、後のブロックは広がれるマスのすべてを使います。",
+    "矢印の上のブロックは、先へ進むごとにちょうど 1 マスずつ大きくなるので、後にあるブロックは前にあるブロックより必ず大きくなります。間にほかのブロックがあれば、その数だけ差も大きくなります。" +
+    "後のブロックが広がれるマスが少なければ、前のブロックはそれより小さいところで止まります。前のブロックがすでに大きければ、後のブロックはそれより大きくなるまで広がります。" +
+    "2 つのブロックの間の矢印のマスに、もう ■ を置けるところがなければ、大きさの差はちょうど決まります。",
   difficulty: 3,
   *find(problem, state) {
-    const { blocks, blockOf } = blocksOn(problem, state);
-    const hulls = hullsOf(problem, state);
-    for (const [before, after] of successive(problem, state, blocks, blockOf)) {
-      const room = hulls.get(after.anchors[0]);
-      const size = before.cells.length;
-      if (!room || room.size !== size + 1) continue;
-      const fill = [...room].filter((c) => undecided(state, c));
-      const rest = around(problem, before.cells).filter((m) => undecided(state, m));
-      if (fill.length === 0 && rest.length === 0) continue;
-      yield {
+    for (const arrow of analyze(problem, state).arrows) {
+      const bounds = sizeBounds(arrow);
+      if (!bounds) continue;
+      const { least, most } = bounds;
+      const deduction = ({ before, after, gap, exactly }: SizeBound, changes: Change[], message: string): Deduction => ({
         techniqueId: this.id,
-        pointers: pointTo(this.lookFor, cellHighlights([...before.cells, ...after.cells], "focus"), "枠で囲んだ 2 つのブロックの大きさと、後のブロックが広がれるマスを数えてみましょう。"),
-        reasons: [...labeled("A", cellHighlights(before.cells, "reason")), ...labeled("B", cellHighlights(after.cells, "reason"))],
-        changes: [...setAll(fill, SQUARE), ...setAll(rest, EMPTY)],
-        guide: `矢印で A の次のブロック B は、A より 1 マス大きくなります。A の大きさと B が広がれるマスの数を比べて、? がどうなるか考えてみましょう`,
-        message: `A はもう ${size} マスあるので、矢印でその次のブロック B は ${size + 1} マス以上になります。B が広がれるのはちょうど ${size + 1} マスなので、A はこれ以上大きくなれず、B は広がれるマスをすべて使います`,
-      };
+        pointers: pointTo(this.lookFor, cellHighlights([...before.core, ...after.core], "focus"), "枠で囲んだ 2 つのブロックの大きさと、それぞれが広がれるマスを数えてみましょう。"),
+        reasons: [...labeled("A", cellHighlights(before.core, "reason")), ...labeled("B", cellHighlights(after.core, "reason")), ...(exactly ? cellsBetween(problem, state, before, after) : [])],
+        changes,
+        guide: exactly
+          ? `${apart(gap)}。A が広がれるマスの数と B の大きさを比べて、? がどうなるか考えてみましょう`
+          : `矢印で A より後にあるブロック B は、${gap > 1 ? `間のブロックの分も合わせて、A より ${gap} マス以上` : "A より"}大きくなります。A の大きさと B が広がれるマスの数を比べて、? がどうなるか考えてみましょう`,
+        message,
+      });
+      const apart = (gap: number) =>
+        gap > 1
+          ? `A と B の間の矢印の上にはブロックが ${gap - 1} つあり、ほかのマスにはもう ■ を置けないので、B は A よりちょうど ${gap} マスだけ大きくなります`
+          : "A と B の間の矢印のマスには ■ を置けないので、B は A のすぐ次のブロックで、A よりちょうど 1 マスだけ大きくなります";
+      const between = (gap: number) => (gap > 1 ? `A と B の間にはブロックが ${gap - 1} つあるので、` : "");
+      const grown = (name: string, block: Candidate, value: number) =>
+        block.hull.size === value ? `${name} が広がれるのはちょうど ${value} マスなので、? をすべて使います` : `${name} がそこまで大きくなるには、? を通って広がるしかありません`;
+      const stopped = (block: Candidate, value: number) => (block.core.length === value ? `もう ${value} マスあるので、これ以上大きくなれません` : "? に広がると、隣の ■ とつながってそれを超えてしまいます");
+
+      const merged = new Set<Candidate>();
+      for (const block of arrow.chain) {
+        const up = least.get(block);
+        const cells = up ? arrow.needed(block, block.hull, up.value) : [];
+        if (!up || cells.length === 0) continue;
+        const { before, after, gap, value } = up;
+        const [a, b] = [before.core.length, after.core.length];
+        if (block === after) {
+          // The block before stops at once when the room of this one is no more than it has to take.
+          const down = most.get(before);
+          const closing = down?.after === after && gap === 1 && down.value === a ? around(problem, before.core).filter((m) => undecided(state, m) && before.hull.has(m)) : [];
+          if (closing.length > 0) {
+            merged.add(before);
+            yield deduction(
+              up,
+              [...setAll(cells, SQUARE), ...setAll(closing, EMPTY)],
+              `A はもう ${a} マスあるので、矢印でそれより後にあるブロック B は ${a + 1} マス以上になります。B が広がれるのはちょうど ${a + 1} マスなので、A はこれ以上大きくなれず、B は広がれるマスをすべて使います`,
+            );
+          } else {
+            yield deduction(up, setAll(cells, SQUARE), `A はもう ${a} マスあります。${between(gap)}矢印で A より後にあるブロック B は ${value} マス以上になります。${grown("B", after, value)}`);
+          }
+        } else {
+          yield deduction(up, setAll(cells, SQUARE), `${apart(gap)}。B はもう ${b} マスあるので、A は ${value} マス以上です。${grown("A", before, value)}`);
+        }
+      }
+      for (const block of arrow.chain) {
+        const down = most.get(block);
+        if (!down || merged.has(block)) continue;
+        const { before, after, gap, value } = down;
+        const cells = around(problem, block.core).filter((m) => undecided(state, m) && block.hull.has(m) && arrow.grown(block, m) > value);
+        if (cells.length === 0) continue;
+        if (block === before) {
+          yield deduction(down, setAll(cells, EMPTY), `矢印で A より後にあるブロック B は、広がっても ${maxOf(after.sizes)} マスまでです。${gap > 1 ? between(gap) : "A は B より小さいので、"}A は ${value} マスまでで、${stopped(before, value)}`);
+        } else {
+          yield deduction(down, setAll(cells, EMPTY), `${apart(gap)}。A は広がっても ${maxOf(before.sizes)} マスまでなので、B は ${value} マスまでで、${stopped(after, value)}`);
+        }
+      }
     }
   },
 };
 
-export const evolminoTechniques: EvolminoTechnique[] = [oneAnchor, unreachable, twoOnArrow, onlyExit, onlyAnchor, sizes, closedNext];
+const found = new WeakMap<Analysis, Map<string, Deduction[]>>();
+
+/**
+ * The technique finding its deductions once per board: the search asks every technique again
+ * and again of the same board, and those comparing the blocks of an arrow take the longest.
+ */
+function once(technique: EvolminoTechnique): EvolminoTechnique {
+  return {
+    ...technique,
+    find(problem, state) {
+      const analysis = analyze(problem, state);
+      let kept = found.get(analysis);
+      if (!kept) found.set(analysis, (kept = new Map()));
+      let deductions = kept.get(technique.id);
+      if (!deductions) kept.set(technique.id, (deductions = [...technique.find(problem, state)]));
+      return deductions;
+    },
+  };
+}
+
+export const evolminoTechniques: EvolminoTechnique[] = [
+  oneAnchor,
+  unreachable,
+  twoOnArrow,
+  onlyExit,
+  onlyAnchor,
+  once(sizes),
+  once(closedNext),
+];

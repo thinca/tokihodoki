@@ -149,6 +149,18 @@ describe("evolmino techniques", () => {
     expect(deduce("evolmino.sizes", ["..x..", ".x.x.", "oxo..", "..x..", "....."], ROW)).toEqual(["..x..", "xxox.", "oxo..", "x.x..", "....."]);
   });
 
+  it("grows the later block through the cells it cannot do without to outgrow the earlier one", () => {
+    expect(deduce("evolmino.sizes", [".....", "o....", "oxxox", "...x.", "....."], ROW)).toEqual([".....", "o..o.", "oxxox", "...x.", "....."]);
+  });
+
+  it("keeps the earlier block off a cell joining squares that would outgrow the later block's room", () => {
+    expect(deduce("evolmino.sizes", ["oo.x.", ".x.x.", "oxoxx", "o.x..", "....."], ROW)).toEqual(["ooox.", "xxox.", "oxoxx", "o.x..", "....."]);
+  });
+
+  it("holds two blocks with no cell between them on the arrow to sizes one apart", () => {
+    expect(deduce("evolmino.sizes", ["x..o.", ".x.o.", "oxxox", "x....", "....."], ROW)).toEqual(["x.xox", "oxxox", "oxxox", "x..x.", "....."]);
+  });
+
   it("places the block after a closed one where every way holds the same cells", () => {
     expect(deduce("evolmino.closed-next", ["x....", "ox.x.", "oxxo.", "x....", "....."], ROW)).toEqual(["x....", "ox.x.", "oxxox", "x..o.", "....."]);
   });
