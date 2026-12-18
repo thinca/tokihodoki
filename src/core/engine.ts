@@ -323,8 +323,10 @@ export function followAssessment<P extends Problem>(def: PuzzleDefinition<P>, pr
   const { assumption, steps, conclusion, nested } = assessment;
   const assumed = cloneState(state);
   assumed[assumption.layer][assumption.index] = assumption.value;
-  const result = nested ? propagateNested(def, problem, assumed, steps) : propagate(def, problem, assumed, { maxSteps: steps });
-  if (!result.contradiction) throw new Error("The assumption no longer leads to a contradiction, as the search and the hint disagree.");
+  // One step more than counted, as the contradiction may be a deduction against an element decided
+  // already, which is met on the way to the next step.
+  const result = nested ? propagateNested(def, problem, assumed, steps + 1) : propagate(def, problem, assumed, { maxSteps: steps + 1 });
+  if (!result.contradiction || result.steps.length !== steps) throw new Error("The assumption no longer leads to a contradiction, as the search and the hint disagree.");
   return { assumption, steps: result.steps, contradiction: result.contradiction, hypotheticalState: result.state, conclusion };
 }
 
