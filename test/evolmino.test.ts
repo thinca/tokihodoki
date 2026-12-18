@@ -161,6 +161,10 @@ describe("evolmino techniques", () => {
     expect(deduce("evolmino.sizes", ["x..o.", ".x.o.", "oxxox", "x....", "....."], ROW)).toEqual(["x.xox", "oxxox", "oxxox", "x..x.", "....."]);
   });
 
+  it("leaves empty the cells a block cannot reach without outgrowing the room of a later block", () => {
+    expect(deduce("evolmino.out-of-reach", ["..xxx", ".x.xx", "oxoxx", ".x.xx", "..xxx"], ROW)).toEqual(["xxxxx", ".x.xx", "oxoxx", ".x.xx", "xxxxx"]);
+  });
+
   it("places the block after a closed one where every way holds the same cells", () => {
     expect(deduce("evolmino.closed-next", ["x....", "ox.x.", "oxxo.", "x....", "....."], ROW)).toEqual(["x....", "ox.x.", "oxxox", "x..o.", "....."]);
   });

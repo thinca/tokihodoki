@@ -1,6 +1,6 @@
 import { Grid } from "../../core/grid.ts";
 import type { BoardState, Change, Deduction, Highlight, Side, Technique, TechniqueExample } from "../../core/types.ts";
-import { cellHighlights, labeled, pointTo } from "../common.ts";
+import { FEW_WAYS, cellHighlights, labeled, pointTo } from "../common.ts";
 import { analyze, maxOf, type Analysis, type ArrowAnalysis, type Candidate } from "./analysis.ts";
 import { EMPTY, MAY_SQUARE, SQUARE, UNKNOWN, blocksOf, connected, createEvolminoProblem, masksOf, type Block, type EvolminoProblem } from "./model.ts";
 
@@ -117,6 +117,7 @@ function hullsOf(problem: EvolminoProblem, state: BoardState): Map<number, Set<n
 
 const unreachable: EvolminoTechnique = {
   id: "evolmino.unreachable",
+  principles: ["evolmino.out-of-reach"],
   name: "矢印に届かないマス",
   kind: "rule",
   lookFor: "■ を置いても、そのブロックがどの矢印のマスにも届かないマスを探してみましょう。",
@@ -565,6 +566,77 @@ const sizes: EvolminoTechnique = {
   },
 };
 
+const outOfReach: EvolminoTechnique = {
+  id: "evolmino.out-of-reach",
+  name: "大きさが足りず届かないマス",
+  kind: "rule",
+  lookFor: "矢印の上のブロックがどこまで大きくなれるかを考えて、どのブロックも広がってこられないマスを探してみましょう。",
+  description:
+    "■ を置いたマスは、矢印のマスを含むブロックの一部になります。矢印の上のブロックは 1 マスずつ大きくなるので、後にあるブロックが広がれるマスが少なければ、前にあるブロックの大きさも限られます。" +
+    "まわりのブロックがそれぞれ大きくなれる限度まで広がっても届かないマスには、■ を置けません。" +
+    "どのブロックも広がってこられないマスに ■ を置けない「矢印に届かないマス」を、ブロックの大きさの限度まで考えに入れたものです。",
+  difficulty: 4,
+  *find(problem, state) {
+    const analysis = analyze(problem, state);
+    const reaching = new Map<number, Candidate[]>();
+    for (const arrow of analysis.arrows) {
+      for (const z of arrow.chain) {
+        for (const c of z.hull) if (undecided(state, c) && problem.arrowOf[c] < 0) reaching.set(c, [...(reaching.get(c) ?? []), z]);
+      }
+    }
+    const bounds = new Map(analysis.arrows.map((arrow) => [arrow, sizeBounds(arrow)]));
+    const groups = new Map<string, { blocks: SizeBound[]; cells: number[] }>();
+    for (const [cell, candidates] of reaching) {
+      const limits = candidates.map((z) => {
+        const arrow = analysis.of(z);
+        const limit = z.placed ? bounds.get(arrow)?.most.get(z) : undefined;
+        return limit && (arrow.costs(z).get(cell) ?? Infinity) > limit.value ? limit : null;
+      });
+      if (limits.includes(null) || limits.length > FEW_WAYS) continue;
+      const key = candidates.map((z) => z.cell).join(",");
+      const group = groups.get(key) ?? { blocks: limits as SizeBound[], cells: [] };
+      group.cells.push(cell);
+      groups.set(key, group);
+    }
+    for (const { blocks, cells } of groups.values()) {
+      const [only] = blocks;
+      const single = blocks.length === 1;
+      const other = single ? (only.block === only.before ? only.after : only.before) : null;
+      const all = blocks.length === 2 ? "どちら" : "どれ";
+      const between = single && only.gap > 1 ? `ブロックが ${only.gap - 1} つあ` : "";
+      const limited = single
+        ? only.block === only.before
+          ? `A は、矢印でそれより後にあるブロック B が広がっても ${maxOf(only.after.sizes)} マスまでで、${between ? `A と B の間には${between}るので、` : "B より小さいので、"}${only.value} マスまでです`
+          : `A は、矢印でその前にあるブロック B が広がっても ${maxOf(only.before.sizes)} マスまでで、${between ? `B と A の間の矢印の上には${between}り、ほかのマスにはもう ■ を置けないので、` : "B と A の間の矢印のマスには ■ を置けないので、"}${only.value} マスまでです`
+        : `A のブロックは${all}も、矢印でその前後にあるブロックより大きくなりすぎないように、大きさが限られています`;
+      yield {
+        techniqueId: this.id,
+        pointers: pointTo(
+          this.lookFor,
+          cellHighlights(
+            blocks.flatMap((b) => b.block.core),
+            "focus",
+          ),
+          "枠で囲んだブロックが、矢印の前後のブロックと比べてどこまで大きくなれるか考えてみましょう。",
+        ),
+        reasons: [
+          ...labeled(
+            "A",
+            cellHighlights(
+              blocks.flatMap((b) => b.block.core),
+              "reason",
+            ),
+          ),
+          ...(other ? labeled("B", cellHighlights(other.core, "reason")) : []),
+        ],
+        changes: setAll(cells, EMPTY),
+        guide: `? に ■ を置くと、そのブロックは矢印のマスを含むまで広がるので、A とつながります。A がどこまで大きくなれるかを${single ? "、矢印の上のブロック B と比べて" : ""}考えてみましょう`,
+        message: `? に ■ を置くと、そのブロックは矢印のマスを含むまで広がるので、${single ? "A " : `A の${all}か`}とつながります。${limited}。? まで広がると、それを超えてしまいます`,
+      };
+    }
+  },
+};
+
 const found = new WeakMap<Analysis, Map<string, Deduction[]>>();
 
 /**
@@ -593,4 +665,5 @@ export const evolminoTechniques: EvolminoTechnique[] = [
   onlyAnchor,
   once(sizes),
   once(closedNext),
+  once(outOfReach),
 ];
