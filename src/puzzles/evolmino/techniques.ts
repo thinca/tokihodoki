@@ -2,7 +2,6 @@ import { Grid } from "../../core/grid.ts";
 import type { BoardState, Change, Deduction, Side, Technique, TechniqueExample } from "../../core/types.ts";
 import { cellHighlights, labeled, pointTo } from "../common.ts";
 import { EMPTY, MAY_SQUARE, SQUARE, UNKNOWN, blocksOf, connected, createEvolminoProblem, masksOf, type Block, type EvolminoProblem } from "./model.ts";
-import { mostApart } from "./rules.ts";
 
 type EvolminoTechnique = Technique<EvolminoProblem>;
 
@@ -202,28 +201,78 @@ const onlyAnchor: EvolminoTechnique = {
   },
 };
 
+/**
+ * Per cell among those given that may be a square, the cells its block would hold at once, itself
+ * and the squares it touches, and those with the cells beside them. An undecided cell beside a
+ * block that holds an arrow cell already is left out, as a square there would give the block two.
+ */
+function squaresAt(problem: EvolminoProblem, state: BoardState, cells: readonly number[]): { cell: number; held: number[]; near: Set<number> }[] {
+  const { grid } = problem;
+  const { masks, blocks, blockOf } = blocksOn(problem, state);
+  return cells.flatMap((cell) => {
+    if (!(masks[cell] & MAY_SQUARE)) return [];
+    const joined = [...new Set((masks[cell] === MAY_SQUARE ? [cell] : grid.cellNeighbors[cell]).map((n) => blockOf[n]).filter((b) => b >= 0))];
+    if (masks[cell] !== MAY_SQUARE && joined.some((b) => blocks[b].anchors.length > 0)) return [];
+    const held = [cell, ...joined.flatMap((b) => blocks[b].cells)];
+    return [{ cell, held, near: new Set(held.flatMap((c) => [c, ...grid.cellNeighbors[c]])) }];
+  });
+}
+
 const twoOnArrow: EvolminoTechnique = {
   id: "evolmino.two-on-arrow",
   name: "矢印にはブロックが 2 つ以上",
   kind: "rule",
   lookFor: "■ を置けるマスが少なくなった矢印を探してみましょう。",
   description:
-    "どの矢印の上にもブロックが 2 つ以上あります。1 つのブロックは矢印のマスを 1 つしか含まないので、矢印の上には隣り合わないマスに ■ が 2 つ以上必要です。■ を置けるマスが限られていれば、置き場所が決まります。",
+    "どの矢印の上にもブロックが 2 つ以上あります。1 つのブロックは矢印のマスを 1 つしか含まないので、矢印の上には、別々のブロックになる ■ が 2 つ以上必要です。" +
+    "隣り合うマスや、同じ ■ のかたまりに接するマスは、どちらにも ■ を置くと 1 つのブロックになってしまいます。" +
+    "■ を置けるマスが限られていれば、置き場所が決まります。■ を置くと、矢印の上のほかのマスがどれも同じブロックになってしまうマスには、■ を置けません。",
   difficulty: 2,
   *find(problem, state) {
-    const masks = masksOf(problem, state);
+    const { grid } = problem;
     for (const cells of problem.arrows) {
-      const allowed = cells.map((c) => (masks[c] & MAY_SQUARE) !== 0);
-      const needed = cells.filter((c, i) => undecided(state, c) && mostApart(allowed.map((a, k) => a && k !== i)) < 2);
-      if (needed.length === 0) continue;
-      yield {
-        techniqueId: this.id,
-        pointers: pointTo(this.lookFor, cellHighlights(cells, "focus"), "枠で囲んだ矢印で、■ を置けるマスを数えてみましょう。"),
-        reasons: labeled("A", cellHighlights(cells, "reason")),
-        changes: setAll(needed, SQUARE),
-        guide: "A の矢印の上で、隣り合わないように ■ を 2 つ置ける場所を探して、? がどうなるか考えてみましょう",
-        message: "A の矢印の上には、隣り合わないマスに ■ を 2 つ以上置く必要があります。■ を置けるマスのうち、そのように 2 つ選ぶには ? を選ぶしかありません",
-      };
+      const open = squaresAt(problem, state, cells);
+      const apart: [number, number][] = [];
+      let plain = true;
+      for (let i = 0; i < open.length; i++) {
+        for (let j = i + 1; j < open.length; j++) {
+          if (!open[i].held.some((c) => open[j].near.has(c))) apart.push([open[i].cell, open[j].cell]);
+          else if (!grid.cellNeighbors[open[i].cell].includes(open[j].cell)) plain = false;
+        }
+      }
+      if (apart.length === 0) continue;
+      const pointers = pointTo(this.lookFor, cellHighlights(cells, "focus"), "枠で囲んだ矢印で、■ を置けるマスを数えてみましょう。");
+      const reasons = labeled("A", cellHighlights(cells, "reason"));
+      const needed = open.filter(({ cell }) => undecided(state, cell) && apart.every((pair) => pair.includes(cell)));
+      if (needed.length > 0) {
+        yield {
+          techniqueId: this.id,
+          pointers,
+          reasons,
+          changes: setAll(
+            needed.map(({ cell }) => cell),
+            SQUARE,
+          ),
+          guide: `A の矢印の上で、${plain ? "隣り合わないように" : "別々のブロックになるように"} ■ を 2 つ置ける場所を探して、? がどうなるか考えてみましょう`,
+          message: plain
+            ? "A の矢印の上には、隣り合わないマスに ■ を 2 つ以上置く必要があります。■ を置けるマスのうち、そのように 2 つ選ぶには ? を選ぶしかありません"
+            : "A の矢印の上には、別々のブロックになる ■ を 2 つ以上置く必要があります。隣り合うマスや、同じ ■ のかたまりに接するマスは 1 つのブロックになるので、■ を置けるマスのうち、そのように 2 つ選ぶには ? を選ぶしかありません",
+        };
+      }
+      const alone = open.filter(({ cell }) => undecided(state, cell) && !apart.some((pair) => pair.includes(cell)));
+      if (alone.length > 0) {
+        yield {
+          techniqueId: this.id,
+          pointers,
+          reasons,
+          changes: setAll(
+            alone.map(({ cell }) => cell),
+            EMPTY,
+          ),
+          guide: "? に ■ を置いたとき、A の矢印の上にもう 1 つ、別のブロックになる ■ を置けるか考えてみましょう",
+          message: "A の矢印の上には、別々のブロックになる ■ を 2 つ以上置く必要があります。? に ■ を置くと、矢印の上のほかのマスは、■ を置いても ? と同じブロックになってしまいます",
+        };
+      }
     }
   },
 };

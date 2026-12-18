@@ -176,7 +176,7 @@ export function brokenRule(problem: EvolminoProblem, masks: Uint8Array): BrokenR
 }
 
 /** The most cells that may be chosen of a row with none side by side, choosing only those allowed. */
-export function mostApart(allowed: boolean[]): number {
+function mostApart(allowed: boolean[]): number {
   let count = 0;
   for (let i = 0; i < allowed.length; i++) {
     if (!allowed[i]) continue;

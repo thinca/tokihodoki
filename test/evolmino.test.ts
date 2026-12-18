@@ -104,7 +104,11 @@ describe("evolmino techniques", () => {
   });
 
   it("puts squares where an arrow keeps its two blocks apart", () => {
-    expect(deduce("evolmino.two-on-arrow", [".....", ".....", "...#.", ".....", "....."], [[[2, 0], [2, 1], [2, 2]]])).toEqual([".....", ".....", "o.o#.", ".....", "....."]);
+    expect(deduce("evolmino.two-on-arrow", [".....", ".....", "...#.", ".....", "....."], [[[2, 0], [2, 1], [2, 2]]])).toEqual([".....", ".....", "oxo#.", ".....", "....."]);
+  });
+
+  it("takes arrow cells touching the same squares as one block when keeping two blocks apart", () => {
+    expect(deduce("evolmino.two-on-arrow", [".....", ".ooo.", ".....", ".....", "....."], [[[2, 0], [2, 1], [2, 2], [2, 3]]])).toEqual([".....", ".ooo.", "ox...", ".....", "....."]);
   });
 
   it("grows a block off the arrows through its only way out", () => {
