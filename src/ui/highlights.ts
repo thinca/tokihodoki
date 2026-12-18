@@ -19,7 +19,7 @@ export function drawHighlights(svg: SvgBuilder, geometry: BoardGeometry, highlig
     for (const cells of cellGroups(grid, marks)) {
       drawOutline(svg, grid, cells.map((h) => h.index));
       const label = cells.find((h) => h.label)?.label;
-      if (label) labels.push([cells[0], label]);
+      if (label) labels.push([labelPlace(cells, highlights), label]);
     }
     // Lines and points that are reasons are already visible on the board; unless the text names
     // them, marking them only adds clutter.
@@ -134,6 +134,16 @@ export function extentOf({ grid, edgeSegment }: BoardGeometry, h: Highlight): [n
   // A point alone would get a frame too small to notice.
   const { r, c } = grid.vertexPosition(h.index);
   return [c - 0.3, r - 0.3, c + 0.3, r + 0.3];
+}
+
+/**
+ * The cell of a group to put its label by: the first that no other label names, so that a room
+ * named as a whole keeps its letter apart from the letter of a cell inside it.
+ */
+export function labelPlace(cells: Highlight[], highlights: Highlight[]): Highlight {
+  const label = cells.find((h) => h.label)?.label;
+  const others = new Set(highlights.filter((h) => h.kind === "cell" && h.label && h.label !== label).map((h) => h.index));
+  return cells.find((h) => !others.has(h.index)) ?? cells[0];
 }
 
 /** Connected cells sharing role and label, each group sorted from the top-left. */

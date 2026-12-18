@@ -766,11 +766,9 @@ function overfilled(problem: HeyawakeProblem, black: number[], label: string, co
   return inside > 1 ? `数字 ${clue} の部屋に ${label} の ${inside} マスが入って、黒マスが ${clue} を超えてしまう` : `${label} の入る数字 ${clue} の部屋の黒マスが ${clue} を超えてしまう`;
 }
 
-/** The room a way leaves no placement in, framed, with the label on a cell that the other labels leave. */
-function stuckRoom(cells: number[] | undefined, labeledCells: number[], label: string): Highlight[] | undefined {
-  if (!cells?.length) return undefined;
-  const at = cells.find((c) => !labeledCells.includes(c)) ?? cells[0];
-  return cellHighlights(cells, "reason").map((h) => (h.index === at ? { ...h, label } : h));
+/** The room a way leaves no placement in, framed and named as a whole. */
+function stuckRoom(cells: number[] | undefined, label: string): Highlight[] | undefined {
+  return cells?.length ? labeled(label, cellHighlights(cells, "reason")) : undefined;
 }
 
 /**
@@ -826,12 +824,12 @@ const twoWays = compiled(
       const outside = changes.filter((ch) => !a.includes(ch.index) && !b.includes(ch.index));
       const beyond = outside.length > 0;
       const over = broken === 4 ? overfilled(problem, badCells, bad, (room) => blacksIn(room, badCells)) : undefined;
-      const stuck = broken === 4 && !over ? stuckRoom(rest[0], [...a, ...b, ...runs], caseLetters[0]) : undefined;
+      const stuck = broken === 4 && !over ? stuckRoom(rest[0], caseLetters[0]) : undefined;
       // A room the way fills already breaks a rule with its rest white, which [rule] and the cells
       // where tell after the room.
       const [filledRule, filledWhere] = stuck && rest[1] ? [rest[1][0], rest[2]] : [undefined, []];
       const filledRest = filledRule === undefined ? [] : rest[0].filter((c) => state.cells[c] === UNKNOWN && !a.includes(c) && !b.includes(c));
-      const leftRoom = filledRule === LEAVES_ROOM ? stuckRoom(filledWhere, [...a, ...b, ...runs, ...rest[0]], caseLetters[1]) : undefined;
+      const leftRoom = filledRule === LEAVES_ROOM ? stuckRoom(filledWhere, caseLetters[1]) : undefined;
       const breaks = over
         ? `、${over}`
         : filledRule !== undefined
