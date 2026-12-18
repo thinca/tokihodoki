@@ -585,15 +585,122 @@ fn used_up(p: &Hashi, s: &State) -> Vec<Raw> {
     found
 }
 
-/// In the order of `hashiTechniques` sorted by difficulty.
-pub const TECHNIQUE_IDS: [&str; 5] = ["hashi.island-count", "hashi.only-exit", "hashi.isolating", "hashi.count-apart", "hashi.used-up"];
+/// facts: [[island, island, the bridges they still need together], the islands beside both that
+/// take fewer bridges than their links to the two could, [the bridges those take together], the
+/// links of the two that cross, in pairs, [the most bridges the pairs take together], the links
+/// that need bridges, for each of them (which of the two islands it is of, the bridges it needs,
+/// the most it takes), [the most the links left take together], those of them that need none]; the
+/// two islands are counted as one where an island beside both or links crossing each other keep
+/// them from taking all that their links could, and the bridges missing then go to the links left,
+/// where counting either island alone gives fewer.
+fn pair_count(p: &Hashi, s: &State) -> Vec<Raw> {
+    let e = &s.edges;
+    let room = |l: usize| p.most(e, l) - p.drawn(e, l);
+    let open = |i: usize| -> Vec<usize> { p.links_of[i].iter().copied().filter(|&l| room(l) > 0).collect() };
+    let counted = |i: usize| p.clues[i] >= 0 && p.remaining(e, i) > 0;
+    let mut pairs: Vec<(usize, usize)> = Vec::new();
+    for k in 0..p.clues.len() {
+        let beside: Vec<usize> = open(k).into_iter().map(|l| p.other_end(l, k)).collect();
+        for (x, &a) in beside.iter().enumerate() {
+            for &b in &beside[x + 1..] {
+                pairs.push((a.min(b), a.max(b)));
+            }
+        }
+    }
+    for &(h, v) in &p.crossings {
+        if room(h) > 0 && room(v) > 0 {
+            for a in [p.links[h].from, p.links[h].to] {
+                for b in [p.links[v].from, p.links[v].to] {
+                    pairs.push((a.min(b), a.max(b)));
+                }
+            }
+        }
+    }
+    pairs.sort_unstable();
+    pairs.dedup();
+    let mut found = Vec::new();
+    for (a, b) in pairs {
+        if !counted(a) || !counted(b) {
+            continue;
+        }
+        let (of_a, of_b) = (open(a), open(b));
+        if of_a.iter().any(|l| of_b.contains(l)) {
+            continue;
+        }
+        let mut single: Vec<(usize, usize)> = of_a.iter().map(|&l| (l, 0)).chain(of_b.iter().map(|&l| (l, 1))).collect();
+        let mut shared: Vec<usize> = Vec::new();
+        let mut crossing: Vec<usize> = Vec::new();
+        let (mut shared_most, mut crossing_most) = (0, 0);
+        for &l in &of_a {
+            let k = p.other_end(l, a);
+            for &m in &of_b {
+                let limited = p.other_end(m, b) == k && p.clues[k] >= 0 && p.remaining(e, k) < room(l) + room(m);
+                let crossed = p.crossings_of[l].contains(&m);
+                if !limited && !crossed {
+                    continue;
+                }
+                single.retain(|&(x, _)| x != l && x != m);
+                if limited {
+                    shared.push(k);
+                    shared_most += p.remaining(e, k);
+                } else {
+                    crossing.extend([l, m]);
+                    crossing_most += room(l).max(room(m));
+                }
+            }
+        }
+        if shared.is_empty() && crossing.is_empty() {
+            continue;
+        }
+        let needed = p.remaining(e, a) + p.remaining(e, b);
+        let rest: i32 = single.iter().map(|&(l, _)| room(l)).sum();
+        let short = needed - shared_most - crossing_most - rest;
+        let alone = |l: usize, of: usize| {
+            let i = if of == 0 { a } else { b };
+            p.needs(e, i, |m| p.most(e, m)).iter().find(|n| n.0 == l).map_or(0, |n| n.1 - p.drawn(e, l))
+        };
+        let needing: Vec<(usize, usize, i32)> =
+            single.iter().map(|&(l, of)| (l, of, short + room(l))).filter(|&(l, of, need)| need > alone(l, of).max(0) && need <= room(l)).collect();
+        if needing.is_empty() {
+            continue;
+        }
+        let mut around = vec![a, b];
+        around.extend(&shared);
+        let mut links = p.links_among(&around);
+        for &l in &crossing {
+            if !links.contains(&l) {
+                links.push(l);
+            }
+        }
+        found.push(Raw {
+            changes: needing.iter().flat_map(|&(l, _, need)| p.up_to(e, l, p.drawn(e, l) + need)).collect(),
+            reasons: p.decided(e, links),
+            facts: vec![
+                vec![a as i32, b as i32, needed],
+                ints(&shared),
+                vec![shared_most],
+                ints(&crossing),
+                vec![crossing_most],
+                needing.iter().map(|n| n.0 as i32).collect(),
+                needing.iter().flat_map(|&(l, of, need)| [of as i32, need, room(l)]).collect(),
+                vec![rest],
+                single.iter().filter(|&&(l, _)| needing.iter().all(|n| n.0 != l)).map(|&(l, _)| l as i32).collect(),
+            ],
+        });
+    }
+    found
+}
 
-const TECHNIQUES: [Technique<Hashi>; 5] = [
+/// In the order of `hashiTechniques` sorted by difficulty.
+pub const TECHNIQUE_IDS: [&str; 6] = ["hashi.island-count", "hashi.only-exit", "hashi.isolating", "hashi.count-apart", "hashi.used-up", "hashi.pair-count"];
+
+const TECHNIQUES: [Technique<Hashi>; 6] = [
     Technique { difficulty: 2, merges: false, find: island_count },
     Technique { difficulty: 3, merges: false, find: only_exit },
     Technique { difficulty: 4, merges: false, find: isolating },
     Technique { difficulty: 5, merges: false, find: count_apart },
     Technique { difficulty: 5, merges: false, find: used_up },
+    Technique { difficulty: 6, merges: false, find: pair_count },
 ];
 
 impl Puzzle for Hashi {

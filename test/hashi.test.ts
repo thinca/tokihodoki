@@ -21,6 +21,9 @@ function without<P extends Problem>(def: PuzzleDefinition<P>, ...ids: string[]):
   return { ...def, techniques: def.techniques.filter((t) => !ids.includes(t.id)), native: undefined };
 }
 
+/** The techniques that decide what the boards of the tests of assumptions below were assumed on. */
+const BEYOND_COUNTING = ["hashi.used-up", "hashi.pair-count"];
+
 it("tells every link of an island that counting gives bridges to in one hint", () => {
   const def = findPuzzleByPzprId("hashikake")!;
   const problem = def.decode(parsePzprUrl("hashikake/7/7/i2h1m4h6g3h2n2i2m3g3g2g")!);
@@ -77,7 +80,7 @@ it("tells how many bridges both islands counted apart can take besides their lin
 
 it("tells the links of an island counted alike as both when there are two", () => {
   const { def, problem, state, lastMove } = loadBoard("gen", "hashikake/10/10/i1g3h3h4h2h2g1q5g2g4g3p2h3i5i4m2i4g2w2i2g3g3#1HrNcucSVKWzkKXG");
-  const hint = findHint(without(def, "hashi.used-up"), problem, state, { lastMove });
+  const hint = findHint(without(def, ...BEYOND_COUNTING), problem, state, { lastMove });
   if (hint.type !== "hypothesis") throw new Error(hint.type);
   expect(hint.hypothesis.steps[0].message).toBe(
     "B の数字はすでに満たされていて、B へはこれ以上橋をかけられず、5 の A では、どちらの ? についても、それ以外の方向からかけられる橋は多くても 3 本なので、? にはそれぞれ 2 本の橋が必要です",
@@ -228,7 +231,7 @@ it("labels the other end of the capped link apart from the islands bridges join,
 it("marks with ! all of what the contradiction of an assumption breaks, and names what it rests on", () => {
   const contradiction = (url: string) => {
     const { def, problem, state, lastMove } = loadBoard("gen", url);
-    const hint = findHint(without(def, "hashi.used-up"), problem, state, { lastMove });
+    const hint = findHint(without(def, ...BEYOND_COUNTING), problem, state, { lastMove });
     if (hint.type !== "hypothesis") throw new Error(hint.type);
     const view = presentHint(def, problem, state, hint, 3, hintSteps(hint, 3));
     const at = (label: string) =>
@@ -255,7 +258,7 @@ it("marks with ! all of what the contradiction of an assumption breaks, and name
 it("names the links that bridges across them close as a reason an island falls short in a contradiction", () => {
   const contradiction = (code: string) => {
     const { def, problem, state, lastMove } = loadBoard("gen", `hashikake/10/10/p1g2g5g4g2w2i2g3g5i3j1l2j1h3i2g2g1i2h3g3h3q#1${code}`);
-    const hint = findHint(def, problem, state, { lastMove });
+    const hint = findHint(without(def, ...BEYOND_COUNTING), problem, state, { lastMove });
     if (hint.type !== "hypothesis") throw new Error(hint.type);
     const view = presentHint(def, problem, state, hint, 3, hintSteps(hint, 3));
     const at = (label: string) =>
@@ -430,7 +433,7 @@ it.each([
 
 it("tells in one step both bridges of a link a step found again with fewer steps before it puts", () => {
   const { def, problem, state, lastMove } = loadBoard("gen", "hashikake/10/10/g2i3i31i2i2r1i2h3p32i5i3p2k1h2g1i5g4h3p#1aNb8MqLip4xk");
-  const hint = findHint(def, problem, state, { lastMove });
+  const hint = findHint(without(def, ...BEYOND_COUNTING), problem, state, { lastMove });
   if (hint.type !== "hypothesis") throw new Error(hint.type);
   const { steps } = hint.hypothesis;
   expect(steps.map((s) => s.changes.length)).toEqual([1, 2, 1, 2]);
@@ -486,7 +489,7 @@ it("gives bridges in one hint to the 1s at both ends of a link a bridge crosses"
 
 it("tells by the name the step gives it an island the contradiction counts among others", () => {
   const { def, problem, state, lastMove } = loadBoard("gen", "hashikake/10/10/p1g2g5g4g2w2i2g3g5i3j1l2j1h3i2g2g1i2h3g3h3q#1BsEvHqK7amu_g");
-  const hint = findHint(def, problem, state, { lastMove });
+  const hint = findHint(without(def, ...BEYOND_COUNTING), problem, state, { lastMove });
   if (hint.type !== "hypothesis") throw new Error(hint.type);
   const view = presentHint(def, problem, state, hint, hintLevels(hint), hintSteps(hint, hintLevels(hint)));
   const text = view.paragraphs.map((p) => plainText(def, p)).join("");
@@ -537,4 +540,58 @@ it("counts the bridges an island has left to use up, and names an island with it
     "D の数字はすでに満たされていて、D へはこれ以上橋をかけられません。A の 3 の残りの橋をすべて B にかけると、A と C の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、? には少なくとも 1 本の橋が必要です",
   );
   expect(found[0].reasons.filter((h) => h.label === "D").map((h) => h.index)).toEqual([2]);
+});
+
+it("counts two islands as one where the islands beside both take fewer bridges than their links could", () => {
+  const def = findPuzzleByPzprId("hashikake")!;
+  const technique = def.techniques.find((t) => t.id === "hashi.pair-count")!;
+  const { problem, link } = boardOf(["2.1.2", ".....", "..2.4", ".....", "2.3.2"]);
+  const found = [...technique.find(problem, def.createState(problem))];
+  expect(found.map((d) => d.changes)).toEqual([
+    [
+      { layer: "edges", index: firstOf(link([0, 4], [2, 4])), value: BRIDGE },
+      { layer: "edges", index: firstOf(link([4, 0], [4, 2])), value: BRIDGE },
+    ],
+  ]);
+  expect(found[0].message).toBe(
+    "A の 4 と B の 3 には、合わせて 7 本の橋が必要です。A と B のどちらにもとなり合う C の島には、合わせて 4 本しか橋をかけられません。" +
+      "そのため、A と B に必要な橋のうち少なくとも 3 本は、残りの方向にかけることになります。" +
+      "? の一方を除くと、残りの方向にかけられる橋は多くても 2 本なので、? にはそれぞれ少なくとも 1 本の橋が必要です",
+  );
+});
+
+it("counts two islands as one where links of theirs cross each other", () => {
+  const def = findPuzzleByPzprId("hashikake")!;
+  const technique = def.techniques.find((t) => t.id === "hashi.pair-count")!;
+  const { problem, link } = boardOf(["1.3.3", ".....", "3...3", ".....", "3.4.."]);
+  const corner = [...technique.find(problem, def.createState(problem))].find((d) => d.reasons.some((h) => h.label === "C" && h.index === 0))!;
+  expect(corner.changes).toEqual([
+    { layer: "edges", index: firstOf(link([0, 2], [0, 4])), value: BRIDGE },
+    { layer: "edges", index: firstOf(link([2, 0], [4, 0])), value: BRIDGE },
+  ]);
+  expect(corner.message).toBe(
+    "A の 3 と B の 3 には、合わせて 6 本の橋が必要です。A と B のどちらにもとなり合う C には 1 本しか橋をかけられません。" +
+      "D の 2 つの方向は交差するので、橋をかけられるのはどちらか一方だけで、合わせて多くても 2 本です。" +
+      "そのため、A と B に必要な橋のうち少なくとも 3 本は、残りの方向にかけることになります。" +
+      "? の一方を除くと、残りの方向にかけられる橋は多くても 2 本なので、? にはそれぞれ少なくとも 1 本の橋が必要です",
+  );
+  expect(corner.reasons.filter((h) => h.label === "D").map((h) => h.index).sort((x, y) => x - y)).toEqual([firstOf(link([0, 2], [4, 2])), firstOf(link([2, 0], [2, 4]))].sort((x, y) => x - y));
+});
+
+it("leaves to the count of one island the bridges counting two as one gives no more of", () => {
+  const def = findPuzzleByPzprId("hashikake")!;
+  const technique = def.techniques.find((t) => t.id === "hashi.pair-count")!;
+  const { problem, link } = boardOf(["....2", ".....", "..1.4", ".....", "2.2.1"]);
+  const four = problem.grid.cell(2, 4);
+  const found = [...technique.find(problem, def.createState(problem))].find((d) => d.reasons.some((h) => h.label === "A" && h.index === four))!;
+  const left = link([4, 0], [4, 2]);
+  expect(found.changes).toEqual([
+    { layer: "edges", index: firstOf(left), value: BRIDGE },
+    { layer: "edges", index: secondOf(left), value: BRIDGE },
+  ]);
+  expect(found.message).toBe(
+    "A の 4 と B の 2 には、合わせて 6 本の橋が必要です。A と B のどちらにもとなり合う C の島には、合わせて 2 本しか橋をかけられません。" +
+      "そのため、A と B に必要な橋のうち少なくとも 4 本は、残りの方向にかけることになります。" +
+      "? 以外の残りの方向 D にかけられる橋は多くても 2 本なので、? には 2 本の橋が必要です",
+  );
 });

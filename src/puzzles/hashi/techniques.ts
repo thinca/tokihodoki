@@ -340,4 +340,81 @@ const usedUp = compiled(
   },
 );
 
-export const hashiTechniques: HashiTechnique[] = [islandCount, onlyExit, isolating, countApart, usedUp];
+const pairCount = compiled(
+  {
+    id: "hashi.pair-count",
+    name: "2 つの島の数え合わせ",
+    kind: "pattern",
+    lookFor: "同じ島をとなりに持つ 2 つの島や、橋をかける方向が交差する 2 つの島を探して、2 つの島に必要な橋を合わせて数えてみましょう。",
+    description:
+      "となりの島にかけられる橋は、その島の数字までです。" +
+      "2 つの島が同じ島をとなりに持つとき、その島からは、2 つの島に合わせてその数字の分までしか橋をかけられません。" +
+      "また、2 つの島から伸びる方向が交差するなら、橋をかけられるのはどちらか一方だけです。" +
+      "こうして 2 つの島をまとめて数えると、1 つずつ数えたときよりも、かけられる橋が少ないことがあります。" +
+      "2 つの島に必要な橋の合計に足りない分は、残りの方向にかけるしかありません。",
+    example: () => hashiExample(["2.1.2", ".....", "..2.4", ".....", "2.3.2"], []),
+    difficulty: 6,
+  },
+  (problem, raw, lookFor, state) => {
+    const [[a, b, needed], shared, [sharedMost], crossing, [crossingMost], targets, perTarget, [rest], others] = raw.facts;
+    const [clueA, clueB] = [clueOf(problem, a), clueOf(problem, b)];
+    const more = (islands: number[]) => (islands.some((i) => drawnAt(problem, state, i) > 0) ? "あと " : " ");
+    const pairs = Array.from({ length: crossing.length / 2 }, (_, i) => crossing.slice(2 * i, 2 * i + 2));
+    const letters = "CDEF".split("");
+    const sharedLabel = shared.length > 0 ? letters.shift()! : "";
+    const crossingLabels = pairs.map(() => letters.shift()!);
+    const othersLabel = others.length > 0 ? letters.shift()! : "";
+    const sharedWhy = !sharedLabel
+      ? ""
+      : shared.length > 1
+        ? `A と B のどちらにもとなり合う ${sharedLabel} の島には、合わせて${more(shared)}${sharedMost} 本しか橋をかけられません。`
+        : `A と B のどちらにもとなり合う ${sharedLabel} には${more(shared).trimEnd() ? "、あと" : ""} ${sharedMost} 本しか橋をかけられません。`;
+    const crossingWhy =
+      pairs.length > 0
+        ? `${crossingLabels.map((label) => `${label} の 2 つの方向`).join("、")}は${pairs.length > 1 ? "それぞれ" : ""}交差するので、橋をかけられるのはどちらか一方${pairs.length > 1 ? "ずつ" : "だけ"}で、合わせて多くても ${crossingMost} 本です。`
+        : "";
+    const fromRest = needed - sharedMost - crossingMost;
+    const total = needsOf(raw);
+    const each = targets.map((link, i) => {
+      const count = total.get(link) ?? 1;
+      const has = drawn(state, link);
+      return {
+        link,
+        of: perTarget[3 * i] === 0 ? a : b,
+        without: rest - perTarget[3 * i + 2],
+        needs: has > 0 ? "もう 1 本" : count >= 2 ? " 2 本" : "少なくとも 1 本",
+      };
+    });
+    const alike = new Set(each.map(({ needs, without }) => `${needs}:${without}`)).size === 1;
+    const besides = othersLabel ? ` ${othersLabel} ` : "";
+    const conclusion =
+      each.length === 1
+        ? `${othersLabel ? `? 以外の残りの方向${besides}にかけられる橋は多くても ${each[0].without} 本` : "残りの方向は ? だけ"}なので、? には${each[0].needs}の橋が必要です`
+        : alike
+          ? `? の${each.length === 2 ? "一方" : "どれか 1 つ"}を除くと、${othersLabel ? `${othersLabel} も含めた` : ""}残りの方向にかけられる橋は多くても ${each[0].without} 本なので、? にはそれぞれ${each[0].needs}の橋が必要です`
+          : `それぞれの ? について、${othersLabel ? `${othersLabel} も含めた` : ""}それ以外の残りの方向にかけられる橋を数えると足りないので、${each.map(({ link, of, needs }) => `${of === a ? "A" : "B"} から${wayFrom(problem, of, link)}の ? には${needs}`).join("、")}の橋が必要です`;
+    const look =
+      pairs.length === 0
+        ? "同じ島をとなりに持つ 2 つの島を探して、2 つの島に必要な橋を合わせて数えてみましょう。"
+        : shared.length === 0
+          ? "橋をかける方向が交差する 2 つの島を探して、2 つの島に必要な橋を合わせて数えてみましょう。"
+          : lookFor;
+    const limits = [sharedLabel ? `どちらにもとなり合う ${sharedLabel} にかけられる橋` : null, pairs.length > 0 ? `交差する ${crossingLabels.join("、")} の方向にかけられる橋` : null].filter((l) => l !== null);
+    return {
+      pointers: pointTo(look, islandHighlights(problem, [a, b], "focus"), "枠で囲んだ 2 つの島に必要な橋を、合わせて数えてみましょう。"),
+      reasons: [
+        ...labeled("A", islandHighlights(problem, [a], "reason")),
+        ...labeled("B", islandHighlights(problem, [b], "reason")),
+        ...labeled(sharedLabel, islandHighlights(problem, shared, "reason")),
+        ...pairs.flatMap((pair, i) => labeled(crossingLabels[i], linkHighlights(pair, "reason"))),
+        ...labeled(othersLabel, linkHighlights(others, "reason")),
+        ...reasonsOf(raw),
+      ],
+      guide: `A の ${clueA} と B の ${clueB} に必要な橋は、合わせて${more([a, b])}${needed} 本です。${limits.join("と、")}を数えて、残りの方向（?${othersLabel ? ` と ${othersLabel}` : ""}）に何本の橋が必要か考えてみましょう`,
+      message: `A の ${clueA} と B の ${clueB} には、合わせて${more([a, b])}${needed} 本の橋が必要です。${sharedWhy}${crossingWhy}そのため、A と B に必要な橋のうち少なくとも ${fromRest} 本は、残りの方向にかけることになります。${conclusion}`,
+      tellsValue: true,
+    };
+  },
+);
+
+export const hashiTechniques: HashiTechnique[] = [islandCount, onlyExit, isolating, countApart, usedUp, pairCount];
