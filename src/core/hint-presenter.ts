@@ -252,6 +252,32 @@ function stepDecides(def: PuzzleDefinition<Problem>, step: Deduction): string[] 
   return [decidedSentence([...new Set(step.changes.map((ch) => describe(def, ch.layer, ch.value)))])];
 }
 
+/**
+ * The step of an assumption with what it decides named by the first letter its reasons and words
+ * leave free rather than `?`. `?` asks what a place becomes before the answer is told, while the
+ * step is told with its answer already on the board.
+ */
+function letterTargets(def: PuzzleDefinition<Problem>, step: Deduction, told: { message: string; highlights: Highlight[] }): { message: string; targets: Highlight[]; letter: string } {
+  const message = `${told.message}。${stepDecides(def, step).join("")}`.replace(/。$/, "");
+  const targets = targetsOf(step);
+  const asked = new Set(targets.filter((h) => h.label === TARGET_LABEL).map(placeOf));
+  const placesOf = (l: string) => new Set(told.highlights.filter((h) => h.label === l).map(placeOf));
+  // Places a reason names already, all of them and no more, keep that name, as one place carries one label.
+  const same = [...new Set(told.highlights.flatMap((h) => (h.label ? [h.label] : [])))].find((l) => {
+    const places = placesOf(l);
+    return places.size === asked.size && [...asked].every((p) => places.has(p));
+  });
+  let code = "A".charCodeAt(0);
+  const used = (l: string) => placesOf(l).size > 0 || replaceLabel(message, l, () => "") !== message;
+  while (!same && used(String.fromCharCode(code))) code++;
+  const letter = same ?? String.fromCharCode(code);
+  return {
+    message: replaceLabel(message, TARGET_LABEL, () => letter),
+    targets: targets.map((h) => (h.label !== TARGET_LABEL ? h : same ? { ...h, label: undefined } : { ...h, label: letter })),
+    letter,
+  };
+}
+
 export function presentHint(
   def: PuzzleDefinition<Problem>,
   problem: Problem,
@@ -388,22 +414,23 @@ export function presentHint(
       const paragraphs: HintText[] = [`${ASSUMPTION_LABEL} を${describe(def, assumption.layer, assumption.value)}と仮定した場合の盤面です。`];
       const lastStep = last && nameAssumed({ message: last.message, highlights: last.reasons }, assumed);
       const lastReasons = lastStep?.highlights ?? [];
-      let lastTargets = last ? targetsOf(last) : [];
+      const lettered = last && lastStep && letterTargets(def, last, lastStep);
+      let lastTargets = lettered?.targets ?? [];
       const contradiction = relabelApart(nameAssumed(hypothesis.contradiction, assumed), [...lastReasons, ...lastTargets]);
-      let lastMessage = lastStep?.message ?? "";
-      // A place the step decides that the contradiction names by a letter is told by that letter
-      // alone, as one of what the step decides.
-      if (reached && cases.length === 0 && replaceLabel(lastMessage, TARGET_LABEL, () => "", true) !== lastMessage) {
-        const decided = lettersOnlyAt(contradiction.highlights, new Set(lastTargets.filter((h) => h.label === TARGET_LABEL).map(placeOf)));
+      let lastMessage = lettered?.message ?? "";
+      // A place the step decides that the contradiction names by a letter of its own is told by
+      // that letter too, as one of what the step decides, as one place carries one label.
+      if (lettered && reached && cases.length === 0) {
+        const decided = lettersOnlyAt(contradiction.highlights, new Set(lastTargets.filter((h) => h.label === lettered.letter).map(placeOf)));
         if (decided.length > 0) {
           const places = new Set(contradiction.highlights.filter((h) => h.label && decided.includes(h.label)).map(placeOf));
           lastTargets = lastTargets.map((h) => (places.has(placeOf(h)) ? { ...h, label: undefined } : h));
-          const names = [...(lastTargets.some((h) => h.label === TARGET_LABEL) ? [TARGET_LABEL] : []), ...decided];
-          lastMessage = replaceLabel(lastMessage, TARGET_LABEL, () => names.join(" と "), true);
+          const names = [...(lastTargets.some((h) => h.label === lettered.letter) ? [lettered.letter] : []), ...decided];
+          lastMessage = replaceLabel(lastMessage, lettered.letter, () => names.join(" と "), true);
         }
       }
       const lastTechnique = last && techniqueOf(def, last);
-      if (last) paragraphs.push([`${played} 手目`, ...(lastTechnique ? ["（", ...named(lastTechnique), "）"] : []), `: ${lastMessage}。`, ...stepDecides(def, last)]);
+      if (last) paragraphs.push([`${played} 手目`, ...(lastTechnique ? ["（", ...named(lastTechnique), "）"] : []), `: ${lastMessage}。`]);
       const marked = marksError(contradiction.highlights);
       if (reached && (cases.length === 0 || shownCase)) paragraphs.push(`矛盾${marked && !shownCase ? `（盤面の ${CONTRADICTION_LABEL}）` : ""}: ${contradiction.message}`);
       // Ways of placing something are numbered, while cases that each tell their own value are not.

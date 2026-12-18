@@ -401,8 +401,8 @@ it("puts no ! over a contradiction whose places its message names by letters", (
   if (hint.type !== "hypothesis") throw new Error(hint.type);
   const view = presentHint(def, problem, state, hint, 3, hint.hypothesis.steps.length);
   expect(view.highlights.filter((h) => h.label === "!")).toEqual([]);
-  expect(view.highlights.filter((h) => h.label === "B").map((h) => h.index)).toEqual([9, 25]);
-  expect(view.paragraphs.some((p) => typeof p === "string" && p.startsWith("矛盾: B、C は"))).toBe(true);
+  expect(view.highlights.filter((h) => h.label === "C").map((h) => h.index)).toEqual([9, 25]);
+  expect(view.paragraphs.some((p) => typeof p === "string" && p.startsWith("矛盾: C、D は"))).toBe(true);
 });
 
 it("counts the ways of a room an assumption is in as its words tell, and says what the ways announced are of", () => {
@@ -648,8 +648,8 @@ it("calls the assumed cell 仮 in a contradiction and stacks no letters on a cel
   };
   const wall = replay("heyawake/8/8/28icj4p68200u3o00070vrvg052i23g#1OVenPgZpbHXSOj2mu54JB");
   expect(wall.paragraphs.slice(1, 3)).toEqual([
-    ["1 手目", "（", "基本ルール「", { technique: "heyawake.adjacent" }, "」", "）", ": 黒マス 仮 の上下左右の ? を黒マスにすると、黒マスが隣り合ってしまいます。"],
-    "矛盾: A、B はそれぞれ 2 マスの組で、どちらも両方を白マスにすると 3 つの部屋にまたがるので、どちらかが黒マスです。A、B は、組のどちらが黒マスになっても黒マスやほかの組と斜めにつながるので、つながって壁になります。この壁と黒マス 仮、C、D、E、F、G が斜めにつながって、盤面の上端から左端まで続いて白マスを分断しています。",
+    ["1 手目", "（", "基本ルール「", { technique: "heyawake.adjacent" }, "」", "）", ": 黒マス 仮 の上下左右の A を黒マスにすると、黒マスが隣り合ってしまいます。"],
+    "矛盾: B、C はそれぞれ 2 マスの組で、どちらも両方を白マスにすると 3 つの部屋にまたがるので、どちらかが黒マスです。B、C は、組のどちらが黒マスになっても黒マスやほかの組と斜めにつながるので、つながって壁になります。この壁と黒マス 仮、D、E、F、G、H が斜めにつながって、盤面の上端から左端まで続いて白マスを分断しています。",
   ]);
   expect(stacked(wall)).toEqual([]);
 });
@@ -676,7 +676,7 @@ it("names a divided room by its parts, so that no cell carries two labels", () =
   if (hint.type !== "hypothesis") throw new Error(hint.type);
   const view = presentHint(def, problem, state, hint, 3, 1);
   expect(view.paragraphs[1]).toContain(
-    ": 仮 と B からなる部屋に足りない黒マス 4 個は、B に隣り合わせずに置ける最大の数と同じなので、B には最大の数だけ黒マスを置くしかありません。",
+    ": 仮 と B からなる部屋に足りない黒マス 4 個は、B に隣り合わせずに置ける最大の数と同じなので、B には最大の数だけ黒マスを置くしかありません。B は盤面に示したとおりに決まります。",
   );
   const letters = new Map<number, Set<string>>();
   for (const h of view.highlights) if (h.label && h.label !== "?") letters.set(h.index, (letters.get(h.index) ?? new Set()).add(h.label));
@@ -784,9 +784,9 @@ describe("the black cells a hint tells cut the white cells apart", () => {
     const assessment = assessAssumption(def, problem, state, { layer: "cells", index: problem.grid.cell(5, 5), values: [BLACK, WHITE] }, 40)!;
     const wall = presentHint(def, problem, state, { type: "hypothesis", hypothesis: followAssessment(def, problem, state, assessment) }, 3, 4);
     expect(wall.paragraphs).toContain(
-      "矛盾: B、C、D、E はそれぞれ 2 マスの組で、どれも両方を白マスにすると 3 つの部屋にまたがるので、どちらかが黒マスです。B、C、D、E は、組のどちらが黒マスになっても黒マスやほかの組と斜めにつながるので、つながって壁になります。この壁と黒マス F、仮、G、H が斜めにつながって、盤面の左端から右端まで続いて白マスを分断しています。",
+      "矛盾: C、D、E、F はそれぞれ 2 マスの組で、どれも両方を白マスにすると 3 つの部屋にまたがるので、どちらかが黒マスです。C、D、E、F は、組のどちらが黒マスになっても黒マスやほかの組と斜めにつながるので、つながって壁になります。この壁と黒マス B、仮、G、H が斜めにつながって、盤面の左端から右端まで続いて白マスを分断しています。",
     );
-    expect([..."FGH"].map((label) => labeledCells(wall, label))).toEqual([["r7c5"], ["r5c7"], ["r4c8"]]);
+    expect([..."BGH"].map((label) => labeledCells(wall, label))).toEqual([["r7c5"], ["r5c7"], ["r4c8"]]);
     expect(labeledCells(wall, "仮")).toEqual(["r6c6"]);
   });
 });
@@ -823,7 +823,7 @@ describe("a value ruled out by a room it leaves without a placement", () => {
     expect(presentHint(board.def, board.problem, state, hint, 1).paragraphs).toEqual(["仮 の印の場所を仮に決めて、その先を考えてみましょう。"]);
     const step = presentHint(board.def, board.problem, state, hint, 3, 1).paragraphs[1];
     expect(plainText(board.def, step)).toBe(
-      "1 手目（定石「寸断の黒」）: A と B からなる部屋に足りない黒マス 4 個は、B に隣り合わせずに置ける最大の数と同じなので、B には最大の数だけ黒マスを置くしかありません。? は盤面に示したとおりに決まります。",
+      "1 手目（定石「寸断の黒」）: A と B からなる部屋に足りない黒マス 4 個は、B に隣り合わせずに置ける最大の数と同じなので、B には最大の数だけ黒マスを置くしかありません。B は盤面に示したとおりに決まります。",
     );
   });
 });
