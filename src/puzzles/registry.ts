@@ -1,4 +1,5 @@
 import type { Problem, PuzzleDefinition } from "../core/types.ts";
+import { evolmino } from "./evolmino/index.ts";
 import { hashi } from "./hashi/index.ts";
 import { heyawake } from "./heyawake/index.ts";
 import { lightUp } from "./lightup/index.ts";
@@ -21,6 +22,7 @@ export const puzzles: PuzzleDefinition<Problem>[] = [
   masyu as unknown as PuzzleDefinition<Problem>,
   yajilin as unknown as PuzzleDefinition<Problem>,
   numberlink as unknown as PuzzleDefinition<Problem>,
+  evolmino as unknown as PuzzleDefinition<Problem>,
 ];
 
 export function findPuzzleByPzprId(pid: string): PuzzleDefinition<Problem> | undefined {

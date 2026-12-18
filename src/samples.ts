@@ -29,4 +29,5 @@ export const samples: Sample[] = [
   { name: "ましゅ 6×6 (入門)", url: "mashu/6/6/i90366003000" },
   { name: "ヤジリン 6×6 (入門)", url: "yajilin/6/6/g21a31a11b21h3110c41b31a11a33" },
   { name: "ナンバーリンク 6×6 (入門)", url: "numlin/6/6/i3g3g6h52o1g241l4g65" },
+  { name: "シンカミノ 6×6 (入門)", url: "evolmino/6/6/000090i02210f8p16j00qb" },
 ];

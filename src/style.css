@@ -1191,6 +1191,30 @@ svg.with-rooms .grid-frame {
   fill: #fff;
 }
 
+/* シンカミノ: cells no square may take, squares, and the arrows over them, light enough not to hide the squares. */
+.blocked {
+  fill: #bbb;
+}
+
+.square {
+  fill: #333;
+}
+
+.square.trial {
+  fill: var(--trial);
+}
+
+svg.hypothetical .square:not(.given) {
+  fill: var(--hypo);
+}
+
+.arrow {
+  stroke: #8a8a8a;
+  stroke-width: 3;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
 /* Hashikake: islands and the bridges between them, over a grid only faint, as islands sit in cells but bridges ignore them. */
 .faint .grid-line {
   opacity: 0.35;

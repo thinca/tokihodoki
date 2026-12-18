@@ -1,0 +1,131 @@
+import { describe, expect, it } from "vitest";
+import { Grid } from "../src/core/grid.ts";
+import { evolmino } from "../src/puzzles/evolmino/index.ts";
+import { SQUARE, createEvolminoProblem, decodeEvolmino, encodeEvolmino, masksOf } from "../src/puzzles/evolmino/model.ts";
+import { brokenRule } from "../src/puzzles/evolmino/rules.ts";
+import { solveEvolmino } from "../src/puzzles/evolmino/solver.ts";
+import { evolminoExample, evolminoTechniques } from "../src/puzzles/evolmino/techniques.ts";
+
+/** The arrow along the middle row of a 5×5 board, from left to right. */
+const ROW: [number, number][][] = [[[2, 0], [2, 1], [2, 2], [2, 3], [2, 4]]];
+
+/** The board with what the technique decides: "o" a square, "x" empty. */
+function deduce(id: string, rows: string[], arrows: [number, number][][]): string[] {
+  const { problem, state } = evolminoExample(rows, arrows, []);
+  const technique = evolminoTechniques.find((t) => t.id === id)!;
+  const board = rows.map((row) => [...row]);
+  for (const d of technique.find(problem, state)) {
+    for (const ch of d.changes) {
+      const { r, c } = problem.grid.cellPosition(ch.index);
+      board[r][c] = ch.value === SQUARE ? "o" : "x";
+    }
+  }
+  return board.map((row) => row.join(""));
+}
+
+describe("evolmino decoding", () => {
+  it("round-trips arrows going every way and the cells given", () => {
+    const grid = new Grid(5, 4);
+    const at = (r: number, c: number) => grid.cell(r, c);
+    const shaded = Array.from({ length: grid.cellCount }, (_, c) => c === at(3, 4));
+    const given = Array.from({ length: grid.cellCount }, (_, c) => c === at(0, 0) || c === at(2, 2));
+    const arrows = [
+      [at(0, 4), at(0, 3), at(1, 3), at(1, 2)],
+      [at(3, 0), at(2, 0), at(2, 1), at(3, 1), at(3, 2)],
+    ];
+    const problem = createEvolminoProblem(grid, shaded, given, arrows);
+    const decoded = decodeEvolmino(grid, encodeEvolmino(problem));
+    expect(decoded.shaded).toEqual(shaded);
+    expect(decoded.given).toEqual(given);
+    expect(new Set(decoded.arrows.map((cells) => cells.join(",")))).toEqual(new Set(arrows.map((cells) => cells.join(","))));
+  });
+});
+
+describe("evolmino rules", () => {
+  it("takes blocks growing by one square along the arrow as solved", () => {
+    const { problem, state } = evolminoExample(["....o", "..o.o", "o.o.o", ".....", "....."], ROW, []);
+    expect(evolmino.check(problem, state)).toEqual({ solved: true, errors: [] });
+  });
+
+  it("tells a block that is not the one before with a square added", () => {
+    const { problem, state } = evolminoExample(["...oo", "..o.o", "o.o.o", ".....", "....."], ROW, []);
+    expect(evolmino.check(problem, state).errors.map((e) => e.message)).toEqual(["矢印の上で、前のブロックに ■ を 1 つ加えた形になっていないブロックがあります。"]);
+  });
+
+  it("finds a block holding two arrow cells while the board is being solved", () => {
+    const { problem, state } = evolminoExample([".....", ".....", "oo...", ".....", "....."], ROW, []);
+    expect(brokenRule(problem, masksOf(problem, state))?.rule).toBe("two-anchors");
+  });
+
+  it("finds a closed block too small to come after the one before", () => {
+    const { problem, state } = evolminoExample(["x.x..", "oxox.", "oxoxx", "x.x..", "....."], ROW, []);
+    expect(brokenRule(problem, masksOf(problem, state))?.rule).toBe("sizes");
+  });
+});
+
+describe("evolmino solver", () => {
+  it("solves a board with the blocks given but their last squares", () => {
+    const { problem } = evolminoExample(["####.", "##S#.", "S#S#S", "#####", "#####"], ROW, []);
+    const result = solveEvolmino(problem, evolmino.createState(problem), 10000);
+    expect(result.status).toBe("solved");
+    expect(result.state.cells[problem.grid.cell(0, 4)]).toBe(SQUARE);
+    expect(result.state.cells[problem.grid.cell(1, 4)]).toBe(SQUARE);
+  });
+
+  it("tells a board without solution", () => {
+    const { problem } = evolminoExample(["#####", "#####", "S#S##", "#####", "#####"], ROW, []);
+    expect(solveEvolmino(problem, evolmino.createState(problem), 10000).status).toBe("contradiction");
+  });
+});
+
+describe("evolmino techniques", () => {
+  it("leaves empty an arrow cell beside a block on another arrow cell", () => {
+    expect(deduce("evolmino.one-anchor", [".....", ".....", "o....", ".....", "....."], ROW)).toEqual([".....", ".....", "ox...", ".....", "....."]);
+  });
+
+  it("leaves empty a cell between two blocks on arrow cells", () => {
+    expect(deduce("evolmino.one-anchor", [".....", "o.o..", "o.o..", ".....", "....."], [[[2, 0], [3, 0]], [[2, 2], [3, 2]]])).toEqual([
+      ".....",
+      "oxo..",
+      "oxo..",
+      "x.x..",
+      ".....",
+    ]);
+  });
+
+  it("leaves empty the cells no arrow cell reaches", () => {
+    expect(deduce("evolmino.unreachable", ["..#..", ".##..", "##...", ".....", "....."], [[[4, 2], [4, 3], [4, 4]]])).toEqual([
+      "xx#..",
+      "x##..",
+      "##...",
+      ".....",
+      ".....",
+    ]);
+  });
+
+  it("puts squares where an arrow keeps its two blocks apart", () => {
+    expect(deduce("evolmino.two-on-arrow", [".....", ".....", "...#.", ".....", "....."], [[[2, 0], [2, 1], [2, 2]]])).toEqual([".....", ".....", "o.o#.", ".....", "....."]);
+  });
+
+  it("grows a block off the arrows through its only way out", () => {
+    expect(deduce("evolmino.only-exit", ["o#...", "..#..", ".....", ".....", "....."], ROW)).toEqual(["o#...", "o.#..", ".....", ".....", "....."]);
+  });
+
+  it("joins a block off the arrows to the only arrow cell it reaches, through the cells it has to pass", () => {
+    expect(deduce("evolmino.only-anchor", ["o..##", "#.###", "#.###", "#...#", "#####"], [[[3, 1], [3, 2], [3, 3]]])).toEqual([
+      "oo.##",
+      "#o###",
+      "#o###",
+      "#o..#",
+      "#####",
+    ]);
+  });
+
+  it("stops the block before one with no room to grow more than by one, and fills that room", () => {
+    expect(deduce("evolmino.sizes", ["..x..", ".x.x.", "oxo..", "..x..", "....."], ROW)).toEqual(["..x..", "xxox.", "oxo..", "x.x..", "....."]);
+  });
+
+  it("places the block after a closed one where every way holds the same cells", () => {
+    expect(deduce("evolmino.closed-next", ["x....", "ox.x.", "oxxo.", "x....", "....."], ROW)).toEqual(["x....", "ox.x.", "oxxox", "x..o.", "....."]);
+  });
+});

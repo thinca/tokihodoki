@@ -9,7 +9,7 @@
  * it all; clues the tier does without are removed at the end. In Nurikabe, where each island has
  * its one clue, clues are put or changed so that some solution is left, which may be another.
  *
- *   node scripts/generate-samples.ts <slither|nurikabe|sudoku|heyawake|hashikake|masyu|yajilin|numberlink> <cols> <rows> <intro|standard|hard> [seed]
+ *   node scripts/generate-samples.ts <slither|nurikabe|sudoku|heyawake|hashikake|masyu|yajilin|numberlink|evolmino> <cols> <rows> <intro|standard|hard> [seed]
  *
  * As is customary, clue positions in slither and sudoku are symmetric under a half turn.
  * The tier is judged by the path the hints lead along (see scripts/grade-puzzles.ts):
@@ -22,6 +22,8 @@ import { propagate } from "../src/core/engine.ts";
 import { Grid } from "../src/core/grid.ts";
 import { encode4Cell, encodeNumber16 } from "../src/core/pzpr-url.ts";
 import { statesEqual, type BoardState, type Problem, type PuzzleDefinition } from "../src/core/types.ts";
+import { evolmino } from "../src/puzzles/evolmino/index.ts";
+import { EMPTY as EVOLMINO_EMPTY, SQUARE as EVOLMINO_SQUARE, UNKNOWN as EVOLMINO_UNKNOWN, createEvolminoProblem, encodeEvolmino } from "../src/puzzles/evolmino/model.ts";
 import { hashi } from "../src/puzzles/hashi/index.ts";
 import { BRIDGE as HASHI_BRIDGE, createHashiProblem } from "../src/puzzles/hashi/model.ts";
 import { heyawake } from "../src/puzzles/heyawake/index.ts";
@@ -858,6 +860,92 @@ function generateNumberlink(cols: number, rows: number): string | null {
   return `numlin/${cols}/${rows}/${encodeNumber16(numbers)}`;
 }
 
+/**
+ * シンカミノ: arrows are drawn as random walks, each with blocks at every second or third cell
+ * along it, each the one before with a square added, placed at random where it touches nothing
+ * else. The clues are squares given and shaded cells off the arrows.
+ */
+function generateEvolmino(cols: number, rows: number): string | null {
+  const grid = new Grid(cols, rows);
+  const square = new Uint8Array(grid.cellCount);
+  const onArrow = new Uint8Array(grid.cellCount);
+  const arrows: number[][] = [];
+  const pick = <T,>(items: readonly T[]) => items[Math.floor(random() * items.length)];
+  const target = Math.max(2, Math.round(grid.cellCount / 18));
+  for (let tries = 0; arrows.length < target && tries < 2000; tries++) {
+    const length = 4 + Math.floor(random() * 5);
+    const cells = [Math.floor(random() * grid.cellCount)];
+    if (onArrow[cells[0]] || square[cells[0]]) continue;
+    while (cells.length < length) {
+      const next = grid.cellNeighbors[cells.at(-1)!].filter((m) => !onArrow[m] && !square[m] && !cells.includes(m));
+      if (next.length === 0) break;
+      cells.push(pick(next));
+    }
+    if (cells.length < 4) continue;
+    const anchors: number[] = [];
+    for (let i = Math.floor(random() * 2); i < cells.length; i += 2 + Math.floor(random() * 2)) anchors.push(cells[i]);
+    if (anchors.length < 2) continue;
+    let shape: [number, number][] = [[0, 0]];
+    for (let s = 1 + Math.floor(random() * 2); s > 1; s--) shape = grownShape(shape);
+    const placed: number[][] = [];
+    for (const anchor of anchors) {
+      if (placed.length > 0) shape = grownShape(shape);
+      const block = placeBlock(shape, anchor, cells, placed.flat());
+      if (!block) break;
+      placed.push(block);
+    }
+    if (placed.length < anchors.length) continue;
+    for (const c of cells) onArrow[c] = 1;
+    for (const c of placed.flat()) square[c] = 1;
+    arrows.push(cells);
+  }
+  if (arrows.length < 2) return null;
+  const intended: BoardState = { cells: Array.from(square, (on) => (on ? EVOLMINO_SQUARE : EVOLMINO_EMPTY)), edges: [], notes: [] };
+  const make = (clues: number[]) => createEvolminoProblem(grid, clues.map((v) => v === 1), clues.map((v) => v === 2), arrows);
+  const places = Array.from({ length: grid.cellCount }, (_, c) => c).filter((c) => square[c] || !onArrow[c]);
+  const result = setAndMinimize(
+    evolmino,
+    {
+      make,
+      read: (solution, c) => (solution.cells[c] === EVOLMINO_SQUARE ? 2 : 1),
+      undecidedAt: (board, c) => board.cells[c] === EVOLMINO_UNKNOWN,
+      groups: places.map((c) => [c]),
+    },
+    intended,
+    grid.cellCount,
+  );
+  if (!result) return null;
+  console.error(`hypotheses: [${result.grade.hypotheses}], arrows: ${arrows.length}, clues: ${result.clues.filter((v) => v > 0).length}`);
+  return `evolmino/${cols}/${rows}/${encodeEvolmino(make(result.clues))}`;
+
+  function grownShape(shape: [number, number][]): [number, number][] {
+    const inside = new Set(shape.map(([r, c]) => `${r},${c}`));
+    const options = shape.flatMap(([r, c]) =>
+      [[r - 1, c], [r + 1, c], [r, c - 1], [r, c + 1]].filter(([y, x]) => !inside.has(`${y},${x}`)) as [number, number][],
+    );
+    return [...shape, pick(options)];
+  }
+
+  /** The cells of the shape put over the arrow cell, clear of the other arrows, the other blocks and the cells around them. */
+  function placeBlock(shape: [number, number][], anchor: number, line: number[], others: number[]): number[] | null {
+    const at = grid.cellPosition(anchor);
+    const taken = new Set(others);
+    for (const [dr, dc] of shuffle(shape.slice())) {
+      const cells = shape.map(([r, c]) => grid.cell(at.r - dr + r, at.c - dc + c));
+      const clear = cells.every(
+        (c) =>
+          c >= 0 &&
+          !square[c] &&
+          (c === anchor || (!onArrow[c] && !line.includes(c))) &&
+          !taken.has(c) &&
+          grid.cellNeighbors[c].every((m) => !square[m] && !taken.has(m)),
+      );
+      if (clear) return cells;
+    }
+    return null;
+  }
+}
+
 const [kind, cols, rows] = [process.argv[2], Number(process.argv[3]), Number(process.argv[4])];
 for (;;) {
   const url =
@@ -873,6 +961,8 @@ for (;;) {
           ? generateYajilin(cols, rows)
         : kind === "numberlink"
           ? generateNumberlink(cols, rows)
+        : kind === "evolmino"
+          ? generateEvolmino(cols, rows)
         : kind === "nurikabe" ? generateNurikabe(cols, rows, 7) : generateSudoku(cols);
   if (url) {
     console.log(url);

@@ -1,0 +1,409 @@
+import { Grid } from "../../core/grid.ts";
+import type { BoardState, Change, Side, Technique, TechniqueExample } from "../../core/types.ts";
+import { cellHighlights, labeled, pointTo } from "../common.ts";
+import { EMPTY, MAY_SQUARE, SQUARE, UNKNOWN, blocksOf, connected, createEvolminoProblem, masksOf, type Block, type EvolminoProblem } from "./model.ts";
+import { mostApart } from "./rules.ts";
+
+type EvolminoTechnique = Technique<EvolminoProblem>;
+
+/**
+ * An example board from rows of cells ("." open, "#" shaded, "S" a square given, "o" a square
+ * placed, "x" marked empty) and arrows given as the cells they pass, as [row, column], from the start.
+ */
+export function evolminoExample(rows: string[], arrows: [number, number][][], open: Side[]): TechniqueExample<EvolminoProblem> {
+  const grid = new Grid(rows[0].length, rows.length);
+  const chars = rows.flatMap((row) => [...row]);
+  const problem = createEvolminoProblem(
+    grid,
+    chars.map((ch) => ch === "#"),
+    chars.map((ch) => ch === "S"),
+    arrows.map((cells) => cells.map(([r, c]) => grid.cell(r, c))),
+  );
+  const state: BoardState = {
+    cells: chars.map((ch) => (ch === "#" || ch === "x" ? EMPTY : ch === "S" || ch === "o" ? SQUARE : UNKNOWN)),
+    edges: [],
+    notes: [],
+  };
+  return { problem, state, open };
+}
+
+function setAll(cells: Iterable<number>, value: number): Change[] {
+  return [...cells].map((index) => ({ layer: "cells", index, value }));
+}
+
+const undecided = (state: BoardState, c: number) => state.cells[c] === UNKNOWN;
+
+/** The blocks of the squares placed, with the cells around each. */
+function blocksOn(problem: EvolminoProblem, state: BoardState) {
+  const masks = masksOf(problem, state);
+  return { masks, ...blocksOf(problem, masks) };
+}
+
+function around(problem: EvolminoProblem, cells: readonly number[]): number[] {
+  const inside = new Set(cells);
+  return [...new Set(cells.flatMap((c) => problem.grid.cellNeighbors[c]))].filter((m) => !inside.has(m));
+}
+
+const oneAnchor: EvolminoTechnique = {
+  id: "evolmino.one-anchor",
+  name: "矢印のマスは 1 ブロックに 1 つ",
+  kind: "rule",
+  lookFor: "矢印のマスを含むブロックのまわりで、■ を置くと矢印のマスがもう 1 つつながってしまうマスを探してみましょう。",
+  description:
+    "1 つのブロックが含む矢印のマスはちょうど 1 つです。矢印のマスを含むブロックの隣にある矢印のマスや、矢印のマスを含む 2 つのブロックの間のマスに ■ を置くと、1 つのブロックに矢印のマスが 2 つ入ってしまうので、■ は置けません。",
+  difficulty: 1,
+  mergesAfterMove: true,
+  madeAtOnce: true,
+  *find(problem, state) {
+    const { blocks, blockOf } = blocksOn(problem, state);
+    const anchored = blocks.flatMap((block, b) => (block.anchors.length === 1 ? [b] : []));
+    for (const b of anchored) {
+      const block = blocks[b];
+      const cells = around(problem, block.cells).filter((m) => undecided(state, m) && problem.arrowOf[m] >= 0);
+      if (cells.length === 0) continue;
+      yield {
+        techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights(block.cells, "focus"), "枠で囲んだブロックの隣にある矢印のマスを見てみましょう。"),
+        reasons: labeled("A", cellHighlights(block.cells, "reason")),
+        changes: setAll(cells, EMPTY),
+        guide: "矢印のマスを含むブロック A の隣にある、矢印のマス ? に ■ を置けるか考えてみましょう",
+        message: "? は矢印のマスなので、■ を置くと A とつながって、1 つのブロックに矢印のマスが 2 つ入ってしまいます",
+      };
+    }
+    for (const b of anchored) {
+      const block = blocks[b];
+      const between = new Map<number, number[]>();
+      for (const m of around(problem, block.cells)) {
+        if (!undecided(state, m) || problem.arrowOf[m] >= 0) continue;
+        for (const n of problem.grid.cellNeighbors[m]) {
+          const other = blockOf[n];
+          if (other <= b || !anchored.includes(other)) continue;
+          between.set(other, [...new Set([...(between.get(other) ?? []), m])]);
+        }
+      }
+      for (const [other, cells] of between) {
+        yield {
+          techniqueId: this.id,
+          pointers: pointTo(this.lookFor, cellHighlights([...block.cells, ...blocks[other].cells], "focus"), "枠で囲んだ 2 つのブロックの間を見てみましょう。"),
+          reasons: [...labeled("A", cellHighlights(block.cells, "reason")), ...labeled("B", cellHighlights(blocks[other].cells, "reason"))],
+          changes: setAll(cells, EMPTY),
+          guide: "矢印のマスを含むブロック A と B の間の ? に ■ を置けるか考えてみましょう",
+          message: "? に ■ を置くと A と B がつながって、1 つのブロックに矢印のマスが 2 つ入ってしまいます",
+        };
+      }
+    }
+  },
+};
+
+/**
+ * Per arrow cell that may be a square, the cells its block may spread over: through cells that may
+ * be squares, taking in the squares it meets, but not another arrow cell, nor a cell beside a
+ * block on another arrow cell, which would join the two.
+ */
+function hullsOf(problem: EvolminoProblem, state: BoardState): Map<number, Set<number>> {
+  const { grid, arrowOf, arrows } = problem;
+  const { masks, blocks, blockOf } = blocksOn(problem, state);
+  const may = (c: number) => (masks[c] & MAY_SQUARE) !== 0;
+  const otherBlock = (c: number, anchor: number) => blockOf[c] >= 0 && blocks[blockOf[c]].anchors.some((a) => a !== anchor);
+  const hulls = new Map<number, Set<number>>();
+  for (const anchor of arrows.flat()) {
+    if (!may(anchor) || otherBlock(anchor, anchor)) continue;
+    const hull = new Set([anchor]);
+    const todo = [anchor];
+    while (todo.length > 0) {
+      for (const m of grid.cellNeighbors[todo.pop()!]) {
+        if (hull.has(m) || !may(m) || (arrowOf[m] >= 0 && m !== anchor) || otherBlock(m, anchor)) continue;
+        if (masks[m] !== MAY_SQUARE && grid.cellNeighbors[m].some((n) => otherBlock(n, anchor))) continue;
+        hull.add(m);
+        todo.push(m);
+      }
+    }
+    hulls.set(anchor, hull);
+  }
+  return hulls;
+}
+
+const unreachable: EvolminoTechnique = {
+  id: "evolmino.unreachable",
+  name: "矢印に届かないマス",
+  kind: "rule",
+  lookFor: "■ を置いても、そのブロックがどの矢印のマスにも届かないマスを探してみましょう。",
+  description:
+    "どのブロックも矢印のマスをちょうど 1 つ含みます。ブロックは ■ を置けるマスを通って広がりますが、ほかの矢印のマスを通ったり、矢印のマスを含むほかのブロックに触れたりはできません。" +
+    "そうやってどの矢印のマスからも届かないマスに ■ を置くと、そのブロックは矢印の上に乗れないので、■ は置けません。",
+  difficulty: 2,
+  *find(problem, state) {
+    const { grid } = problem;
+    const reached = new Uint8Array(grid.cellCount);
+    for (const hull of hullsOf(problem, state).values()) for (const c of hull) reached[c] = 1;
+    const seen = new Uint8Array(grid.cellCount);
+    for (let s = 0; s < grid.cellCount; s++) {
+      if (seen[s] || reached[s] || !undecided(state, s)) continue;
+      const cells = [s];
+      seen[s] = 1;
+      for (let k = 0; k < cells.length; k++) {
+        for (const m of grid.cellNeighbors[cells[k]]) {
+          if (seen[m] || reached[m] || !undecided(state, m)) continue;
+          seen[m] = 1;
+          cells.push(m);
+        }
+      }
+      yield {
+        techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights(cells, "focus"), "枠で囲んだマスから、■ を置けるマスを通って矢印のマスまで行けるか見てみましょう。"),
+        reasons: [],
+        changes: setAll(cells, EMPTY),
+        guide: "? を含むブロックが、ほかの矢印のマスやブロックにぶつからずに矢印のマスまで広がれるか考えてみましょう",
+        message: "? を含むブロックは、ほかの矢印のマスを通るか、矢印のマスを含むほかのブロックに触れなければ、どの矢印のマスにも届きません",
+      };
+    }
+  },
+};
+
+const onlyAnchor: EvolminoTechnique = {
+  id: "evolmino.only-anchor",
+  name: "届く矢印のマスが 1 つ",
+  kind: "rule",
+  lookFor: "まだ矢印のマスを含まないブロックで、届く矢印のマスが 1 つしかないものを探してみましょう。",
+  description:
+    "矢印のマスを含まないブロックは、いずれ矢印のマスを 1 つ含むまで広がります。ほかの矢印のマスやブロックにぶつからずに届く矢印のマスが 1 つしかなければ、そのマスに ■ を置き、そこまでの道で必ず通るマスにも ■ を置きます。",
+  difficulty: 3,
+  *find(problem, state) {
+    const { grid } = problem;
+    const { blocks } = blocksOn(problem, state);
+    const hulls = hullsOf(problem, state);
+    for (const block of blocks) {
+      if (block.anchors.length > 0) continue;
+      const reaching = [...hulls].filter(([, hull]) => hull.has(block.cells[0]));
+      if (reaching.length !== 1) continue;
+      const [anchor, hull] = reaching[0];
+      const joins = (without: number) => {
+        const seen = new Set(block.cells);
+        const todo = [...block.cells];
+        while (todo.length > 0) {
+          for (const m of grid.cellNeighbors[todo.pop()!]) {
+            if (m === without || seen.has(m) || !hull.has(m)) continue;
+            if (m === anchor) return true;
+            seen.add(m);
+            todo.push(m);
+          }
+        }
+        return false;
+      };
+      const needed = [...hull].filter((c) => undecided(state, c) && (c === anchor || !joins(c)));
+      if (needed.length === 0) continue;
+      yield {
+        techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights(block.cells, "focus"), "枠で囲んだブロックが、どの矢印のマスまで広がれるか見てみましょう。"),
+        reasons: [...labeled("A", cellHighlights(block.cells, "reason")), ...labeled("B", cellHighlights([anchor], "reason"))],
+        changes: setAll(needed, SQUARE),
+        guide: "まだ矢印のマスを含まないブロック A が、ほかの矢印のマスやブロックにぶつからずに届く矢印のマス B を見つけて、? がどうなるか考えてみましょう",
+        message: "A が、ほかの矢印のマスやブロックにぶつからずに届く矢印のマスは B だけです。A を B までつなぐには、? を通るしかありません",
+      };
+    }
+  },
+};
+
+const twoOnArrow: EvolminoTechnique = {
+  id: "evolmino.two-on-arrow",
+  name: "矢印にはブロックが 2 つ以上",
+  kind: "rule",
+  lookFor: "■ を置けるマスが少なくなった矢印を探してみましょう。",
+  description:
+    "どの矢印の上にもブロックが 2 つ以上あります。1 つのブロックは矢印のマスを 1 つしか含まないので、矢印の上には隣り合わないマスに ■ が 2 つ以上必要です。■ を置けるマスが限られていれば、置き場所が決まります。",
+  difficulty: 2,
+  *find(problem, state) {
+    const masks = masksOf(problem, state);
+    for (const cells of problem.arrows) {
+      const allowed = cells.map((c) => (masks[c] & MAY_SQUARE) !== 0);
+      const needed = cells.filter((c, i) => undecided(state, c) && mostApart(allowed.map((a, k) => a && k !== i)) < 2);
+      if (needed.length === 0) continue;
+      yield {
+        techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights(cells, "focus"), "枠で囲んだ矢印で、■ を置けるマスを数えてみましょう。"),
+        reasons: labeled("A", cellHighlights(cells, "reason")),
+        changes: setAll(needed, SQUARE),
+        guide: "A の矢印の上で、隣り合わないように ■ を 2 つ置ける場所を探して、? がどうなるか考えてみましょう",
+        message: "A の矢印の上には、隣り合わないマスに ■ を 2 つ以上置く必要があります。■ を置けるマスのうち、そのように 2 つ選ぶには ? を選ぶしかありません",
+      };
+    }
+  },
+};
+
+const onlyExit: EvolminoTechnique = {
+  id: "evolmino.only-exit",
+  name: "ブロックの出口が 1 つ",
+  kind: "rule",
+  lookFor: "まだ矢印のマスを含まないブロックで、広げられる先が 1 か所しかないものを探してみましょう。",
+  description: "矢印のマスを含まないブロックは、矢印のマスに届くまで広げなければなりません。広げられる先が 1 か所しかなければ、そこに ■ を置きます。",
+  difficulty: 2,
+  *find(problem, state) {
+    const { blocks } = blocksOn(problem, state);
+    for (const block of blocks) {
+      if (block.anchors.length > 0) continue;
+      const exits = around(problem, block.cells).filter((m) => undecided(state, m));
+      if (exits.length !== 1) continue;
+      yield {
+        techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights(block.cells, "focus"), "枠で囲んだブロックを広げられる先を見てみましょう。"),
+        reasons: labeled("A", cellHighlights(block.cells, "reason")),
+        changes: setAll(exits, SQUARE),
+        guide: "まだ矢印のマスを含まないブロック A を広げられる先を探して、? がどうなるか考えてみましょう",
+        message: "A はまだ矢印のマスを含まないので、広げなければなりません。広げられる先は ? しかありません",
+      };
+    }
+  },
+};
+
+/**
+ * Where a shape may lie as a whole block holding the arrow cell and the squares known of it:
+ * on cells that may be squares, on no other arrow cell, and with no square around it.
+ */
+function placements(problem: EvolminoProblem, masks: Uint8Array, shape: [number, number][], block: Block, anchor: number): number[][] {
+  const { grid, arrowOf } = problem;
+  const at = grid.cellPosition(anchor);
+  const found: number[][] = [];
+  for (const [dr, dc] of shape) {
+    const placed: number[] = [];
+    for (const [r, c] of shape) {
+      const cell = grid.cell(at.r - dr + r, at.c - dc + c);
+      if (cell < 0 || !(masks[cell] & MAY_SQUARE) || (arrowOf[cell] >= 0 && cell !== anchor)) break;
+      placed.push(cell);
+    }
+    if (placed.length < shape.length) continue;
+    const inside = new Set(placed);
+    if (!block.cells.every((c) => inside.has(c))) continue;
+    if (placed.some((c) => grid.cellNeighbors[c].some((m) => !inside.has(m) && masks[m] === MAY_SQUARE))) continue;
+    found.push(placed);
+  }
+  return found;
+}
+
+function shapeOf(grid: Grid, cells: readonly number[]): [number, number][] {
+  return cells.map((c) => {
+    const { r, c: col } = grid.cellPosition(c);
+    return [r, col];
+  });
+}
+
+/** The shapes of the cells with one cell added beside them. */
+function grownShapes(grid: Grid, cells: readonly number[]): [number, number][][] {
+  const shape = shapeOf(grid, cells);
+  const inside = new Set(shape.map(([r, c]) => `${r},${c}`));
+  const added = new Map<string, [number, number]>();
+  for (const [r, c] of shape) {
+    for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      const k = `${r + dr},${c + dc}`;
+      if (!inside.has(k)) added.set(k, [r + dr, c + dc]);
+    }
+  }
+  return [...added.values()].map((cell) => [...shape, cell]);
+}
+
+/** The shapes of the cells with one taken away, still in one piece. */
+function shrunkShapes(grid: Grid, cells: readonly number[]): [number, number][][] {
+  return cells.flatMap((c) => {
+    const rest = cells.filter((x) => x !== c);
+    return rest.length > 0 && connected(grid, rest) ? [shapeOf(grid, rest)] : [];
+  });
+}
+
+/** Each two blocks one right after the other on an arrow, with the arrow cells between them empty. */
+function* successive(problem: EvolminoProblem, state: BoardState, blocks: Block[], blockOf: Int32Array): Generator<[Block, Block]> {
+  for (const cells of problem.arrows) {
+    let last = -1;
+    for (const c of cells) {
+      if (state.cells[c] === UNKNOWN) last = -1;
+      if (state.cells[c] !== SQUARE && !problem.given[c]) continue;
+      const block = blockOf[c];
+      if (block < 0 || blocks[block].anchors.length !== 1) {
+        last = -1;
+        continue;
+      }
+      if (last >= 0) yield [blocks[last], blocks[block]];
+      last = block;
+    }
+  }
+}
+
+const closedNext: EvolminoTechnique = {
+  id: "evolmino.closed-next",
+  name: "閉じたブロックの前後",
+  kind: "pattern",
+  lookFor: "矢印の上で、まわりがすべて決まって形が確定したブロックを探してみましょう。",
+  description:
+    "矢印の上のブロックは、1 つ前のブロックに ■ を 1 つ加えた形です。形が確定したブロックがあれば、矢印でその次のブロックはその形に ■ を 1 つ加えた形、その前のブロックは ■ を 1 つ除いた形になります。" +
+    "その形を、そのブロックの ■ を含むように置ける場所を探すと、どの置き方でも同じになるマスが決まります。",
+  example: () =>
+    evolminoExample(
+      ["x....", "ox.x.", "oxxo.", "x....", "....."],
+      [[[2, 0], [2, 1], [2, 2], [2, 3], [2, 4]]],
+      ["right", "bottom"],
+    ),
+  difficulty: 3,
+  *find(problem, state) {
+    const { grid } = problem;
+    const { masks, blocks, blockOf } = blocksOn(problem, state);
+    for (const [before, after] of successive(problem, state, blocks, blockOf)) {
+      for (const [closed, open, forward] of [
+        [before, after, true],
+        [after, before, false],
+      ] as const) {
+        if (!closed.closed || open.closed) continue;
+        const shapes = forward ? grownShapes(grid, closed.cells) : shrunkShapes(grid, closed.cells);
+        const ways = [...new Map(shapes.flatMap((shape) => placements(problem, masks, shape, open, open.anchors[0])).map((w) => [[...w].sort((a, b) => a - b).join(","), w])).values()];
+        if (ways.length === 0) continue;
+        const inAll = ways[0].filter((c) => undecided(state, c) && ways.every((w) => w.includes(c)));
+        const inAny = new Set(ways.flat());
+        const outside = around(problem, open.cells).filter((m) => undecided(state, m) && !inAny.has(m));
+        if (inAll.length === 0 && outside.length === 0) continue;
+        const relation = forward ? "A に ■ を 1 つ加えた形" : "A から ■ を 1 つ除いた形";
+        const order = forward ? "次" : "前";
+        yield {
+          techniqueId: this.id,
+          pointers: pointTo(this.lookFor, cellHighlights(closed.cells, "focus"), `枠で囲んだブロックの形と、矢印でその${order}のブロックを見てみましょう。`),
+          reasons: [...labeled("A", cellHighlights(closed.cells, "reason")), ...labeled("B", cellHighlights(open.cells, "reason"))],
+          changes: [...setAll(inAll, SQUARE), ...setAll(outside, EMPTY)],
+          guide: `A の形は確定しています。矢印でその${order}のブロック B が ${relation}になるように置ける場所を探して、? がどうなるか考えてみましょう`,
+          message:
+            ways.length === 1
+              ? `矢印で A の${order}のブロック B は、${relation}です。B の ■ を含むようにその形を置ける場所は 1 通りだけです`
+              : `矢印で A の${order}のブロック B は、${relation}です。B の ■ を含むようにその形を置ける場所は ${ways.length} 通りあり、? はどの置き方でも同じになります`,
+        };
+      }
+    }
+  },
+};
+
+const sizes: EvolminoTechnique = {
+  id: "evolmino.sizes",
+  name: "前後のブロックの大きさ",
+  kind: "rule",
+  lookFor: "矢印の上で続く 2 つのブロックのうち、後のブロックの広がれる範囲が狭いものを探してみましょう。",
+  description:
+    "矢印の上で続く 2 つのブロックは、後のほうがちょうど 1 マス大きくなります。後のブロックが広がれるマスが、前のブロックの今の大きさより 1 マス多いだけなら、" +
+    "前のブロックはもう大きくなれず、後のブロックは広がれるマスのすべてを使います。",
+  difficulty: 3,
+  *find(problem, state) {
+    const { blocks, blockOf } = blocksOn(problem, state);
+    const hulls = hullsOf(problem, state);
+    for (const [before, after] of successive(problem, state, blocks, blockOf)) {
+      const room = hulls.get(after.anchors[0]);
+      const size = before.cells.length;
+      if (!room || room.size !== size + 1) continue;
+      const fill = [...room].filter((c) => undecided(state, c));
+      const rest = around(problem, before.cells).filter((m) => undecided(state, m));
+      if (fill.length === 0 && rest.length === 0) continue;
+      yield {
+        techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights([...before.cells, ...after.cells], "focus"), "枠で囲んだ 2 つのブロックの大きさと、後のブロックが広がれるマスを数えてみましょう。"),
+        reasons: [...labeled("A", cellHighlights(before.cells, "reason")), ...labeled("B", cellHighlights(after.cells, "reason"))],
+        changes: [...setAll(fill, SQUARE), ...setAll(rest, EMPTY)],
+        guide: `矢印で A の次のブロック B は、A より 1 マス大きくなります。A の大きさと B が広がれるマスの数を比べて、? がどうなるか考えてみましょう`,
+        message: `A はもう ${size} マスあるので、矢印でその次のブロック B は ${size + 1} マス以上になります。B が広がれるのはちょうど ${size + 1} マスなので、A はこれ以上大きくなれず、B は広がれるマスをすべて使います`,
+      };
+    }
+  },
+};
+
+export const evolminoTechniques: EvolminoTechnique[] = [oneAnchor, unreachable, twoOnArrow, onlyExit, onlyAnchor, sizes, closedNext];
