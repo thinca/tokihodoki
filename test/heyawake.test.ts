@@ -4,6 +4,7 @@ import { BLACK, WHITE, createHeyawakeProblem, decodeHeyawake, encodeHeyawake, ty
 import { heyawakeTechniques } from "../src/puzzles/heyawake/techniques.ts";
 import { assessAssumption, chooseDeduction, findHint, followAssessment, hintFromHypothesis, propagate, solve } from "../src/core/engine.ts";
 import { parsePzprUrl } from "../src/core/pzpr-url.ts";
+import type { Problem, PuzzleDefinition } from "../src/core/types.ts";
 import { decodeBoard } from "../src/core/board-code.ts";
 import { heyawake } from "../src/puzzles/heyawake/index.ts";
 import { hintLevels, presentHint } from "../src/core/hint-presenter.ts";
@@ -422,10 +423,18 @@ it("counts the ways of a room an assumption is in as its words tell, and says wh
   }
 });
 
+/**
+ * The definition choosing the easiest deduction rather than one shading a cell, for the tests of
+ * how a technique is told on a board where a black cell would come first.
+ */
+function easiestFirst<P extends Problem>(def: PuzzleDefinition<P>): PuzzleDefinition<P> {
+  return { ...def, isKeyChange: undefined };
+}
+
 function chosenHint(url: string, board: string) {
   const problem = heyawake.decode(parsePzprUrl(url)!);
   const state = decodeBoard(heyawake, problem, board)!;
-  const { deduction } = chooseDeduction(heyawake, problem, state)!;
+  const { deduction } = chooseDeduction(easiestFirst(heyawake), problem, state)!;
   const technique = heyawake.techniques.find((t) => t.id === deduction.techniqueId)!;
   return { problem, state, hint: { type: "deduction" as const, deduction, technique, followsLastMove: false } };
 }
@@ -483,7 +492,7 @@ it("tells a way of a room apart from the supposition of ? made inside it", () =>
 it("tells cells tied in two ways of two cells each as one and the other", () => {
   const either = (url: string) => {
     const { def, problem, state } = loadBoard("gen", url);
-    const hint = findHint(def, problem, state);
+    const hint = findHint(easiestFirst(def), problem, state);
     if (hint.type !== "deduction") throw new Error(hint.type);
     expect(hint.deduction.techniqueId).toBe("heyawake.two-ways");
     return [3, hintLevels(hint)].map((level) => presentHint(def, problem, state, hint, level).paragraphs.filter((p) => typeof p === "string")[0]);
@@ -521,7 +530,7 @@ it("tells the room that two ways fill or overfill by its number rather than by p
 /** Each step of the cases of the hint on the board, with the cells of each label as rNcM. */
 function caseSteps(url: string, techniqueId: string, { afterLastMove = true } = {}) {
   const { def, problem, state, lastMove } = loadBoard("gen", url);
-  const hint = findHint(def, problem, state, afterLastMove ? { lastMove } : {});
+  const hint = findHint(easiestFirst(def), problem, state, afterLastMove ? { lastMove } : {});
   if (hint.type !== "deduction") throw new Error(hint.type);
   expect(hint.deduction.techniqueId).toBe(techniqueId);
   const at = (i: number) => `r${Math.floor(i / problem.grid.cols) + 1}c${(i % problem.grid.cols) + 1}`;
@@ -685,7 +694,7 @@ it("names a divided room by its parts, so that no cell carries two labels", () =
 
 it("names the white cells the black cells close in, not the larger part with fewer whites decided", () => {
   const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/8/8/c30o518b0o60000fu00fu0001g0g24g01#1N0OKws9swu502EhN3t3Et");
-  const hint = findHint(def, problem, state, { lastMove });
+  const hint = findHint(easiestFirst(def), problem, state, { lastMove });
   if (hint.type !== "deduction") throw new Error(hint.type);
   const view = presentHint(def, problem, state, hint, 4, 2);
   expect(view.paragraphs.join("")).toContain("白マス C が ?・B・D と盤面の端に囲まれて分断される");
@@ -696,7 +705,7 @@ it("names the white cells the black cells close in, not the larger part with few
 
 it("tells the border along with the black cells when it closes in only some of the white cells told", () => {
   const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/8/8/30o610830o6003o0vs0f03o00g1344g0g#1E58M3ZTWN2LGyYGeafPPdR");
-  const hint = findHint(def, problem, state, { lastMove });
+  const hint = findHint(easiestFirst(def), problem, state, { lastMove });
   if (hint.type !== "deduction") throw new Error(hint.type);
   expect(presentHint(def, problem, state, hint, 4, 1).paragraphs.join("")).toContain("白マス C が ?・B や盤面の端に囲まれて分断される");
 });
@@ -704,7 +713,7 @@ it("tells the border along with the black cells when it closes in only some of t
 describe("the cells the white cells would be cut apart or run through rooms by", () => {
   const answer = (url: string, techniqueId: string) => {
     const { def, problem, state, lastMove } = loadBoard("gen", url);
-    const hint = findHint(def, problem, state, { lastMove });
+    const hint = findHint(easiestFirst(def), problem, state, { lastMove });
     if (hint.type !== "deduction") throw new Error(hint.type);
     expect(hint.deduction.techniqueId).toBe(techniqueId);
     const view = presentHint(def, problem, state, hint, hintLevels(hint));
@@ -731,7 +740,7 @@ describe("the cells the white cells would be cut apart or run through rooms by",
 it("names the white cells a black ? would cut off, and what shuts them in, in a hint of 白マスを分断しない", () => {
   const levels = (url: string) => {
     const { def, problem, state, lastMove } = loadBoard("gen", url);
-    const hint = findHint(def, problem, state, { lastMove });
+    const hint = findHint(easiestFirst(def), problem, state, { lastMove });
     if (hint.type !== "deduction") throw new Error(hint.type);
     expect(hint.deduction.techniqueId).toBe("heyawake.connectivity");
     const at = (i: number) => `r${Math.floor(i / problem.grid.cols) + 1}c${(i % problem.grid.cols) + 1}`;
@@ -816,7 +825,8 @@ describe("a value ruled out by a room it leaves without a placement", () => {
   });
 
   it("is assumed rather than told by the technique deciding it, with what each step decides", () => {
-    const board = loadBoard("gen", "heyawake/8/8/30o610830o6003o0vs0f03o00g1344g0g#116v_7V40UcpAkv9YWO1");
+    const loaded = loadBoard("gen", "heyawake/8/8/30o610830o6003o0vs0f03o00g1344g0g#116v_7V40UcpAkv9YWO1");
+    const board = { ...loaded, def: easiestFirst(loaded.def) };
     const { hint, state } = [...hintsOf(board, 2)][1];
     if (hint.type !== "hypothesis") throw new Error(hint.type);
     expect(hint.insteadOfTechnique).toBe(true);
@@ -826,4 +836,21 @@ describe("a value ruled out by a room it leaves without a placement", () => {
       "1 手目（定石「寸断の黒」）: A と B からなる部屋に足りない黒マス 4 個は、B に隣り合わせずに置ける最大の数と同じなので、B には最大の数だけ黒マスを置くしかありません。B は盤面に示したとおりに決まります。",
     );
   });
+});
+
+it("shades the last black cell before the white cells left, as the board is solved without them", () => {
+  const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/6/6/iiqqqo07o00fg202g31#198Uk_cVhI7YV");
+  const hint = findHint(def, problem, state, { lastMove });
+  if (hint.type !== "deduction") throw new Error(hint.type);
+  expect(hint.deduction.changes).toEqual([{ layer: "cells", index: problem.grid.cell(3, 2), value: BLACK }]);
+});
+
+it("whitens the cells next to a black cell before a room reasons from them as counted out", () => {
+  const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/6/6/iiqqqo07o00fg202g31#1IAzLT1cHp9p");
+  const hint = findHint(def, problem, state, { lastMove });
+  if (hint.type !== "deduction") throw new Error(hint.type);
+  expect(hint.deduction.changes).toEqual([
+    { layer: "cells", index: problem.grid.cell(4, 2), value: WHITE },
+    { layer: "cells", index: problem.grid.cell(5, 1), value: WHITE },
+  ]);
 });

@@ -222,7 +222,17 @@ export function chooseDeduction<P extends Problem>(
   const key = all.find((c) => makesKeyChange(def, state, c.deduction));
   const easier = key ? all.filter((c) => c.technique.difficulty < key.technique.difficulty) : all;
   const onPath = easier.length > 0 ? onPathToKeyChange(def, problem, state, easier, key && key.technique.difficulty - 1) : null;
-  return onPath ?? key ?? all[0] ?? null;
+  return onPath ?? (key && decidingReasonOf(state, key, easier)) ?? key ?? all[0] ?? null;
+}
+
+/**
+ * An easier deduction deciding what `key` reasons from while still undecided, as a cell next to
+ * a black cell that the key's room counts out. The player writes it down first, so that the key
+ * reasons from the board as it is shown.
+ */
+function decidingReasonOf<P extends Problem>(state: BoardState, key: Candidate<P>, easier: Candidate<P>[]): Candidate<P> | undefined {
+  const reasons = new Set(key.deduction.reasons.map((h) => elementKey(h.kind, h.index)));
+  return easier.find((c) => c.deduction.changes.some((ch) => state[ch.layer][ch.index] === 0 && reasons.has(changeKey(ch))));
 }
 
 function onPathToKeyChange<P extends Problem>(
