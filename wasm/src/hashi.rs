@@ -143,6 +143,27 @@ impl Hashi {
         if joined.iter().all(|&i| i == from || i == to || self.remaining(s, i) == 0) { add } else { 0 }
     }
 
+    /// The other links of the island that still take bridges and the islands they would close off
+    /// with it, when the island has just as many bridges left as the islands at their other ends
+    /// take together, so that giving each of them all it takes reaches every number there.
+    fn closing_together(&self, s: &[u8], island: usize, link: usize, group: &[usize]) -> Option<(Vec<usize>, Vec<usize>)> {
+        let room = |l: usize| self.most(s, l) - self.drawn(s, l);
+        let others: Vec<usize> = self.links_of[island].iter().copied().filter(|&m| m != link && room(m) > 0).collect();
+        if self.clues[island] < 0 || others.len() < 2 || room(link) <= 0 {
+            return None;
+        }
+        let ends: Vec<usize> = others.iter().map(|&m| self.other_end(m, island)).collect();
+        let filled = others.iter().zip(&ends).all(|(&m, &j)| self.clues[j] >= 0 && self.remaining(s, j) == room(m));
+        if !filled || ends.iter().map(|&j| self.remaining(s, j)).sum::<i32>() != self.remaining(s, island) {
+            return None;
+        }
+        let joined: Vec<usize> = (0..group.len()).filter(|&x| group[x] == group[island] || ends.iter().any(|&j| group[x] == group[j])).collect();
+        if joined.len() == group.len() || joined.iter().any(|&x| x != island && !ends.contains(&x) && self.remaining(s, x) != 0) {
+            return None;
+        }
+        Some((others, joined.into_iter().filter(|&x| x != island).collect()))
+    }
+
     fn most_apart(&self, s: &[u8], link: usize, group: &[usize]) -> i32 {
         let most = self.most(s, link);
         let closing = self.closing(s, link, group);
@@ -535,14 +556,44 @@ fn count_apart(p: &Hashi, s: &State) -> Vec<Raw> {
     found
 }
 
-/// In the order of `hashiTechniques` sorted by difficulty.
-pub const TECHNIQUE_IDS: [&str; 4] = ["hashi.island-count", "hashi.only-exit", "hashi.isolating", "hashi.count-apart"];
+/// facts: [[island, link], the other links of the island that still take bridges, the islands
+/// they would close off with it, the islands whose numbers are reached that close the links it
+/// has left]
+fn used_up(p: &Hashi, s: &State) -> Vec<Raw> {
+    let e = &s.edges;
+    let group = p.drawn_groups(e);
+    let mut found = Vec::new();
+    for i in 0..p.clues.len() {
+        for &l in &p.links_of[i] {
+            let Some((filled, closed)) = p.closing_together(e, i, l, &group) else { continue };
+            let reached: Vec<usize> = p.links_of[i]
+                .iter()
+                .filter(|&&m| m != l && !filled.contains(&m) && e[first(m)] != NONE && p.drawn(e, m) == 0 && p.crossed_by(e, m).is_none())
+                .map(|&m| p.other_end(m, i))
+                .filter(|&other| p.remaining(e, other) == 0)
+                .collect();
+            let mut around = vec![i];
+            around.extend(&closed);
+            around.extend(&reached);
+            found.push(Raw {
+                changes: vec![edge(first(l), BRIDGE)],
+                reasons: p.decided(e, p.links_among(&around)),
+                facts: vec![vec![i as i32, l as i32], ints(&filled), ints(&closed), ints(&reached)],
+            });
+        }
+    }
+    found
+}
 
-const TECHNIQUES: [Technique<Hashi>; 4] = [
+/// In the order of `hashiTechniques` sorted by difficulty.
+pub const TECHNIQUE_IDS: [&str; 5] = ["hashi.island-count", "hashi.only-exit", "hashi.isolating", "hashi.count-apart", "hashi.used-up"];
+
+const TECHNIQUES: [Technique<Hashi>; 5] = [
     Technique { difficulty: 2, merges: false, find: island_count },
     Technique { difficulty: 3, merges: false, find: only_exit },
     Technique { difficulty: 4, merges: false, find: isolating },
     Technique { difficulty: 5, merges: false, find: count_apart },
+    Technique { difficulty: 5, merges: false, find: used_up },
 ];
 
 impl Puzzle for Hashi {

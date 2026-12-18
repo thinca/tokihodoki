@@ -13,6 +13,14 @@ function withoutIsolating<P extends Problem>(def: PuzzleDefinition<P>): PuzzleDe
   return { ...def, techniques: def.techniques.filter((t) => t.id !== "hashi.isolating") };
 }
 
+/**
+ * The puzzle without the techniques given, searched here rather than in the compiled engine, which
+ * has them all: for the tests of how an assumption is told on boards those techniques decide.
+ */
+function without<P extends Problem>(def: PuzzleDefinition<P>, ...ids: string[]): PuzzleDefinition<P> {
+  return { ...def, techniques: def.techniques.filter((t) => !ids.includes(t.id)), native: undefined };
+}
+
 it("tells every link of an island that counting gives bridges to in one hint", () => {
   const def = findPuzzleByPzprId("hashikake")!;
   const problem = def.decode(parsePzprUrl("hashikake/7/7/i2h1m4h6g3h2n2i2m3g3g2g")!);
@@ -69,7 +77,7 @@ it("tells how many bridges both islands counted apart can take besides their lin
 
 it("tells the links of an island counted alike as both when there are two", () => {
   const { def, problem, state, lastMove } = loadBoard("gen", "hashikake/10/10/i1g3h3h4h2h2g1q5g2g4g3p2h3i5i4m2i4g2w2i2g3g3#1HrNcucSVKWzkKXG");
-  const hint = findHint(def, problem, state, { lastMove });
+  const hint = findHint(without(def, "hashi.used-up"), problem, state, { lastMove });
   if (hint.type !== "hypothesis") throw new Error(hint.type);
   expect(hint.hypothesis.steps[0].message).toBe(
     "B の数字はすでに満たされていて、B へはこれ以上橋をかけられず、5 の A では、どちらの ? についても、それ以外の方向からかけられる橋は多くても 3 本なので、? にはそれぞれ 2 本の橋が必要です",
@@ -220,7 +228,7 @@ it("labels the other end of the capped link apart from the islands bridges join,
 it("marks with ! all of what the contradiction of an assumption breaks, and names what it rests on", () => {
   const contradiction = (url: string) => {
     const { def, problem, state, lastMove } = loadBoard("gen", url);
-    const hint = findHint(def, problem, state, { lastMove });
+    const hint = findHint(without(def, "hashi.used-up"), problem, state, { lastMove });
     if (hint.type !== "hypothesis") throw new Error(hint.type);
     const view = presentHint(def, problem, state, hint, 3, hintSteps(hint, 3));
     const at = (label: string) =>
@@ -490,4 +498,43 @@ it("tells by the name the step gives it an island the contradiction counts among
   const islandsOf = new Map<string, Set<number>>();
   for (const h of view.highlights) if (h.label && h.kind === "cell" && /^[A-Z]$/.test(h.label)) islandsOf.set(h.label, new Set([...(islandsOf.get(h.label) ?? []), h.index]));
   expect([...islandsOf].filter(([, at]) => at.size > 1).map(([label]) => label)).toEqual([]);
+});
+
+/** A problem from rows of cells, "." empty and a digit an island, with the link between the islands at two cells. */
+function boardOf(rows: string[]) {
+  const grid = new Grid(rows[0].length, rows.length);
+  const problem = createHashiProblem(grid, rows.flatMap((row) => [...row].map((ch) => (ch === "." ? -1 : Number(ch)))));
+  const island = ([r, c]: number[]) => problem.islandAt[grid.cell(r, c)];
+  const link = (a: number[], b: number[]) => problem.links.findIndex((l) => l.from === island(a) && l.to === island(b));
+  return { problem, link };
+}
+
+it("asks for a bridge where the other links of an island would use up its bridges and close it off", () => {
+  const def = findPuzzleByPzprId("hashikake")!;
+  const technique = def.techniques.find((t) => t.id === "hashi.used-up")!;
+  const { problem, link } = boardOf(["1.3.2", ".....", "..2.2"]);
+  const found = [...technique.find(problem, def.createState(problem))];
+  expect(found.map((d) => d.changes)).toEqual([
+    [{ layer: "edges", index: firstOf(link([0, 2], [0, 4])), value: BRIDGE }],
+    [{ layer: "edges", index: firstOf(link([0, 2], [2, 2])), value: BRIDGE }],
+  ]);
+  expect(found[0].message).toBe("A の 3 の橋をすべて B にかけると、A と C の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、? には少なくとも 1 本の橋が必要です");
+  expect(found[0].reasons.filter((h) => h.label === "C").map((h) => h.index)).toEqual([0, 12]);
+  const short = boardOf(["1.3.3", ".....", "..3.3"]);
+  expect([...technique.find(short.problem, def.createState(short.problem))]).toEqual([]);
+});
+
+it("counts the bridges an island has left to use up, and names an island with its number reached beside it", () => {
+  const def = findPuzzleByPzprId("hashikake")!;
+  const technique = def.techniques.find((t) => t.id === "hashi.used-up")!;
+  const { problem, link } = boardOf(["..1.2", ".....", "1.3.2", ".....", "..2.."]);
+  const state = def.createState(problem);
+  state.edges[firstOf(link([0, 2], [0, 4]))] = BRIDGE;
+  state.edges[firstOf(link([2, 2], [2, 4]))] = BRIDGE;
+  const found = [...technique.find(problem, state)];
+  expect(found.map((d) => d.changes)).toEqual([[{ layer: "edges", index: firstOf(link([2, 2], [4, 2])), value: BRIDGE }]]);
+  expect(found[0].message).toBe(
+    "D の数字はすでに満たされていて、D へはこれ以上橋をかけられません。A の 3 の残りの橋をすべて B にかけると、A と C の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、? には少なくとも 1 本の橋が必要です",
+  );
+  expect(found[0].reasons.filter((h) => h.label === "D").map((h) => h.index)).toEqual([2]);
 });

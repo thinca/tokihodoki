@@ -3,7 +3,7 @@ import { compiledTechnique, reasonsOf, type RawDeduction } from "../../core/nati
 import type { BoardState, Deduction, Highlight, Side, Technique, TechniqueExample } from "../../core/types.ts";
 import { HashiEngine } from "../../native/tokihodoki_engine.js";
 import { cellHighlights, labeled, pointTo } from "../common.ts";
-import { UNKNOWN, clueOf, createHashiProblem, drawn, engineOf, firstOf, linkOf, secondOf, type HashiProblem } from "./model.ts";
+import { UNKNOWN, clueOf, createHashiProblem, drawn, drawnAt, engineOf, firstOf, linkOf, secondOf, type HashiProblem } from "./model.ts";
 
 type HashiTechnique = Technique<HashiProblem>;
 
@@ -302,4 +302,42 @@ const countApart = compiled(
   },
 );
 
-export const hashiTechniques: HashiTechnique[] = [islandCount, onlyExit, isolating, countApart];
+const usedUp = compiled(
+  {
+    id: "hashi.used-up",
+    principles: ["hashi.count-apart"],
+    name: "橋を使い切ると孤立",
+    kind: "pattern",
+    lookFor: "となりの島の数字の分だけ橋をかけていくと、ちょうど数字が満たされる島を探してみましょう。3 のとなりに 1 と 2 があるところが代表例です。",
+    description:
+      "すべての島は、橋でひとつながりにならなければいけません。" +
+      "3 の島のとなりに 1 と 2 があるとき、3 の橋を 1 に 1 本、2 に 2 本かけて使い切ると、3 つの島の数字がどれも満たされて、その 3 つの島が孤立してしまいます。" +
+      "そのため 3 の島には、残りの方向にも橋が必要です。" +
+      "このように、島の橋をいくつかの方向で使い切ると、その先の島と合わせて数字がどれも満たされてしまうときは、残りの方向にも少なくとも 1 本の橋をかけます。" +
+      "2 と 2 の間に 2 本の橋をかけない「孤立を避けた数え合わせ」と同じ考え方です。",
+    example: () => hashiExample(["1.3.2", ".....", "..2.2"], []),
+    difficulty: 5,
+  },
+  (problem, raw, lookFor, state) => {
+    const [[island], filled, closed, reached] = raw.facts;
+    const clue = clueOf(problem, island);
+    const bridges = drawnAt(problem, state, island) > 0 ? "残りの橋" : "橋";
+    const reachedLabel = reached.length > 0 ? "D" : "";
+    const reachedWhy = reachedLabel ? `${reachedLabel} の数字はすでに満たされていて、${reachedLabel} へはこれ以上橋をかけられません。` : "";
+    return {
+      pointers: pointTo(lookFor, islandHighlights(problem, [island], "focus"), "枠で囲んだ島に、どの方向から何本の橋をかけられるか考えてみましょう。"),
+      reasons: [
+        ...labeled("A", islandHighlights(problem, [island], "reason")),
+        ...labeled("B", linkHighlights(filled, "reason")),
+        ...labeled("C", islandHighlights(problem, closed, "reason")),
+        ...labeled(reachedLabel, islandHighlights(problem, reached, "reason")),
+        ...reasonsOf(raw),
+      ],
+      guide: `A の ${clue} の${bridges}をすべて B にかけたとき、A と C の島がほかの島とつながれるか考えて、? に橋が必要かどうか${reachedLabel ? `（${reachedLabel} の数字も考えて）` : ""}確かめてみましょう`,
+      message: `${reachedWhy}A の ${clue} の${bridges}をすべて B にかけると、A と C の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、? には${needed(1, false)}`,
+      tellsValue: true,
+    };
+  },
+);
+
+export const hashiTechniques: HashiTechnique[] = [islandCount, onlyExit, isolating, countApart, usedUp];
