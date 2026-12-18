@@ -4,7 +4,7 @@ import type { BoardState, Change, CheckResult, Highlight, Contradiction, PuzzleD
 import { FEW_WAYS, answerClass, cellHighlights, createCellToggleInput, drawGridLines, labeled } from "../common.ts";
 import { BLACK, UNKNOWN, WHITE, countIn, decodeHeyawake, engineOf, whiteRun, whitesConnected, type HeyawakeProblem } from "./model.ts";
 import { solveHeyawake } from "./solver.ts";
-import { brokenCases, heyawakeTechniques, wallContradiction } from "./techniques.ts";
+import { brokenCases, brokenRule, brokenWhere, heyawakeTechniques, wallContradiction } from "./techniques.ts";
 import type { SvgBuilder } from "../../ui/svg.ts";
 
 function adjacentBlacks(problem: HeyawakeProblem, state: BoardState): number[] | null {
@@ -51,6 +51,18 @@ function findContradiction(problem: HeyawakeProblem, state: BoardState): Contrad
       return wallContradiction(problem.grid, state, facts[0], facts[1]);
     case 7:
       return { message: "盤面に黒マスが 1 つもありません。", highlights: [] };
+    case 8: {
+      const [, cell] = numbers;
+      const [[black], wall, [white], run] = facts;
+      return {
+        message: "枠で囲んだ部屋の A は、黒マスにしても白マスにしてもルールに反します。",
+        highlights: roomCells().map((h) => (h.index === cell ? { ...h, label: "A" } : h)),
+        cases: [
+          { changes: [{ layer: "cells", index: cell, value: BLACK }], message: `A を黒マスにすると、${brokenRule(black)}`, highlights: brokenWhere(black, wall).map((h) => (h.index === cell ? { ...h, label: undefined } : h)) },
+          { changes: [{ layer: "cells", index: cell, value: WHITE }], message: `A を白マスにすると、${brokenRule(white)}`, highlights: brokenWhere(white, run) },
+        ],
+      };
+    }
   }
   // A room may be left no placement while each rule alone still holds, as when its black cells
   // would have to touch or to cut the white cells apart. Only a few ways can be checked by hand.

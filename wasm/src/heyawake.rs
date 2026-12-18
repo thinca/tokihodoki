@@ -1370,6 +1370,13 @@ impl Heyawake {
             if self.common_blacks_break(s, &cases) {
                 continue;
             }
+            // A cell breaking a rule either way tells it in two cases, where a player would
+            // otherwise go through three ways or more.
+            if cases.len() > 2 {
+                if let Some(facts) = self.breaks_either_way(s, i) {
+                    return Some(facts);
+                }
+            }
             let mut facts = vec![vec![6, i as i32]];
             for (blacks, broken) in cases {
                 facts.push(std::iter::once(broken.kind).chain(ints(&blacks)).collect());
@@ -1378,6 +1385,19 @@ impl Heyawake {
             return Some(facts);
         }
         None
+    }
+
+    /// A cell of the room that cuts the white cells apart as black and leaves white cells through
+    /// three rooms as white, laid out as `[8, room, cell], [1], wall, [0], run`.
+    fn breaks_either_way(&self, s: &[u8], room: usize) -> Option<Vec<Vec<i32>>> {
+        self.open_cells(s, &self.rooms[room].cells).into_iter().find_map(|c| {
+            let mut placed = s.to_vec();
+            placed[c] = BLACK;
+            let wall = self.cut_wall(&placed)?;
+            placed[c] = WHITE;
+            let run = self.long_run(&placed)?;
+            Some(vec![vec![8, room as i32, c as i32], vec![1], ints(&wall), vec![0], ints(&run)])
+        })
     }
 
     fn common_blacks_break(&self, s: &[u8], cases: &[(Vec<usize>, Broken)]) -> bool {

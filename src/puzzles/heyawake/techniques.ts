@@ -258,12 +258,12 @@ export function brokenCases(facts: number[][]): ContradictionCase[] {
 
 const CUT_APART = "白マスが黒マスの並びで分断されてしまいます";
 
-function brokenRule(rule: number): string {
+export function brokenRule(rule: number): string {
   return rule === 0 ? "白マスがまっすぐ 3 つの部屋にまたがってしまいます" : CUT_APART;
 }
 
 /** Highlights of where a placement breaks the rule, the whole row of black cells cutting the white cells apart marked as one. */
-function brokenWhere(rule: number, cells: number[]): Highlight[] {
+export function brokenWhere(rule: number, cells: number[]): Highlight[] {
   const highlights = cellHighlights(cells, "error");
   return rule === 0 ? highlights : labeled("!", highlights);
 }

@@ -126,9 +126,11 @@ function relabelApart(contradiction: Contradiction, shownWith: Highlight[]): Con
   }
   const rename = (label: string) => renamed.get(label) ?? label;
   const tell = (label: string) => [...(alsoNamed.get(label) ?? []), ...(left.has(label) ? [rename(label)] : [])].join(" と ");
+  const retold = (message: string) => message.replace(new RegExp(`(?<![A-Za-z])(${own.join("|")})(?![A-Za-z])`, "g"), tell);
   return {
     ...contradiction,
-    message: contradiction.message.replace(new RegExp(`(?<![A-Za-z])(${own.join("|")})(?![A-Za-z])`, "g"), tell),
+    message: retold(contradiction.message),
+    cases: contradiction.cases?.map((c) => ({ ...c, message: retold(c.message) })),
     highlights: highlights.map((h) => (h.label ? { ...h, label: rename(h.label) } : h)),
   };
 }
@@ -404,7 +406,9 @@ export function presentHint(
       if (last) paragraphs.push([`${played} 手目`, ...(lastTechnique ? ["（", ...named(lastTechnique), "）"] : []), `: ${lastMessage}。`, ...stepDecides(def, last)]);
       const marked = marksError(contradiction.highlights);
       if (reached && (cases.length === 0 || shownCase)) paragraphs.push(`矛盾${marked && !shownCase ? `（盤面の ${CONTRADICTION_LABEL}）` : ""}: ${contradiction.message}`);
-      if (shownCase) paragraphs.push(caseParagraph(shownCase, caseIndex, cases.length));
+      // Ways of placing something are numbered, while cases that each tell their own value are not.
+      const ways = hypothesis.contradiction.casesAre !== undefined;
+      if (shownCase) paragraphs.push(caseParagraph(contradiction.cases![caseIndex], caseIndex, cases.length, ways));
       if (finished) paragraphs.push(`したがって、${ASSUMPTION_LABEL} は${describe(def, conclusion[0].layer, conclusion[0].value)}に決まります。`);
       const contradictionHighlights = shownCase
         ? [...contradiction.highlights.map((h) => ({ ...h, role: "focus" as const })), ...labelFirstError(shownCase.highlights)]
@@ -419,7 +423,7 @@ export function presentHint(
         applicable: finished ? conclusion : undefined,
         techniqueIds: [...new Set(steps.slice(0, played).map((s) => s.techniqueId))],
         steps: { current: shown, total },
-        stepLabel: shown >= steps.length ? "次の置き方" : "次の手",
+        stepLabel: shown < steps.length ? "次の手" : ways ? "次の置き方" : "次の場合",
       };
     }
   }

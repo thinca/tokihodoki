@@ -798,8 +798,21 @@ describe("a value ruled out by a room it leaves without a placement", () => {
     if (hint.type !== "hypothesis") throw new Error(hint.type);
     expect(hint.hypothesis.assumption).toEqual({ layer: "cells", index: problem.grid.cell(6, 6), value: BLACK });
     expect(hint.hypothesis.steps.map((s) => s.techniqueId)).not.toContain("heyawake.two-ways");
-    expect(hint.hypothesis.contradiction.cases).toHaveLength(3);
     expect(hint.insteadOfTechnique).toBeFalsy();
+  });
+
+  it("is shown breaking by a cell of the room that breaks a rule either way, rather than by its three placements", () => {
+    const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/8/8/2gk510928i4g03o0u3o0u3v00g02231g0g#1Z51YFrsn2fWDln3uPVxcX");
+    const hint = findHint(def, problem, state, { lastMove });
+    const text = (step: number) => presentHint(def, problem, state, hint, 3, step);
+    expect(text(4).paragraphs.slice(1)).toEqual(["矛盾: 枠で囲んだ部屋の A は、黒マスにしても白マスにしてもルールに反します。", "A を黒マスにすると、白マスが黒マスの並びで分断されてしまいます（盤面の !）。"]);
+    expect(labeledCells(text(4), "A")).toEqual(["r6c6"]);
+    expect(labeledCells(text(4), "!")).not.toContain("r6c6");
+    expect(text(5).paragraphs.slice(1)).toEqual([
+      "矛盾: 枠で囲んだ部屋の A は、黒マスにしても白マスにしてもルールに反します。",
+      "A を白マスにすると、白マスがまっすぐ 3 つの部屋にまたがってしまいます（盤面の !）。",
+      "したがって、仮 は「白マス」に決まります。",
+    ]);
   });
 
   it("is assumed rather than told by the technique deciding it, with what each step decides", () => {
