@@ -184,13 +184,19 @@ const onlyAnchor: EvolminoTechnique = {
       };
       const needed = [...hull].filter((c) => undecided(state, c) && (c === anchor || !joins(c)));
       if (needed.length === 0) continue;
+      // An arrow cell still to be decided is among what is decided, so it is not named apart.
+      const open = undecided(state, anchor);
       yield {
         techniqueId: this.id,
         pointers: pointTo(this.lookFor, cellHighlights(block.cells, "focus"), "枠で囲んだブロックが、どの矢印のマスまで広がれるか見てみましょう。"),
-        reasons: [...labeled("A", cellHighlights(block.cells, "reason")), ...labeled("B", cellHighlights([anchor], "reason"))],
+        reasons: [...labeled("A", cellHighlights(block.cells, "reason")), ...(open ? [] : labeled("B", cellHighlights([anchor], "reason")))],
         changes: setAll(needed, SQUARE),
-        guide: "まだ矢印のマスを含まないブロック A が、ほかの矢印のマスやブロックにぶつからずに届く矢印のマス B を見つけて、? がどうなるか考えてみましょう",
-        message: "A が、ほかの矢印のマスやブロックにぶつからずに届く矢印のマスは B だけです。A を B までつなぐには、? を通るしかありません",
+        guide: `まだ矢印のマスを含まないブロック A が、ほかの矢印のマスやブロックにぶつからずに届く矢印のマス${open ? "" : " B "}を見つけて、? がどうなるか考えてみましょう`,
+        message: open
+          ? needed.length === 1
+            ? "A が、ほかの矢印のマスやブロックにぶつからずに届く矢印のマスは ? だけです"
+            : "A が、ほかの矢印のマスやブロックにぶつからずに届く矢印のマスは、? の中の 1 マスだけです。A をそのマスまでつなぐには、? をすべて通るしかありません"
+          : "A が、ほかの矢印のマスやブロックにぶつからずに届く矢印のマスは B だけです。A を B までつなぐには、? を通るしかありません",
       };
     }
   },
