@@ -423,9 +423,15 @@ it("names the room a contradiction of its number is about by !", () => {
   expect(contradiction.highlights.filter((h) => h.label === "!")).toHaveLength(1);
 });
 
+/** The hint assuming the cell at the row and column, whichever assumption the search would choose on the board. */
+function hintAssuming(url: string, r: number, c: number) {
+  const { def, problem, state } = loadBoard("gen", url);
+  const candidate = def.assumptionCandidates(problem, state).find((x) => x.layer === "cells" && x.index === problem.grid.cell(r, c))!;
+  return { def, problem, state, hint: hintFromHypothesis(def, problem, state, followAssessment(def, problem, state, assessAssumption(def, problem, state, candidate, 40)!)) };
+}
+
 it("puts no ! over a contradiction whose places its message names by letters", () => {
-  const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/8/8/hca2qmllda0003sfs0060rvgg12g3g332g0g#1BfHHdqc9bbEfKJR9V");
-  const hint = findHint(def, problem, state, { lastMove });
+  const { def, problem, state, hint } = hintAssuming("heyawake/8/8/hca2qmllda0003sfs0060rvgg12g3g332g0g#1BfHHdqc9bbEfKJR9V", 0, 6);
   if (hint.type !== "hypothesis") throw new Error(hint.type);
   const view = presentHint(def, problem, state, hint, 3, hint.hypothesis.steps.length);
   expect(view.highlights.filter((h) => h.label === "!")).toEqual([]);
@@ -637,18 +643,17 @@ it("tells where each way of a room puts its black cells and what ? becomes", () 
 });
 
 it("tells a step of an assumption by the easiest technique deciding it on the board the replay shows", () => {
-  const stepTechniques = (url: string) => {
-    const { def, problem, state, lastMove } = loadBoard("gen", url);
-    const hint = findHint(def, problem, state, { lastMove });
+  const stepTechniques = (url: string, r: number, c: number) => {
+    const { hint } = hintAssuming(url, r, c);
     if (hint.type !== "hypothesis") throw new Error(hint.type);
     return hint.hypothesis.steps.map((step) => step.techniqueId);
   };
-  expect(stepTechniques("heyawake/8/8/hca2qmllda0003sfs0060rvgg12g3g332g0g#1BfHHdqc9bbEfKJR9V")).toEqual([
+  expect(stepTechniques("heyawake/8/8/hca2qmllda0003sfs0060rvgg12g3g332g0g#1BfHHdqc9bbEfKJR9V", 0, 6)).toEqual([
     "heyawake.adjacent",
     "heyawake.connectivity",
     "heyawake.three-rooms",
   ]);
-  expect(stepTechniques("heyawake/8/8/hca2qmllda0003sfs0060rvgg12g3g332g0g#1k-WGqNm6wpW_7Dow9")).toEqual(["heyawake.adjacent", "heyawake.room-needs-all"]);
+  expect(stepTechniques("heyawake/8/8/hca2qmllda0003sfs0060rvgg12g3g332g0g#1k-WGqNm6wpW_7Dow9", 1, 5)).toEqual(["heyawake.adjacent", "heyawake.room-needs-all"]);
 });
 
 it("first tells what to look for in the shape the hint points at", () => {

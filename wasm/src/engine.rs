@@ -169,12 +169,26 @@ pub fn propagate<P: Puzzle>(p: &P, initial: &State, max_steps: i64, max_difficul
 }
 
 /// What trying out an assumption tells, enough to choose among them: the hint follows the value
-/// that fails again to tell its steps.
+/// that fails again to tell its steps. `gain` is how many elements the techniques decide once the
+/// conclusion is on the board, counted by `assess` only.
 #[derive(Clone, Serialize)]
 pub struct Assessment {
     pub steps: i64,
     pub failed: u8,
     pub conclusion: Change,
+    pub gain: usize,
+}
+
+/// The most deductions followed from the conclusion of an assumption to tell how far it leads.
+const GAIN_MAX_STEPS: i64 = 60;
+
+/// `assessAssumption` of the engine: `try_assumption`, with how far its conclusion leads.
+pub fn assess<P: Puzzle>(p: &P, s: &State, candidate: &Candidate, max_steps: i64, nested: bool, max_difficulty: u32) -> Option<Assessment> {
+    let mut found = try_assumption(p, s, candidate, max_steps, nested, max_difficulty)?;
+    let mut concluded = s.clone();
+    concluded.set(found.conclusion.layer, found.conclusion.index as usize, found.conclusion.value);
+    found.gain = propagate(p, &concluded, GAIN_MAX_STEPS, u32::MAX).steps.iter().map(|changes| changes.len()).sum();
+    Some(found)
 }
 
 /// `tryAssumption` of the engine.
@@ -197,6 +211,7 @@ pub fn try_assumption<P: Puzzle>(p: &P, s: &State, candidate: &Candidate, max_st
         steps: shortest.1,
         failed: shortest.0,
         conclusion: Change { layer: candidate.layer, index: candidate.index as u32, value: survivors[0] },
+        gain: 0,
     })
 }
 

@@ -82,6 +82,8 @@ The reason a hint gives must be true as stated, not just lead to the right concl
 - An assumption ends at the first step that leaves the board breaking a rule, and names that rule.
   - Bad: going on after an island group is cut off, to end at bridges crossing.
 - Prefer the assumption that reaches a contradiction in fewer steps, when a player can follow both alike.
+- Among assumptions about as short as one another, prefer the one whose conclusion lets the board go on the furthest.
+  An assumption that decides only its own place is followed by another assumption.
 - Keep a step that makes the board easier to read even if the contradiction does not strictly need it.
   - An example is marking the cells beside a new black cell white, which shows how few places are left.
   - Only marks a player puts down at once after a move are such steps (`madeAtOnce`).

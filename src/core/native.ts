@@ -39,6 +39,7 @@ interface NativeAssessment {
   steps: number;
   failed: number;
   conclusion: NativeChange;
+  gain: number;
 }
 
 const LAYERS: Layer[] = ["cells", "edges"];
@@ -63,7 +64,7 @@ export function reasonsOf(raw: RawDeduction): Deduction["reasons"] {
 
 function assessment(found: NativeAssessment | undefined, layer: Layer, index: number, nested: boolean): Assessment | null {
   if (!found) return null;
-  return { steps: found.steps, assumption: { layer, index, value: found.failed }, conclusion: [change(found.conclusion)], nested };
+  return { steps: found.steps, assumption: { layer, index, value: found.failed }, conclusion: [change(found.conclusion)], nested, gain: found.gain };
 }
 
 /** The search of a puzzle moved to the compiled engine, for `PuzzleDefinition.native`. */

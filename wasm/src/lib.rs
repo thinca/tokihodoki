@@ -44,14 +44,14 @@ macro_rules! puzzle_engine {
                 engine::ordered_candidates(&self.0, &state(cells, edges)).into_iter().flat_map(|c| [c.layer as u32, c.index as u32]).collect()
             }
 
-            /// `tryAssumption`, telling only what choosing among assumptions needs.
+            /// `assessAssumption`, telling only what choosing among assumptions needs.
             #[wasm_bindgen(js_name = tryAssumption)]
             #[allow(clippy::too_many_arguments)]
             pub fn try_assumption(&self, cells: &[u8], edges: &[u8], layer: u8, index: usize, values: &[u8], max_steps: f64, nested: bool, max_difficulty: f64) -> JsValue {
                 let candidate = Candidate { layer, index, values: values.to_vec() };
                 let max_difficulty = if max_difficulty.is_finite() { max_difficulty as u32 } else { u32::MAX };
                 let max_steps = if max_steps.is_finite() { max_steps as i64 } else { i64::MAX };
-                to_js(&engine::try_assumption(&self.0, &state(cells, edges), &candidate, max_steps, nested, max_difficulty))
+                to_js(&engine::assess(&self.0, &state(cells, edges), &candidate, max_steps, nested, max_difficulty))
             }
 
             /// The assumption inside another whose conclusion `propagateNested` takes, if any.

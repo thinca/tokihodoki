@@ -252,8 +252,9 @@ export interface HypothesisOptions {
   /** Upper bound of deductions followed after an assumption. */
   maxSteps?: number;
   /**
-   * Steps by which a hypothesis may be longer than the shortest and still be chosen for coming
-   * earlier among the candidates, which come in the order a look-ahead finds promising.
+   * Steps by which a hypothesis may be longer than the shortest and still be chosen, for its
+   * conclusion leading further or for coming earlier among the candidates, which come in the
+   * order a look-ahead finds promising.
    */
   slack?: number;
   timeLimitMs?: number;
@@ -286,15 +287,20 @@ export function findHypothesis<P extends Problem>(
 
 /**
  * What trying out an assumption tells, enough to choose among assumptions: the value that fails
- * (`assumption`), within how many steps, and what it concludes. The hint follows it again to tell
- * its steps (`followAssessment`).
+ * (`assumption`), within how many steps, what it concludes, and how many elements the techniques
+ * decide once that is on the board (`gain`). The hint follows it again to tell its steps
+ * (`followAssessment`).
  */
 export interface Assessment {
   assumption: Change;
   steps: number;
   conclusion: Change[];
   nested: boolean;
+  gain: number;
 }
+
+/** The most deductions followed from the conclusion of an assumption to tell how far it leads. */
+const GAIN_MAX_STEPS = 60;
 
 /** The search of a puzzle moved to the compiled engine, which has to choose exactly as here. */
 export interface NativeSearch<P extends Problem> {
@@ -315,7 +321,11 @@ export function assessAssumption<P extends Problem>(
 ): Assessment | null {
   if (def.native) return def.native.tryAssumption(problem, state, candidate, maxSteps, nested, maxDifficulty);
   const found = tryAssumption(def, problem, state, candidate, maxSteps, nested, maxDifficulty);
-  return found && { assumption: found.assumption, steps: found.steps.length, conclusion: found.conclusion, nested };
+  if (!found) return null;
+  const concluded = cloneState(state);
+  for (const ch of found.conclusion) concluded[ch.layer][ch.index] = ch.value;
+  const gain = propagate(def, problem, concluded, { maxSteps: GAIN_MAX_STEPS }).steps.reduce((n, step) => n + step.changes.length, 0);
+  return { assumption: found.assumption, steps: found.steps.length, conclusion: found.conclusion, nested, gain };
 }
 
 /** The hypothesis of the assessment, following its assumption again with its deductions told. */
@@ -427,21 +437,25 @@ export function tryAssumption<P extends Problem>(
 }
 
 /**
- * Chooses among the hypotheses of the candidates as trying them all in order would: the earliest
- * that is at most `slack` steps longer than the shortest. Candidates come in the order a player
- * would look at them, which is worth a few more steps but not many. The candidates may be tried
- * in any order, as by several workers at once. Of assumptions read one level deeper (`nested`),
- * the earliest is chosen whatever its length, as each takes long to try and none reads quickly.
+ * Chooses among the hypotheses of the candidates as trying them all in order would: of those at
+ * most `slack` steps longer than the shortest, the one whose conclusion leads furthest (`gain`),
+ * the earliest of them. An assumption that decides little more than its own element is followed
+ * by another one, which a few more steps are worth sparing, but not many. One within `slack`
+ * steps is taken without trying the candidates after it. The candidates may be tried in any
+ * order, as by several workers at once. Of assumptions read one level deeper (`nested`), the
+ * earliest is chosen whatever its length, as each takes long to try and none reads quickly.
  */
 export class HypothesisChoice {
   private readonly maxStepsAtMost: number;
   private readonly slack: number;
+  private readonly nested: boolean;
   private readonly tried: (Assessment | null)[] = [];
   private inOrder = 0;
 
   constructor(options: HypothesisOptions = {}, nested = false) {
     this.maxStepsAtMost = options.maxSteps ?? 300;
     this.slack = nested ? Infinity : (options.slack ?? 2);
+    this.nested = nested;
   }
 
   /** Deductions to follow when trying a candidate: one longer than this is never chosen. */
@@ -451,18 +465,20 @@ export class HypothesisChoice {
   }
 
   /**
-   * Whether candidates not tried yet can no longer change the choice: the one chosen among those
-   * tried in order is within `slack` steps of any length, and those before it are too long
-   * already.
+   * Whether the candidates after those tried in order are left untried: the one chosen among the
+   * latter reaches its contradiction within `slack` steps.
    */
   get settled(): boolean {
     const chosen = this.chosenAmong(this.tried.slice(0, this.inOrder));
     return chosen !== null && chosen.steps <= this.slack;
   }
 
-  /** The hypothesis chosen among the candidates tried so far. */
+  /**
+   * The hypothesis chosen among the candidates tried so far: once settled, among those tried in
+   * order, whatever was tried after them meanwhile.
+   */
   get best(): Assessment | null {
-    return this.chosenAmong(this.tried);
+    return this.chosenAmong(this.settled ? this.tried.slice(0, this.inOrder) : this.tried);
   }
 
   /** Records the hypothesis of the candidate at `index` in the order, or null if it gave none. */
@@ -474,10 +490,13 @@ export class HypothesisChoice {
   private chosenAmong(tried: (Assessment | null)[]): Assessment | null {
     const shortest = this.shortest(tried);
     if (!shortest) return null;
+    let chosen: Assessment | null = null;
     for (const hypothesis of tried) {
-      if (hypothesis && hypothesis.steps <= shortest.steps + this.slack) return hypothesis;
+      if (!hypothesis || hypothesis.steps > shortest.steps + this.slack) continue;
+      if (this.nested) return hypothesis;
+      if (!chosen || hypothesis.gain > chosen.gain) chosen = hypothesis;
     }
-    return null;
+    return chosen;
   }
 
   private shortest(tried: (Assessment | null)[]): Assessment | null {

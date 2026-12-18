@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { HypothesisChoice, type Assessment } from "../src/core/engine.ts";
 
-function hypothesis(steps: number): Assessment {
-  return { assumption: { layer: "cells", index: steps, value: 1 }, steps, conclusion: [], nested: false };
+function hypothesis(steps: number, gain = 0): Assessment {
+  return { assumption: { layer: "cells", index: steps, value: 1 }, steps, conclusion: [], nested: false, gain };
 }
 
 function choose(lengths: (number | null)[], order: number[]) {
@@ -34,6 +34,20 @@ describe("HypothesisChoice", () => {
 
   it("does not settle until those before are tried", () => {
     expect(choose([12, 2], [1])).toEqual({ best: 1, settled: false });
+  });
+
+  it("chooses the one whose conclusion leads furthest among those about as short as the shortest", () => {
+    const choice = new HypothesisChoice({ slack: 2 });
+    [hypothesis(5, 1), hypothesis(7, 9), hypothesis(6, 4), hypothesis(8, 30), hypothesis(6, 9)].forEach((h, i) => choice.add(i, h));
+    expect(choice.best).toMatchObject({ steps: 7, gain: 9 });
+  });
+
+  it("leaves what was tried after the candidate it settled on out of the choice", () => {
+    const choice = new HypothesisChoice({ slack: 2 });
+    choice.add(2, hypothesis(1, 50));
+    choice.add(0, hypothesis(2, 3));
+    expect(choice.settled).toBe(true);
+    expect(choice.best).toMatchObject({ steps: 2, gain: 3 });
   });
 
   it("chooses the earliest of the assumptions read one level deeper, whatever their lengths", () => {
