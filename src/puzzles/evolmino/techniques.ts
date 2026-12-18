@@ -1,7 +1,7 @@
 import { Grid } from "../../core/grid.ts";
 import type { BoardState, Change, Deduction, Highlight, Side, Technique, TechniqueExample } from "../../core/types.ts";
 import { FEW_WAYS, cellHighlights, labeled, pointTo } from "../common.ts";
-import { analyze, maxOf, type Analysis, type ArrowAnalysis, type Candidate } from "./analysis.ts";
+import { analyze, maxOf, minOf, type Analysis, type ArrowAnalysis, type Candidate, type Partner, type Unfit } from "./analysis.ts";
 import { EMPTY, MAY_SQUARE, SQUARE, UNKNOWN, blocksOf, connected, createEvolminoProblem, masksOf, type Block, type EvolminoProblem } from "./model.ts";
 
 type EvolminoTechnique = Technique<EvolminoProblem>;
@@ -637,6 +637,134 @@ const outOfReach: EvolminoTechnique = {
   },
 };
 
+/** The runs of sizes among those a block may have. */
+function sizeRuns(sizes: Uint8Array): [number, number][] {
+  const runs: [number, number][] = [];
+  for (let s = 0; s < sizes.length; s++) {
+    if (!sizes[s]) continue;
+    let end = s;
+    while (sizes[end + 1]) end++;
+    runs.push([s, end]);
+    s = end;
+  }
+  return runs;
+}
+
+/** The sizes in words; `open` tells the largest run only by where it starts, when how far it goes does not matter. */
+function tellSizes(sizes: Uint8Array, open: boolean): string {
+  const runs = sizeRuns(sizes);
+  return runs.map(([from, to], i) => (from === to ? `${from} マス` : open && i === runs.length - 1 ? `${from} マス以上` : `${from}〜${to} マス`)).join("、または ");
+}
+
+/** Whether the sizes a block may have would go with the other block if they went on past its largest. */
+function largerWouldDo(x: Candidate, other: Partner): boolean {
+  return maxOf(other.candidate.sizes) >= maxOf(x.sizes) + (other.after ? 2 : 0);
+}
+
+/** What the block of an undecided arrow cell is told to be, were the cell a square. */
+function tellBlock(x: Candidate, others: Partner[]): string {
+  const open = !others.some((o) => o.reason === "size" && largerWouldDo(x, o));
+  return `${x.core.length > 1 ? "隣の ■ とつながって、" : ""}${tellSizes(x.sizes, open)}のブロック`;
+}
+
+/** The block a block needs right beside it on its arrow, by the sides the cells that might hold it lie on. */
+function tellNeed(others: Partner[]): string {
+  const [before, after] = [others.some((o) => !o.after && o.reason !== "touch"), others.some((o) => o.after && o.reason !== "touch")];
+  const sides = [...(before ? ["すぐ前に 1 マス小さいブロック"] : []), ...(after ? ["すぐ後に 1 マス大きいブロック"] : [])];
+  return `矢印の上で続くブロックは 1 マスずつ大きくなるので、その${sides.join("か、")}が必要です`;
+}
+
+/** The undecided candidates of an arrow no block of which fits the arrow, each with why, when one reason tells it. */
+function* misfits(problem: EvolminoProblem, state: BoardState): Generator<{ arrow: ArrowAnalysis; x: Candidate; why: Unfit }> {
+  for (const arrow of analyze(problem, state).arrows) {
+    for (const x of arrow.chain) {
+      if (x.placed || !undecided(state, x.cell)) continue;
+      const why = arrow.unfit(x);
+      if (why) yield { arrow, x, why };
+    }
+  }
+}
+
+/** The misfits telling the same of the same placed block, together. */
+function grouped<T extends { key: string }>(items: T[]): T[][] {
+  const groups = new Map<string, T[]>();
+  for (const item of items) groups.set(item.key, [...(groups.get(item.key) ?? []), item]);
+  return [...groups.values()];
+}
+
+const sizeMisfit: EvolminoTechnique = {
+  id: "evolmino.size-misfit",
+  name: "大きさの合わない矢印のマス",
+  kind: "rule",
+  lookFor: "矢印のマスのうち、■ を置くと、できるブロックの大きさが矢印の上のほかのブロックと合わなくなるものを探してみましょう。",
+  description:
+    "矢印の上のブロックは、先へ進むごとにちょうど 1 マスずつ大きくなります。矢印のマスに ■ を置くと、隣の ■ とつながったブロックができます。" +
+    "そのブロックが、矢印で前にあるブロックより大きくなれなかったり、後にあるブロックより小さくなれなかったりすれば、そのマスに ■ は置けません。" +
+    "また、矢印の上にはブロックが 2 つ以上あるので、どのブロックにも、すぐ前に 1 マス小さいブロックか、すぐ後に 1 マス大きいブロックがあります。" +
+    "矢印の上のほかのどのマスに ■ を置いてもそのようなブロックにならなければ、やはりそのマスに ■ は置けません。",
+  difficulty: 4,
+  *find(problem, state) {
+    const found = [...misfits(problem, state)];
+    for (const { x, why } of found) {
+      if (why.kind !== "order" || why.reason !== "size" || !why.next) continue;
+      const { placed, after } = why;
+      yield {
+        techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights(placed.core, "focus"), `枠で囲んだブロックの大きさと、矢印でそのすぐ${after ? "前" : "後"}のマスに ■ を置いてできるブロックの大きさを比べてみましょう。`),
+        reasons: [...labeled("A", cellHighlights(placed.core, "reason")), ...cellsBetween(problem, state, x, placed)],
+        changes: setAll([x.cell], EMPTY),
+        guide: `? に ■ を置いてできるブロックの大きさを、矢印でそのすぐ${after ? "後" : "前"}にあるブロック A と比べてみましょう`,
+        message:
+          `? と A の間の矢印のマスには ■ を置けないので、? に ■ を置くと、そのブロックは A のすぐ${after ? "前" : "次"}のブロックになり、A よりちょうど 1 マスだけ${after ? "小さく" : "大きく"}なるはずです。` +
+          `しかし、? のブロックは${x.core.length > 1 ? "隣の ■ とつながって " : " "}${tellSizes(x.sizes, false)}になり、A は ${tellSizes(placed.sizes, false)}なので、そうなりません`,
+      };
+    }
+    const ordered = found.flatMap(({ arrow, x, why }) => {
+      if (why.kind !== "order" || why.reason !== "size" || why.next) return [];
+      const { placed, after, between } = why;
+      const beside = arrow.given(placed, x)!;
+      const [least, most] = after ? [minOf(x.sizes), maxOf(beside.sizes)] : [minOf(beside.sizes), maxOf(x.sizes)];
+      return [{ key: `${arrow.arrow}:${placed.cell}:${after}:${between}:${least}:${most}`, x, placed, after, between, least, most }];
+    });
+    for (const group of grouped(ordered)) {
+      const [{ placed, after, between, least, most }] = group;
+      const cells = group.map(({ x }) => x.cell);
+      const joined = group.some(({ x }) => x.core.length > 1) ? "隣の ■ とつながって、" : "";
+      yield {
+        techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights(placed.core, "focus"), `枠で囲んだブロックの大きさと、矢印でその${after ? "前" : "後"}のマスに ■ を置いてできるブロックの大きさを比べてみましょう。`),
+        reasons: labeled("A", cellHighlights(placed.core, "reason")),
+        changes: setAll(cells, EMPTY),
+        guide: `? に ■ を置いてできるブロックの大きさを、矢印でそれより${after ? "後" : "前"}にあるブロック A と比べてみましょう`,
+        message: after
+          ? `? に ■ を置くと、${joined}${least} マス以上のブロックになります。そのとき、矢印でそれより後にあるブロック A は、広がっても ${most} マスまでなので、${between > 0 ? `? と A の間のブロック ${between} つの分も合わせて、? のブロックより ${between + 1} マス以上大きくはなれません` : "? のブロックより大きくなれません"}`
+          : `矢印で ? より前にあるブロック A は、もう ${least} マスあります。? に ■ を置いても、そのブロックは ${most} マスまでしか広がれないので、${between > 0 ? `A と ? の間のブロック ${between} つの分も合わせて、A より ${between + 1} マス以上大きくはなれません` : "A より大きくなれません"}`,
+      };
+    }
+    for (const { arrow, x, why } of found) {
+      if (why.kind !== "alone" || why.others.some((o) => o.reason === "shape")) continue;
+      const others = why.others.filter((o) => o.reason === "size");
+      if (others.length === 0) continue;
+      const placed = others.filter((o) => o.candidate.placed);
+      const open = others.filter((o) => !o.candidate.placed).map((o) => o.candidate.cell);
+      const [blocks, cells] = [placed.length > 0, open.length > 0];
+      const letter = blocks ? "B" : "A";
+      const told = [
+        ...(blocks ? [placed.length === 1 ? `ブロック A は ${tellSizes(placed[0].candidate.sizes, false)}で、その大きさになりません` : "ブロック A はどちらもその大きさになりません"] : []),
+        ...(cells ? [`ほかのマス ${letter} に ■ を置いても、その大きさのブロックにはなりません`] : []),
+      ];
+      yield {
+        techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights(problem.arrows[arrow.arrow], "focus"), "枠で囲んだ矢印のマスそれぞれについて、■ を置いてできるブロックの大きさを考えてみましょう。"),
+        reasons: [...labeled("A", cellHighlights(placed.flatMap((o) => o.candidate.core), "reason")), ...labeled(letter, cellHighlights(open, "reason"))],
+        changes: setAll([x.cell], EMPTY),
+        guide: `? に ■ を置いてできるブロックの大きさを数えて、矢印の上でそのすぐ前やすぐ後に置けるブロックがあるか、${[...(blocks ? ["ブロック A "] : []), ...(cells ? [`ほかのマス ${letter} `] : [])].join("と")}で確かめてみましょう`,
+        message: `? に ■ を置くと、${tellBlock(x, others)}になります。${tellNeed(others)}。しかし、${told.join("。")}`,
+      };
+    }
+  },
+};
+
 const found = new WeakMap<Analysis, Map<string, Deduction[]>>();
 
 /**
@@ -666,4 +794,5 @@ export const evolminoTechniques: EvolminoTechnique[] = [
   once(sizes),
   once(closedNext),
   once(outOfReach),
+  once(sizeMisfit),
 ];
