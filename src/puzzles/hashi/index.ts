@@ -89,6 +89,10 @@ function findContradiction(problem: HashiProblem, state: BoardState): Contradict
         ],
       };
     }
+    case 4: {
+      const [left, groups] = at;
+      return { message: `残りの橋は ${left} 本しかなく、${groups} 個に分かれた島のまとまりをひとつながりにできません。`, highlights: [] };
+    }
   }
   return { message: `! の島${at.length > 1 ? "のまとまり" : ""}は、ほかの島とつながれません。`, highlights: labeled("!", islandErrors(problem, at)) };
 }

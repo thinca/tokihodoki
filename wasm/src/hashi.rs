@@ -32,6 +32,7 @@ pub const CROSSING: i32 = 0;
 pub const TOO_MANY: i32 = 1;
 pub const TOO_FEW: i32 = 2;
 pub const APART: i32 = 3;
+pub const SHORT: i32 = 4;
 
 fn first(link: usize) -> usize {
     2 * link
@@ -229,7 +230,8 @@ impl Hashi {
     /// The rule the board breaks, as `findContradiction` finds it, with the links or islands where:
     /// for an island short of bridges, the island, how many islands follow, those whose numbers keep
     /// its links from two bridges and then its links closed by bridges across them; for islands apart, the
-    /// group closed off.
+    /// group closed off; for bridges too few to join the groups of islands, the bridges left and the
+    /// groups.
     pub fn broken_by(&self, s: &[u8]) -> Option<(i32, Vec<usize>)> {
         if let Some(&(a, b)) = self.crossings.iter().find(|&&(a, b)| self.drawn(s, a) > 0 && self.drawn(s, b) > 0) {
             return Some((CROSSING, vec![a, b]));
@@ -246,7 +248,22 @@ impl Hashi {
             return Some((TOO_FEW, at));
         }
         let group = self.groups(|l| self.most(s, l) > 0);
-        self.closed_off(s, &group).map(|apart| (APART, apart))
+        if let Some(apart) = self.closed_off(s, &group) {
+            return Some((APART, apart));
+        }
+        let (left, group) = self.left_to_join(s)?;
+        let count = group.iter().max().map_or(0, |&g| g + 1);
+        (left + 1 < count as i32).then(|| (SHORT, vec![left.max(0) as usize, count]))
+    }
+
+    /// The bridges left to draw, as the numbers tell how many there are in all, and the groups of
+    /// islands they have to join.
+    fn left_to_join(&self, s: &[u8]) -> Option<(i32, Vec<usize>)> {
+        if self.clues.iter().any(|&c| c < 0) {
+            return None;
+        }
+        let drawn: i32 = (0..self.links.len()).map(|l| self.drawn(s, l)).sum();
+        Some((self.clues.iter().sum::<i32>() / 2 - drawn, self.drawn_groups(s)))
     }
 
     /// The islands of the group a player sees closed off, or none when all are in one: the group
@@ -691,16 +708,76 @@ fn pair_count(p: &Hashi, s: &State) -> Vec<Raw> {
     found
 }
 
-/// In the order of `hashiTechniques` sorted by difficulty.
-pub const TECHNIQUE_IDS: [&str; 6] = ["hashi.island-count", "hashi.only-exit", "hashi.isolating", "hashi.count-apart", "hashi.used-up", "hashi.pair-count"];
+/// facts: [[0, the bridges left, the groups of islands], the islands of a group, its links without
+/// a bridge] for the links inside a group, or [[1, the bridges left, the groups, island, the
+/// bridges it needs, the groups it can reach], the links that need a bridge, its links to groups
+/// more than one of them leads to] for an island that needs a bridge to each group it can reach,
+/// unless counting the island gives them all; when the bridges left are one fewer than the groups,
+/// each of them has to join two groups, so that none goes inside a group and no two go between
+/// the same groups.
+fn bridge_total(p: &Hashi, s: &State) -> Vec<Raw> {
+    let e = &s.edges;
+    let Some((left, group)) = p.left_to_join(e) else { return vec![] };
+    let count = group.iter().max().map_or(0, |&g| g + 1);
+    if left <= 0 || left + 1 != count as i32 {
+        return vec![];
+    }
+    let head = |kind: i32| vec![kind, left, count as i32];
+    let mut found = Vec::new();
+    for g in 0..count {
+        let inside: Vec<usize> = (0..p.links.len()).filter(|&l| group[p.links[l].from] == g && group[p.links[l].to] == g && p.open(e, l)).collect();
+        if inside.is_empty() {
+            continue;
+        }
+        let islands = members(&group, &[g]);
+        found.push(Raw {
+            changes: inside.iter().map(|&l| edge(first(l), NONE)).collect(),
+            reasons: p.decided(e, p.links_among(&islands)),
+            facts: vec![head(0), ints(&islands), ints(&inside)],
+        });
+    }
+    for i in 0..p.clues.len() {
+        let needed = p.remaining(e, i);
+        if needed <= 0 {
+            continue;
+        }
+        let reaching: Vec<(usize, usize)> = p.links_of[i].iter().copied().filter(|&l| p.most(e, l) > p.drawn(e, l)).map(|l| (l, group[p.other_end(l, i)])).filter(|&(_, g)| g != group[i]).collect();
+        let mut reached: Vec<usize> = reaching.iter().map(|&(_, g)| g).collect();
+        reached.sort_unstable();
+        reached.dedup();
+        if reached.len() as i32 != needed {
+            continue;
+        }
+        let alone = |g: usize| reaching.iter().filter(|r| r.1 == g).count() == 1;
+        let plain = p.needs(e, i, |l| p.most(e, l));
+        let needing: Vec<usize> = reaching.iter().filter(|&&(_, g)| alone(g)).map(|r| r.0).collect();
+        if needing.iter().all(|l| plain.iter().any(|n| n.0 == *l)) {
+            continue;
+        }
+        let together: Vec<usize> = reaching.iter().filter(|&&(_, g)| !alone(g)).map(|r| r.0).collect();
+        let mut facts = head(1);
+        facts.extend([i as i32, needed, reached.len() as i32]);
+        found.push(Raw {
+            changes: needing.iter().map(|&l| edge(first(l), BRIDGE)).collect(),
+            reasons: p.decided(e, p.links_among(&[i])),
+            facts: vec![facts, ints(&needing), ints(&together)],
+        });
+    }
+    found
+}
 
-const TECHNIQUES: [Technique<Hashi>; 6] = [
+/// In the order of `hashiTechniques` sorted by difficulty.
+pub const TECHNIQUE_IDS: [&str; 7] =
+    ["hashi.island-count", "hashi.only-exit", "hashi.isolating", "hashi.count-apart", "hashi.used-up", "hashi.pair-count", "hashi.bridge-total"];
+
+const TECHNIQUES: [Technique<Hashi>; 7] = [
     Technique { difficulty: 2, merges: false, find: island_count },
     Technique { difficulty: 3, merges: false, find: only_exit },
     Technique { difficulty: 4, merges: false, find: isolating },
     Technique { difficulty: 5, merges: false, find: count_apart },
     Technique { difficulty: 5, merges: false, find: used_up },
     Technique { difficulty: 6, merges: false, find: pair_count },
+    Technique { difficulty: 7, merges: false, find: bridge_total },
 ];
 
 impl Puzzle for Hashi {

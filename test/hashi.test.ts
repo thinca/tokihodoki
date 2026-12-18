@@ -22,7 +22,7 @@ function without<P extends Problem>(def: PuzzleDefinition<P>, ...ids: string[]):
 }
 
 /** The techniques that decide what the boards of the tests of assumptions below were assumed on. */
-const BEYOND_COUNTING = ["hashi.used-up", "hashi.pair-count"];
+const BEYOND_COUNTING = ["hashi.used-up", "hashi.pair-count", "hashi.bridge-total"];
 
 it("tells every link of an island that counting gives bridges to in one hint", () => {
   const def = findPuzzleByPzprId("hashikake")!;
@@ -594,4 +594,57 @@ it("leaves to the count of one island the bridges counting two as one gives no m
       "そのため、A と B に必要な橋のうち少なくとも 4 本は、残りの方向にかけることになります。" +
       "? 以外の残りの方向 D にかけられる橋は多くても 2 本なので、? には 2 本の橋が必要です",
   );
+});
+
+it("keeps the bridges left for joining groups where there are just enough of them", () => {
+  const def = findPuzzleByPzprId("hashikake")!;
+  const technique = def.techniques.find((t) => t.id === "hashi.bridge-total")!;
+  const { problem, link } = boardOf(["..1..", ".....", "1.3.2", ".....", "1.2.2"]);
+  const state = def.createState(problem);
+  expect([...technique.find(problem, state)][0].message).toBe(
+    "橋は全部で 6 本で、島は 7 個なので、どの橋も別々の島のまとまりをつなぎます。A の 2 には 2 本の橋が必要で、A からまだつながっていない島へ橋をかけられる方向は ? の 2 つなので、? にはそれぞれ 1 本の橋が必要です",
+  );
+  for (const l of [link([2, 2], [2, 4]), link([2, 4], [4, 4]), link([4, 2], [4, 4])]) state.edges[firstOf(l)] = BRIDGE;
+  const found = [...technique.find(problem, state)];
+  expect(found.map((d) => d.changes)).toEqual([
+    [{ layer: "edges", index: firstOf(link([2, 2], [4, 2])), value: NONE }],
+    [
+      { layer: "edges", index: firstOf(link([0, 2], [2, 2])), value: BRIDGE },
+      { layer: "edges", index: firstOf(link([2, 0], [2, 2])), value: BRIDGE },
+    ],
+    [{ layer: "edges", index: firstOf(link([4, 0], [4, 2])), value: BRIDGE }],
+  ]);
+  expect(found.map((d) => d.message)).toEqual([
+    "残りの橋は 3 本で、島のまとまりは 4 個なので、残りの橋はどれも別々のまとまりをつなぎます。? は、すでに橋でつながっている A の島どうしの間にあるので、橋をかけられません",
+    "残りの橋は 3 本で、島のまとまりは 4 個なので、残りの橋はどれも別々のまとまりをつなぎます。A の 3 にはあと 2 本の橋が必要で、A からまだつながっていない島へ橋をかけられる方向は ? の 2 つなので、? にはそれぞれ 1 本の橋が必要です",
+    "残りの橋は 3 本で、島のまとまりは 4 個なので、残りの橋はどれも別々のまとまりをつなぎます。A の 2 にはあと 1 本の橋が必要で、A からまだつながっていない島へ橋をかけられる方向は ? だけなので、? には 1 本の橋が必要です",
+  ]);
+});
+
+it("takes the links of an island to one group for one bridge where the bridges left are just enough", () => {
+  const def = findPuzzleByPzprId("hashikake")!;
+  const technique = def.techniques.find((t) => t.id === "hashi.bridge-total")!;
+  const { problem, link } = boardOf(["2.2..", ".....", "2.2.1", ".....", "1...."]);
+  const state = def.createState(problem);
+  for (const l of [link([0, 0], [0, 2]), link([0, 0], [2, 0])]) state.edges[firstOf(l)] = BRIDGE;
+  const two = problem.grid.cell(2, 2);
+  const found = [...technique.find(problem, state)].find((d) => d.reasons.some((h) => h.label === "A" && h.index === two))!;
+  expect(found.changes).toEqual([{ layer: "edges", index: firstOf(link([2, 2], [2, 4])), value: BRIDGE }]);
+  expect(found.message).toBe(
+    "残りの橋は 3 本で、島のまとまりは 4 個なので、残りの橋はどれも別々のまとまりをつなぎます。A の 2 には 2 本の橋が必要で、A から橋をかけられる先は、まだつながっていない 2 個のまとまりです。" +
+      "B の方向は同じまとまりにつながるので、かけられるのは合わせて 1 本です。そのため、? には 1 本の橋が必要です",
+  );
+  expect(found.reasons.filter((h) => h.label === "B").map((h) => h.index).sort((x, y) => x - y)).toEqual([firstOf(link([0, 2], [2, 2])), firstOf(link([2, 0], [2, 2]))].sort((x, y) => x - y));
+});
+
+it("takes bridges too few to join the groups of islands for a contradiction", () => {
+  const def = findPuzzleByPzprId("hashikake")!;
+  const { problem, link } = boardOf(["..1.1..", ".......", "1.4.4.1", ".......", "..1.1.."]);
+  const state = def.createState(problem);
+  expect(def.findContradiction(problem, state)).toBeNull();
+  const middle = link([2, 2], [2, 4]);
+  state.edges[firstOf(middle)] = BRIDGE;
+  expect(def.findContradiction(problem, state)).toBeNull();
+  state.edges[secondOf(middle)] = BRIDGE;
+  expect(def.findContradiction(problem, state)?.message).toBe("残りの橋は 5 本しかなく、7 個に分かれた島のまとまりをひとつながりにできません。");
 });

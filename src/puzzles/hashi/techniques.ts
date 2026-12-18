@@ -3,7 +3,7 @@ import { compiledTechnique, reasonsOf, type RawDeduction } from "../../core/nati
 import type { BoardState, Deduction, Highlight, Side, Technique, TechniqueExample } from "../../core/types.ts";
 import { HashiEngine } from "../../native/tokihodoki_engine.js";
 import { cellHighlights, labeled, pointTo } from "../common.ts";
-import { UNKNOWN, clueOf, createHashiProblem, drawn, drawnAt, engineOf, firstOf, linkOf, secondOf, type HashiProblem } from "./model.ts";
+import { BRIDGE, UNKNOWN, clueOf, createHashiProblem, drawn, drawnAt, engineOf, firstOf, linkOf, secondOf, type HashiProblem } from "./model.ts";
 
 type HashiTechnique = Technique<HashiProblem>;
 
@@ -417,4 +417,56 @@ const pairCount = compiled(
   },
 );
 
-export const hashiTechniques: HashiTechnique[] = [islandCount, onlyExit, isolating, countApart, usedUp, pairCount];
+const bridgeTotal = compiled(
+  {
+    id: "hashi.bridge-total",
+    name: "橋の総数",
+    kind: "pattern",
+    lookFor: "数字の合計から橋の総数を求めて、まだかかっていない橋の数と、島のまとまりの数を比べてみましょう。",
+    description:
+      "島の数字をすべて足すと、どの橋も両端の島で 1 回ずつ数えられるので、橋の総数の 2 倍になります。" +
+      "一方、すべての島をひとつながりにするには、別々のまとまりをつなぐ橋が、島のまとまりの数より 1 本少ない数だけ必要です。" +
+      "残りの橋の数がちょうどそれと同じなら、残りの橋はどれも別々のまとまりをつなぐことになります。" +
+      "すでに橋でつながっている島どうしの間や、同じ 2 つのまとまりの間の 2 本目には、もう橋をかけられません。" +
+      "橋の総数が島の数より 1 つだけ少ない問題では、最初から、2 本並んだ橋も、橋でできた輪もありません。",
+    example: () =>
+      hashiExample(["1.2.2.1"], [], (_problem, state) => {
+        state.edges[firstOf(1)] = BRIDGE;
+      }),
+    difficulty: 7,
+  },
+  (problem, raw, lookFor, state) => {
+    const [[kind, left, count, island, needed], first, second] = raw.facts;
+    const started = state.edges.includes(BRIDGE);
+    const joining = started
+      ? `残りの橋は ${left} 本で、島のまとまりは ${count} 個なので、残りの橋はどれも別々のまとまりをつなぎます。`
+      : `橋は全部で ${left} 本で、島は ${count} 個なので、どの橋も別々の島のまとまりをつなぎます。`;
+    const counting = "橋の総数は数字の合計の半分です。残りの橋の数と島のまとまりの数を比べて、";
+    if (kind === 0) {
+      return {
+        pointers: pointTo(lookFor, islandHighlights(problem, first, "focus"), "枠で囲んだ島どうしは、すでに橋でつながっています。その間にさらに橋をかけられるか考えてみましょう。"),
+        reasons: [...labeled("A", islandHighlights(problem, first, "reason")), ...reasonsOf(raw)],
+        guide: `${counting}すでに橋でつながっている A の島どうしの間の ? に橋をかけられるか考えてみましょう`,
+        message: `${joining}? は、すでに橋でつながっている A の島どうしの間にあるので、橋をかけられません`,
+        tellsValue: true,
+      };
+    }
+    const clue = clueOf(problem, island);
+    const more = drawnAt(problem, state, island) > 0 ? "あと " : " ";
+    const together = second.length > 0;
+    const each = first.length > 1 ? "それぞれ" : "";
+    return {
+      pointers: pointTo(lookFor, islandHighlights(problem, [island], "focus"), "枠で囲んだ島から、まだつながっていない島へ橋をかけられる方向を数えてみましょう。"),
+      reasons: [...labeled("A", islandHighlights(problem, [island], "reason")), ...labeled(together ? "B" : "", linkHighlights(second, "reason")), ...reasonsOf(raw)],
+      guide: `${counting}A の ${clue} から、まだつながっていない島へ橋をかけられる方向（?${together ? " と B" : ""}）を数えてみましょう`,
+      message: together
+        ? `${joining}A の ${clue} には${more}${needed} 本の橋が必要で、A から橋をかけられる先は、まだつながっていない ${needed} 個のまとまりです。B の方向は同じまとまりにつながるので、かけられるのは合わせて 1 本です。そのため、? には${each} 1 本の橋が必要です`
+        : needed === 1
+          ? `${joining}A の ${clue} には${more}1 本の橋が必要で、A からまだつながっていない島へ橋をかけられる方向は ? だけなので、? には 1 本の橋が必要です`
+          : `${joining}A の ${clue} には${more}${needed} 本の橋が必要で、A からまだつながっていない島へ橋をかけられる方向は ? の ${needed} つなので、? にはそれぞれ 1 本の橋が必要です`,
+      tellsValue: true,
+    };
+  },
+);
+
+export const hashiTechniques: HashiTechnique[] = [islandCount, onlyExit, isolating, countApart, usedUp, pairCount, bridgeTotal];
