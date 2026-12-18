@@ -1848,6 +1848,104 @@ fn one_theorem(h: &Heyawake, s: &State) -> Vec<Raw> {
     found
 }
 
+/// A cell outside a room that would run white through three rooms with cells of the room, unless
+/// one of those is black: the cell, those cells of the room, and the white cells of the run.
+struct Pushed {
+    cell: usize,
+    inside: Vec<usize>,
+    whites: Vec<usize>,
+}
+
+impl Heyawake {
+    /// The cells the room pushes, in the order of the lines: where a stretch of a line across two
+    /// borders has no black cell and, but for one cell outside the room, only white cells and
+    /// undecided cells of the room that may still be black.
+    fn pushed(&self, s: &[u8], room: usize) -> Vec<Pushed> {
+        let mut found: Vec<Pushed> = Vec::new();
+        for line in &self.lines {
+            let borders: Vec<usize> = (0..line.cells.len()).filter(|&i| line.bordered[i]).collect();
+            for k in 1..borders.len() {
+                let stretch = &line.cells[borders[k - 1]..=borders[k] + 1];
+                if stretch.iter().any(|&c| s[c] == BLACK) {
+                    continue;
+                }
+                let undecided = Self::unknown_cells(s, stretch);
+                let (inside, outside): (Vec<usize>, Vec<usize>) = undecided.iter().partition(|&&c| self.room_of[c] == room);
+                if outside.len() != 1 || inside.is_empty() || self.open_cells(s, &undecided).len() != undecided.len() {
+                    continue;
+                }
+                let whites = stretch.iter().copied().filter(|&c| s[c] == WHITE).collect();
+                found.push(Pushed { cell: outside[0], inside, whites });
+            }
+        }
+        found
+    }
+}
+
+/// facts: [[kind, room, the two cells one of which is black], the cells of the room in line with
+/// either, the white cells in line with them], then by kind: 0 for the rest of the room of the two
+/// cells, which takes one more black cell, []; 1 for the cells beside both, []; 2 for a third cell
+/// the room pushes, black as the two are side by side, [the cell], the cells of the room in line
+/// with it and the white cells in line with it; 3 for cells that would cut the white cells apart
+/// whichever of the two is black, what they would shut in, as `shut_in_with_pair` tells. A room
+/// that takes one more black cell has it in line with one of the two cells at most, so that the
+/// other is black, as it would run white through three rooms.
+fn joint_one(h: &Heyawake, s: &State) -> Vec<Raw> {
+    let s = &s.cells;
+    let mut found = Vec::new();
+    let mut seen: Vec<Pair> = Vec::new();
+    for (j, room) in h.rooms.iter().enumerate() {
+        if room.clue < 0 || h.need(s, j) != 1 {
+            continue;
+        }
+        let pushed = h.pushed(s, j);
+        let apart = |a: &Pushed, b: &Pushed| a.cell != b.cell && a.inside.iter().all(|c| !b.inside.contains(c));
+        for (i, a) in pushed.iter().enumerate() {
+            for b in &pushed[i + 1..] {
+                if !apart(a, b) || seen.contains(&key(a.cell, b.cell)) {
+                    continue;
+                }
+                seen.push(key(a.cell, b.cell));
+                let (x, y) = (a.cell, b.cell);
+                let mut whites = a.whites.clone();
+                for &c in &b.whites {
+                    push_once(&mut whites, c);
+                }
+                let head = |kind: i32| vec![vec![kind, j as i32, x as i32, y as i32], ints(&[a.inside.clone(), b.inside.clone()].concat()), ints(&whites)];
+                let r = h.room_of[x];
+                if r == h.room_of[y] && h.rooms[r].clue >= 0 && h.need(s, r) == 1 {
+                    let others: Vec<usize> = h.rooms[r].cells.iter().copied().filter(|&c| s[c] == UNKNOWN && c != x && c != y).collect();
+                    if !others.is_empty() {
+                        let mut facts = head(0);
+                        facts.push(vec![]);
+                        found.push(raw(set_all(&others, WHITE), facts));
+                    }
+                }
+                let beside: Vec<usize> = h.neighbors(x).iter().copied().filter(|&z| s[z] == UNKNOWN && h.neighbors(y).contains(&z)).collect();
+                if !beside.is_empty() {
+                    let mut facts = head(1);
+                    facts.push(vec![]);
+                    found.push(raw(set_all(&beside, WHITE), facts));
+                }
+                let cutting: Vec<usize> = h.either_of_pair(s, &[(x, y)]).into_iter().flat_map(|(_, cells)| cells).filter(|c| !beside.contains(c)).collect();
+                if !cutting.is_empty() {
+                    let mut facts = head(3);
+                    facts.extend(h.shut_in_with_pair(s, &cutting, (x, y)));
+                    found.push(raw(set_all(&cutting, WHITE), facts));
+                }
+                if h.neighbors(x).contains(&y) {
+                    for c in pushed.iter().filter(|c| apart(a, c) && apart(b, c)) {
+                        let mut facts = head(2);
+                        facts.extend([vec![c.cell as i32], ints(&c.inside), ints(&c.whites)]);
+                        found.push(raw(vec![(c.cell, BLACK)], facts));
+                    }
+                }
+            }
+        }
+    }
+    found
+}
+
 /// facts, by the first number:
 /// - [0, room, ways], then each way: within the room alone, shown one by one;
 /// - [1, room, value tried, black cells left], the cells: cells whose other value leaves no way;
@@ -2483,7 +2581,7 @@ fn pair_wall(h: &Heyawake, s: &State) -> Vec<Raw> {
     found
 }
 
-pub const TECHNIQUE_IDS: [&str; 20] = [
+pub const TECHNIQUE_IDS: [&str; 21] = [
     "heyawake.zero",
     "heyawake.adjacent",
     "heyawake.last-black",
@@ -2504,9 +2602,10 @@ pub const TECHNIQUE_IDS: [&str; 20] = [
     "heyawake.number-either-way",
     "heyawake.two-ways",
     "heyawake.pair-wall",
+    "heyawake.joint-one",
 ];
 
-const TECHNIQUES: [Technique<Heyawake>; 20] = [
+const TECHNIQUES: [Technique<Heyawake>; 21] = [
     Technique { difficulty: 1, merges: false, find: zero },
     Technique { difficulty: 1, merges: true, find: adjacent },
     Technique { difficulty: 1, merges: false, find: last_black },
@@ -2527,6 +2626,7 @@ const TECHNIQUES: [Technique<Heyawake>; 20] = [
     Technique { difficulty: 5, merges: false, find: number_either_way },
     Technique { difficulty: 6, merges: false, find: two_ways },
     Technique { difficulty: 6, merges: false, find: pair_wall },
+    Technique { difficulty: 6, merges: false, find: joint_one },
 ];
 
 impl Puzzle for Heyawake {

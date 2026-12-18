@@ -638,6 +638,83 @@ function pairFit(
   };
 }
 
+/**
+ * A room that takes one more black cell stands between white cells and two cells beyond it, each
+ * in line with cells of its own: its black cell is in line with one of the two at most, so that
+ * the other would run white through three rooms, and one of the two is black (the ジョイントの１
+ * of Heyawake solvers, which carries 押し出しの１ on to the next room).
+ */
+const jointOne = compiled(
+  {
+    id: "heyawake.joint-one",
+    name: "ジョイントの 1",
+    kind: "pattern",
+    lookFor: "黒マスがあと 1 つだけ入る部屋をはさんで、白マスとまっすぐ並んでいるマスを探してみましょう。",
+    description:
+      "黒マスがあと 1 つだけ入る部屋では、部屋の 2 つの列のうち、少なくとも一方には黒マスが入らず、白マスだけになります。" +
+      "その列が外側の白マスとつながっていると、列の先のマスは、白マスが 3 つの部屋にまたがらないように黒マスになります。" +
+      "どちらの列が白マスだけになるかは決まらなくても、2 つの列の先にあるマスのどちらかが黒マスだと分かります。" +
+      "その 2 マスが、黒マスがあと 1 つの同じ部屋にあれば、その部屋のほかのマスは白マスです。「押し出しの 1」が部屋を 1 つ越えて届くので、「遠当て」とも呼ばれます。" +
+      "2 マスのどちらが黒マスでも黒マスにできないマスも、白マスに決まります。" +
+      "間に入って白マスの並びを伝える部屋は「ジョイントの 1」と呼ばれます。",
+    example: () => heyawakeExample(["bjjrr", "bjjrr"], { j: 1, r: 1 }, ["top", "bottom", "left", "right"], ["o....", "o...."]),
+    source: WIKI_HEYAWAKE,
+    difficulty: 6,
+  },
+  (problem, { changes, facts: [[kind, j, x, y], , whites, ...rest] }, lookFor, state) => {
+    const room = problem.rooms[j];
+    const blacks = room.cells.filter((c) => state.cells[c] === BLACK).length;
+    const one = blacks > 0 ? `A の部屋は ${room.clue} ですが、黒マスがすでに ${blacks} つあるので、入る黒マスはあと 1 つです。` : "A は 1 の部屋です。";
+    const pointers = pointTo(lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋に入る黒マスは、あと 1 つです。部屋のマスとまっすぐ並んでいる、部屋の外のマスを見てみましょう。");
+    const base = (runWhites: number[]) => [
+      ...labeled("A", cellHighlights(room.cells, "reason")),
+      ...labeled("B", cellHighlights([x, y], "reason")),
+      ...labeled("C", cellHighlights(runWhites, "reason")),
+    ];
+    if (kind === 2) {
+      const [, , thirdWhites] = rest;
+      return {
+        pointers,
+        reasons: base([...new Set([...whites, ...thirdWhites])]),
+        guide: `${one}B の 2 マスと ? のそれぞれとまっすぐ並ぶ A のマスに黒マスが入らないとき、その先のマスが白マス C と合わせてどうなるか考えて、3 マスのうちいくつが黒マスになるか数えてみましょう`,
+        message:
+          `${one}B の 2 マスと ? のそれぞれとまっすぐ並ぶ A のマスのうち、黒マスが入る並びは 1 つだけです。` +
+          "残りの並びの先のマスは、白マスにすると白マス C とつながって 3 つの部屋にまたがるので、黒マスになります。" +
+          "つまり B と ? の 3 マスのうち 2 マス以上が黒マスですが、B の 2 マスは隣り合っていて両方を黒マスにはできないので、? は黒マスです",
+        tellsValue: true,
+      };
+    }
+    const either =
+      `${one}B の 2 マスそれぞれとまっすぐ並ぶ A のマスのうち、少なくとも一方の並びには黒マスが入りません。` +
+      "その並びの先の B は、白マスにすると白マス C とつながって 3 つの部屋にまたがるので、黒マスになります。つまり B のどちらかは黒マスです";
+    const eitherGuide = `${one}B の 2 マスそれぞれとまっすぐ並ぶ A のマスに黒マスが入らないとき、その先の B が白マス C と合わせてどうなるか考えてみましょう。`;
+    if (kind === 0) {
+      return {
+        pointers,
+        reasons: base(whites),
+        guide: `${eitherGuide}そこから、B と同じ部屋の ? に黒マスが入るか考えてみましょう`,
+        message: `${either}。B のある部屋に入る黒マスもあと 1 つなので、? には黒マスが入りません`,
+        tellsValue: true,
+      };
+    }
+    if (kind === 1) {
+      return {
+        pointers,
+        reasons: base(whites),
+        guide: `${eitherGuide}そこから、B の両方と隣り合う ? を黒マスにできるか考えてみましょう`,
+        message: `${either}。? は B の両方と隣り合うので、黒マスにすると B が 2 マスとも白マスになってしまいます`,
+      };
+    }
+    const fit = pairFit(problem, [x, y], changes, "B", lookFor, "黒マスがあと 1 つの部屋をはさんで、どちらかが黒マスになる 2 マス", rest, ["D", "E"]);
+    return {
+      pointers: pointTo(fit.lookFor, cellHighlights(room.cells, "focus"), "枠で囲んだ部屋に入る黒マスは、あと 1 つです。部屋のマスとまっすぐ並んでいる、部屋の外のマスを見てみましょう。"),
+      reasons: [...base(whites), ...fit.highlights],
+      guide: `${eitherGuide}${fit.guide}`,
+      message: `${either}。${fit.message}`,
+    };
+  },
+);
+
 const KEPT = -1;
 const LEAVES_ROOM = 2;
 
@@ -1323,4 +1400,5 @@ export const heyawakeTechniques: HeyawakeTechnique[] = [
   numberEitherWay,
   twoWays,
   pairWall,
+  jointOne,
 ];

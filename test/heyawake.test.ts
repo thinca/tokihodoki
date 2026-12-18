@@ -123,6 +123,33 @@ describe("heyawake patterns", () => {
     expect(deduce("heyawake.one-theorem", rows, [-1, 2, -1, -1, -1], [".....", ".#...", "o...o", "....."])).toEqual([".....", "..oo.", ".o...", "....."]);
   });
 
+  it("whitens the rest of a room that a room with one black cell left pushes one of two cells of black", () => {
+    expect(deduce("heyawake.joint-one", ["bjjrr", "bjjrr"], [-1, 1, 1], ["o....", "o...."])).toEqual(["....o", "....o"]);
+    expect(deduce("heyawake.joint-one", ["bjjrr", "bjjrr"], [-1, 2, 1], ["o....", "o...."])).toEqual([".....", "....."]);
+    expect(deduce("heyawake.joint-one", ["bjjrr", "bjjrr"], [-1, 1, 1], ["o....", "....."])).toEqual([".....", "....."]);
+    const rows = ["bjjrr", "bjjrr", "bjjrr"];
+    const decided = ["o#o..", "oo...", "o...."];
+    expect(deduce("heyawake.joint-one", rows, [-1, 2, 1], decided)).toEqual(["...oo", "....o", "....o"]);
+    const problem = problemOf(rows, [-1, 2, 1]);
+    const state = { cells: decided.flatMap((row) => [...row].map((ch) => (ch === "o" ? WHITE : ch === "#" ? BLACK : 0))), edges: [], notes: [] };
+    const [deduction] = heyawakeTechniques.find((t) => t.id === "heyawake.joint-one")!.find(problem, state);
+    expect(deduction.message).toBe(
+      "A の部屋は 2 ですが、黒マスがすでに 1 つあるので、入る黒マスはあと 1 つです。B の 2 マスそれぞれとまっすぐ並ぶ A のマスのうち、少なくとも一方の並びには黒マスが入りません。" +
+        "その並びの先の B は、白マスにすると白マス C とつながって 3 つの部屋にまたがるので、黒マスになります。つまり B のどちらかは黒マスです。" +
+        "B のある部屋に入る黒マスもあと 1 つなので、? には黒マスが入りません",
+    );
+    expect(deduction.reasons.filter((h) => h.label === "B").map((h) => h.index)).toEqual([8, 13]);
+    expect(deduction.reasons.filter((h) => h.label === "C").map((h) => h.index)).toEqual([5, 6, 10]);
+  });
+
+  it("whitens a cell beside both of two cells that a room with one black cell left pushes one of black", () => {
+    expect(deduce("heyawake.joint-one", ["aajjkk", "aajjkk", "aajjkk"], [-1, 1, -1], [".o....", "......", ".o...."])).toEqual(["......", "....o.", "......"]);
+  });
+
+  it("shades the cell a room with one black cell left pushes besides two cells side by side", () => {
+    expect(deduce("heyawake.joint-one", ["ajjk", "ajjk", "ajjk"], [-1, 1, -1], ["o...", "o...", "o..."])).toEqual(["...#", "...o", "...#"]);
+  });
+
   it("fills each part of a room divided by white cells when they take just as many as needed", () => {
     expect(deduce("heyawake.divided-room", ["aaaaaa"], [3], ["..o..."])).toEqual(["...#o#"]);
     expect(deduce("heyawake.divided-room", ["aaaaaaaaaaaaaaaaaaaa"], [10], ["o..................."])).toEqual([".#o#o#o#o#o#o#o#o#o#"]);
