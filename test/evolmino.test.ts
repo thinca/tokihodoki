@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Grid } from "../src/core/grid.ts";
 import { evolmino } from "../src/puzzles/evolmino/index.ts";
 import { SQUARE, createEvolminoProblem, decodeEvolmino, encodeEvolmino, masksOf } from "../src/puzzles/evolmino/model.ts";
-import { brokenRule } from "../src/puzzles/evolmino/rules.ts";
+import { brokenArrow, brokenRule } from "../src/puzzles/evolmino/rules.ts";
 import { solveEvolmino } from "../src/puzzles/evolmino/solver.ts";
 import { evolminoExample, evolminoTechniques } from "../src/puzzles/evolmino/techniques.ts";
 
@@ -60,6 +60,26 @@ describe("evolmino rules", () => {
   it("finds a closed block too small to come after the one before", () => {
     const { problem, state } = evolminoExample(["x.x..", "oxox.", "oxoxx", "x.x..", "....."], ROW, []);
     expect(brokenRule(problem, masksOf(problem, state))?.rule).toBe("sizes");
+  });
+
+  it("finds a block on an arrow with no cell left for a block one square larger or smaller beside it", () => {
+    const { problem, state } = evolminoExample(["..o.o", "xxoxo", "ox.x.", "x.x.x", "....."], ROW, []);
+    expect(brokenArrow(problem, masksOf(problem, state))?.rule).toBe("alone");
+  });
+
+  it("finds an arrow no two cells of which hold blocks growing by one square", () => {
+    const { problem, state } = evolminoExample([".....", "x.x.x", ".x.x.", "x.x.x", "....."], ROW, []);
+    expect(brokenArrow(problem, masksOf(problem, state))?.rule).toBe("no-pair");
+  });
+
+  it("finds an arrow whose cells cannot hold blocks in step with the one placed", () => {
+    const { problem, state } = evolminoExample([".....", "x.x.x", "ox.x.", "x.x.x", "....."], ROW, []);
+    expect(brokenArrow(problem, masksOf(problem, state))?.rule).toBe("chain");
+  });
+
+  it("finds squares off the arrows that no arrow cell can take in step with its arrow", () => {
+    const { problem, state } = evolminoExample(["....o", "x....", "ox.xx", "x.x.x", "....."], ROW, []);
+    expect(brokenArrow(problem, masksOf(problem, state))?.rule).toBe("no-fit");
   });
 });
 

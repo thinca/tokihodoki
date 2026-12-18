@@ -2,7 +2,7 @@ import { Grid } from "../../core/grid.ts";
 import type { AssumptionCandidate, BoardState, CheckResult, Contradiction, PuzzleDefinition } from "../../core/types.ts";
 import { answerClass, cellHighlights, createCellToggleInput, drawGridLines } from "../common.ts";
 import { EMPTY, SQUARE, UNKNOWN, decodeEvolmino, masksOf, type EvolminoProblem } from "./model.ts";
-import { brokenRule, finishedErrors, type BrokenRule } from "./rules.ts";
+import { brokenArrow, brokenRule, finishedErrors, type BrokenRule } from "./rules.ts";
 import { solveEvolmino } from "./solver.ts";
 import { evolminoTechniques } from "./techniques.ts";
 
@@ -12,10 +12,15 @@ const BROKEN_MESSAGES: Record<BrokenRule["rule"], string> = {
   "few-blocks": "この矢印の上には、ブロックを 2 つ置けません。",
   sizes: "矢印に沿って、ブロックを 1 マスずつ大きくできません。",
   shapes: "矢印の上で、前のブロックに ■ を 1 つ加えた形にできません。",
+  alone: "矢印の上のブロックのすぐ前にもすぐ後にも、大きさと形の合うブロックを置けません。",
+  "no-pair": "この矢印の上には、大きさと形の合うブロックを 2 つ置けません。",
+  chain: "この矢印の上に、前のブロックに ■ を 1 つ加えた形で続くブロックを並べられません。",
+  "no-fit": "どの矢印のマスまで広げても、矢印の上のほかのブロックと大きさや形が合わなくなるブロックがあります。",
 };
 
 function findContradiction(problem: EvolminoProblem, state: BoardState): Contradiction | null {
-  const broken = brokenRule(problem, masksOf(problem, state));
+  const masks = masksOf(problem, state);
+  const broken = brokenRule(problem, masks) ?? brokenArrow(problem, masks);
   return broken && { message: BROKEN_MESSAGES[broken.rule], highlights: cellHighlights(broken.cells, "error") };
 }
 

@@ -1,4 +1,5 @@
 import type { Grid } from "../../core/grid.ts";
+import { analyzeMasks } from "./analysis.ts";
 import { MAY_SQUARE, blocksOf, connected, evolvesTo, shapeKey, type Block, type EvolminoProblem } from "./model.ts";
 
 /** The block sizes and placements tried when the ways a block can be completed are counted. */
@@ -10,7 +11,11 @@ export type BrokenRule =
   | { rule: "no-anchor"; cells: number[] }
   | { rule: "few-blocks"; cells: number[] }
   | { rule: "sizes"; cells: number[] }
-  | { rule: "shapes"; cells: number[] };
+  | { rule: "shapes"; cells: number[] }
+  | { rule: "alone"; cells: number[] }
+  | { rule: "no-pair"; cells: number[] }
+  | { rule: "chain"; cells: number[] }
+  | { rule: "no-fit"; cells: number[] };
 
 /**
  * A rule the board surely breaks, from what each cell may still be: a block of the squares known
@@ -173,6 +178,30 @@ export function brokenRule(problem: EvolminoProblem, masks: Uint8Array): BrokenR
     }
     return false;
   }
+}
+
+/**
+ * A rule the board surely breaks by the blocks an arrow may hold, each two of them compared: a
+ * block placed on it that fits no other, by its size or its shape, no two cells of it holding
+ * blocks one right after the other, or squares on no arrow that no block of an arrow can take.
+ */
+export function brokenArrow(problem: EvolminoProblem, masks: Uint8Array): BrokenRule | null {
+  const analysis = analyzeMasks(problem, masks);
+  for (const arrow of analysis.arrows) {
+    if (arrow.possible) continue;
+    const cells = problem.arrows[arrow.arrow];
+    const placed = arrow.chain.filter((c) => c.placed);
+    for (const block of placed) {
+      const why = arrow.unfit(block);
+      if (why?.kind === "order") return { rule: why.reason === "size" ? "sizes" : "shapes", cells: [...block.core, ...why.placed.core] };
+      if (why) return { rule: "alone", cells: block.core };
+    }
+    return placed.length > 0 ? { rule: "chain", cells: [...new Set([...cells, ...placed.flatMap((c) => c.core)])] } : { rule: "no-pair", cells };
+  }
+  for (const piece of analysis.pieces) {
+    if (!analysis.joins(piece)) return { rule: "no-fit", cells: piece.cells };
+  }
+  return null;
 }
 
 /** The most cells that may be chosen of a row with none side by side, choosing only those allowed. */
