@@ -1167,6 +1167,20 @@ svg.with-rooms .grid-frame {
   stroke: var(--trial);
 }
 
+/* ましゅ: the pearls, under the lines that pass them. */
+.pearl {
+  stroke: var(--line);
+  stroke-width: 2;
+}
+
+.pearl.white {
+  fill: #fff;
+}
+
+.pearl.black {
+  fill: var(--line);
+}
+
 /* Hashikake: islands and the bridges between them, over a grid only faint, as islands sit in cells but bridges ignore them. */
 .faint .grid-line {
   opacity: 0.35;

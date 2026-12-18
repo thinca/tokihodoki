@@ -40,11 +40,13 @@ const EDGE_CROSS = 2;
 /**
  * Input for puzzles drawing lines along the edges of cells (1) or marking them as having none (2):
  * dragging from point to point draws lines, a secondary drag marks, and tapping an edge toggles it.
- * With `secondaryAcrossCells`, a secondary drag goes from cell to cell, marking the edges it crosses.
+ * With `secondaryAcrossCells`, a secondary drag goes from cell to cell, marking the edges it crosses;
+ * with `acrossCells`, a primary drag does too, drawing lines across them, for lines joining the
+ * centers of cells.
  */
 export function createEdgeInput<P extends Problem>(
   modes: { primary: string; secondary: string },
-  options: { secondaryAcrossCells?: boolean } = {},
+  options: { secondaryAcrossCells?: boolean; acrossCells?: boolean } = {},
 ): InputHandler<P> {
   let drag: { vertex: number; cell: number; mode: "line" | "erase" | null; action: InputAction; moved: boolean; startEdge: number } | null = null;
 
@@ -64,7 +66,8 @@ export function createEdgeInput<P extends Problem>(
     pointerMove(ctx, pointer) {
       if (!drag) return;
       const { grid } = ctx.problem;
-      if ((drag.action === "secondary" || drag.action === "cycleBack") && options.secondaryAcrossCells) {
+      const secondary = drag.action === "secondary" || drag.action === "cycleBack";
+      if ((secondary && options.secondaryAcrossCells) || options.acrossCells) {
         // Marks go from cell to cell across the edge between them, as auxiliary lines in puzz.link.
         const cell = grid.cellAt(pointer.x, pointer.y);
         if (cell < 0 || cell === drag.cell) return;
@@ -72,11 +75,12 @@ export function createEdgeInput<P extends Problem>(
         drag.cell = cell;
         if (edge === undefined || edge < 0) return;
         drag.moved = true;
-        drag.mode ??= ctx.state.edges[edge] === EDGE_CROSS ? "erase" : "line";
-        ctx.apply([{ layer: "edges", index: edge, value: drag.mode === "erase" ? 0 : EDGE_CROSS }]);
+        const mark = secondary ? EDGE_CROSS : EDGE_LINE;
+        drag.mode ??= ctx.state.edges[edge] === mark ? "erase" : "line";
+        ctx.apply([{ layer: "edges", index: edge, value: drag.mode === "erase" ? 0 : mark }]);
         return;
       }
-      if (drag.action === "secondary" || drag.action === "cycleBack") {
+      if (secondary) {
         const { edge, distance } = grid.nearestEdge(pointer.x, pointer.y);
         if (edge < 0 || distance > 0.3 || edge === drag.startEdge) return;
         drag.moved = true;

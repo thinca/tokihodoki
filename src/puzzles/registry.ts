@@ -2,6 +2,7 @@ import type { Problem, PuzzleDefinition } from "../core/types.ts";
 import { hashi } from "./hashi/index.ts";
 import { heyawake } from "./heyawake/index.ts";
 import { lightUp } from "./lightup/index.ts";
+import { masyu } from "./masyu/index.ts";
 import { nurikabe } from "./nurikabe/index.ts";
 import { shikaku } from "./shikaku/index.ts";
 import { slither } from "./slither/index.ts";
@@ -15,6 +16,7 @@ export const puzzles: PuzzleDefinition<Problem>[] = [
   lightUp as unknown as PuzzleDefinition<Problem>,
   shikaku as unknown as PuzzleDefinition<Problem>,
   hashi as unknown as PuzzleDefinition<Problem>,
+  masyu as unknown as PuzzleDefinition<Problem>,
 ];
 
 export function findPuzzleByPzprId(pid: string): PuzzleDefinition<Problem> | undefined {

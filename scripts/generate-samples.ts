@@ -9,7 +9,7 @@
  * it all; clues the tier does without are removed at the end. In Nurikabe, where each island has
  * its one clue, clues are put or changed so that some solution is left, which may be another.
  *
- *   node scripts/generate-samples.ts <slither|nurikabe|sudoku|heyawake|hashikake> <cols> <rows> <intro|standard|hard> [seed]
+ *   node scripts/generate-samples.ts <slither|nurikabe|sudoku|heyawake|hashikake|masyu> <cols> <rows> <intro|standard|hard> [seed]
  *
  * As is customary, clue positions in slither and sudoku are symmetric under a half turn.
  * The tier is judged by the path the hints lead along (see scripts/grade-puzzles.ts):
@@ -26,6 +26,8 @@ import { hashi } from "../src/puzzles/hashi/index.ts";
 import { BRIDGE as HASHI_BRIDGE, createHashiProblem } from "../src/puzzles/hashi/model.ts";
 import { heyawake } from "../src/puzzles/heyawake/index.ts";
 import { BLACK, WHITE, createHeyawakeProblem, encodeHeyawake, whiteRun, whitesConnected } from "../src/puzzles/heyawake/model.ts";
+import { masyu } from "../src/puzzles/masyu/index.ts";
+import { BLACK as PEARL_BLACK, DOWN, LEFT, LINE as MASYU_LINE, CROSS as MASYU_CROSS, RIGHT, UNKNOWN as MASYU_UNKNOWN, UP, WHITE as PEARL_WHITE, encodeCircles, isLink, linkAt, stepFrom } from "../src/puzzles/masyu/model.ts";
 import { nurikabe } from "../src/puzzles/nurikabe/index.ts";
 import { WHITE as ISLAND } from "../src/puzzles/nurikabe/model.ts";
 import { slither } from "../src/puzzles/slither/index.ts";
@@ -683,6 +685,62 @@ function generateHashi(cols: number, rows: number): string | null {
   return `hashikake/${cols}/${rows}/${encodeNumber16(clues)}`;
 }
 
+/**
+ * ましゅ: the loop is the border of a region grown at random over the corners of the cells, as in
+ * Slitherlink over the cells, kept from touching itself at a cell. Pearls are put where the loop
+ * keeps the rule of one, where the techniques get stuck.
+ */
+function generateMasyu(cols: number, rows: number): string | null {
+  const grid = new Grid(cols, rows);
+  const corners = new Grid(cols - 1, rows - 1);
+  const inside = new Set<number>([Math.floor(random() * corners.cellCount)]);
+  const target = Math.floor(corners.cellCount * 0.45);
+  const cornerOf = (v: number) => {
+    const { r, c } = grid.vertexPosition(v);
+    return corners.cell(r - 1, c - 1);
+  };
+  const lineAt = (set: Set<number>, e: number) => {
+    const [a, b] = grid.edgeVertices[e].map(cornerOf);
+    return (a >= 0 && set.has(a)) !== (b >= 0 && set.has(b));
+  };
+  const crossesItself = (set: Set<number>) =>
+    Array.from({ length: grid.cellCount }, (_, c) => c).some((c) => grid.cellEdges[c].every((e) => isLink(grid, e) && lineAt(set, e)));
+  for (let tries = 0; inside.size < target && tries < corners.cellCount * 50; tries++) {
+    const frontier = [...inside].flatMap((k) => corners.cellNeighbors[k].filter((n) => !inside.has(n)));
+    const k = frontier[Math.floor(random() * frontier.length)];
+    inside.add(k);
+    const outside = new Set<number>();
+    for (let x = 0; x < corners.cellCount; x++) if (!inside.has(x)) outside.add(x);
+    if (!connected(corners, outside, true) || crossesItself(inside)) inside.delete(k);
+  }
+  const intended: BoardState = { cells: new Array(grid.cellCount).fill(0), edges: grid.edgeCells.map((_, e) => (isLink(grid, e) && lineAt(inside, e) ? MASYU_LINE : MASYU_CROSS)), notes: [] };
+  const on = (c: number, side: number) => c >= 0 && linkAt(grid, c, side) >= 0 && intended.edges[linkAt(grid, c, side)] === MASYU_LINE;
+  const pearlOf = (c: number) => {
+    const straight = [[UP, DOWN], [LEFT, RIGHT]].find(([a, b]) => on(c, a) && on(c, b));
+    if (straight) {
+      const [a, b] = straight;
+      return !on(stepFrom(grid, c, a), a) || !on(stepFrom(grid, c, b), b) ? PEARL_WHITE : 0;
+    }
+    const sides = [UP, DOWN, LEFT, RIGHT].filter((s) => on(c, s));
+    return sides.length === 2 && sides.every((s) => on(stepFrom(grid, c, s), s)) ? PEARL_BLACK : 0;
+  };
+  const places = Array.from({ length: grid.cellCount }, (_, c) => c).filter((c) => pearlOf(c) !== 0);
+  const result = setAndMinimize(
+    masyu,
+    {
+      make: (clues) => ({ grid, pearls: clues.map((v) => Math.max(v, 0)) }),
+      read: (_solution, c) => pearlOf(c),
+      undecidedAt: (board, c) => grid.cellEdges[c].some((e) => board.edges[e] === MASYU_UNKNOWN),
+      groups: places.map((c) => [c]),
+    },
+    intended,
+    grid.cellCount,
+  );
+  if (!result) return null;
+  console.error(`hypotheses: [${result.grade.hypotheses}], pearls: ${result.clues.filter((v) => v > 0).length}`);
+  return `mashu/${cols}/${rows}/${encodeCircles(result.clues.map((v) => Math.max(v, 0)))}`;
+}
+
 const [kind, cols, rows] = [process.argv[2], Number(process.argv[3]), Number(process.argv[4])];
 for (;;) {
   const url =
@@ -692,6 +750,8 @@ for (;;) {
         ? generateHeyawake(cols, rows)
         : kind === "hashikake"
           ? generateHashi(cols, rows)
+        : kind === "masyu"
+          ? generateMasyu(cols, rows)
         : kind === "nurikabe" ? generateNurikabe(cols, rows, 7) : generateSudoku(cols);
   if (url) {
     console.log(url);

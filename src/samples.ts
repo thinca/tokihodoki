@@ -26,4 +26,5 @@ export const samples: Sample[] = [
   { name: "橋をかけろ 7×7 (入門)", url: "hashikake/7/7/i2h1m4h6g3h2n2i2m3g3g2g" },
   { name: "橋をかけろ 10×10", url: "hashikake/10/10/h2g3g4g4g1w4k1m4i3g3g3i2q1m3i4g4g6h4g2i1h2i3g" },
   { name: "橋をかけろ 10×10 (難しめ)", url: "hashikake/10/10/p2g4h4h2t1h2g4i2m4h4g6h5i1p2l3g2h3g2i1g2h2g4g" },
+  { name: "ましゅ 6×6 (入門)", url: "mashu/6/6/i90366003000" },
 ];
