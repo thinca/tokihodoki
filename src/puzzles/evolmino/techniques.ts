@@ -765,6 +765,70 @@ const sizeMisfit: EvolminoTechnique = {
   },
 };
 
+const shapeMisfit: EvolminoTechnique = {
+  id: "evolmino.shape-misfit",
+  name: "形の合わない矢印のマス",
+  kind: "rule",
+  lookFor: "矢印のマスのうち、■ を置くと、できるブロックの形が矢印の上のほかのブロックと合わなくなるものを探してみましょう。",
+  description:
+    "矢印の上のブロックは、1 つ前のブロックをそのままずらして ■ を 1 つ加えた形です。そのため、後にあるブロックは、前にあるブロックの形をそのまま含みます。" +
+    "矢印のマスに ■ を置いてできるブロックの形が、後にあるブロックの広がれるマスに収まらなかったり、前にあるブロックの形が、そのブロックの広がれるマスに収まらなかったりすれば、そのマスに ■ は置けません。" +
+    "矢印の上にまだほかのブロックがないときも、ほかのどのマスに ■ を置いても大きさか形が合わなければ、ブロックを 2 つ以上置けないので、そのマスに ■ は置けません。",
+  difficulty: 5,
+  *find(problem, state) {
+    const found = [...misfits(problem, state)];
+    for (const { x, why } of found) {
+      if (why.kind !== "order" || why.reason !== "shape" || !why.next) continue;
+      const { placed, after } = why;
+      yield {
+        techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights(placed.core, "focus"), `枠で囲んだブロックの形と、矢印でそのすぐ${after ? "前" : "後"}のマスに ■ を置いてできるブロックの形を比べてみましょう。`),
+        reasons: [...labeled("A", cellHighlights(placed.core, "reason")), ...cellsBetween(problem, state, x, placed)],
+        changes: setAll([x.cell], EMPTY),
+        guide: `? に ■ を置いてできるブロックの形を、矢印でそのすぐ${after ? "後" : "前"}にあるブロック A と比べてみましょう`,
+        message:
+          `? と A の間の矢印のマスには ■ を置けないので、? に ■ を置くと、そのブロックは A のすぐ${after ? "前" : "次"}のブロックになり、${after ? "そのままずらして ■ を足すと A の形になる" : "A をそのままずらして ■ を足した形になる"}はずです。` +
+          "しかし、大きさが合っても、片方をずらしてもう片方に重ねられる形になりません",
+      };
+    }
+    const ordered = found.flatMap(({ arrow, x, why }) => (why.kind === "order" && why.reason === "shape" && !why.next ? [{ key: `${arrow.arrow}:${why.placed.cell}:${why.after}`, x, placed: why.placed, after: why.after }] : []));
+    for (const group of grouped(ordered)) {
+      const [{ placed, after }] = group;
+      yield {
+        techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights(placed.core, "focus"), `枠で囲んだブロックの形と、矢印でその${after ? "前" : "後"}のマスに ■ を置いてできるブロックの形を比べてみましょう。`),
+        reasons: labeled("A", cellHighlights(placed.core, "reason")),
+        changes: setAll(
+          group.map(({ x }) => x.cell),
+          EMPTY,
+        ),
+        guide: `矢印で後にあるブロックは、前にあるブロックの形をそのまま含みます。? に ■ を置いてできるブロックの形を、矢印でそれより${after ? "後" : "前"}にあるブロック A と比べてみましょう`,
+        message: after
+          ? "矢印で後にあるブロックは、前にあるブロックの形をそのまま含みます。? に ■ を置くと隣の ■ とつながりますが、そのブロックの形は、矢印でそれより後にあるブロック A が広がれるマスに収まりません"
+          : "矢印で後にあるブロックは、前にあるブロックの形をそのまま含みます。? に ■ を置いても、そのブロックが広がれるマスに、矢印でそれより前にあるブロック A の形は収まりません",
+      };
+    }
+    for (const { arrow, x, why } of found) {
+      if (why.kind !== "alone" || !why.others.some((o) => o.reason === "shape")) continue;
+      const others = why.others.filter((o) => o.reason !== "touch");
+      const sized = others.filter((o) => o.reason === "size").map((o) => o.candidate);
+      const shaped = others.filter((o) => o.reason === "shape").map((o) => o.candidate);
+      const letter = sized.length > 0 ? "B" : "A";
+      const cellsOf = (candidates: Candidate[]) => candidates.flatMap((c) => (c.placed ? c.core : [c.cell]));
+      yield {
+        techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights(problem.arrows[arrow.arrow], "focus"), "枠で囲んだ矢印のマスそれぞれについて、■ を置いてできるブロックの大きさと形を考えてみましょう。"),
+        reasons: [...labeled("A", cellHighlights(cellsOf(sized), "reason")), ...labeled(letter, cellHighlights(cellsOf(shaped), "reason"))],
+        changes: setAll([x.cell], EMPTY),
+        guide: `? に ■ を置いてできるブロックの大きさと形を考えて、矢印の上でそのすぐ前やすぐ後に置けるブロックがあるか、${sized.length > 0 ? "A と B" : "A"} で確かめてみましょう`,
+        message:
+          `? に ■ を置くと、${tellBlock(x, others)}になります。矢印の上で続くブロックは、前のブロックをそのままずらして ■ を足した形になるので、すぐ前かすぐ後に、そのようなブロックが必要です。しかし、` +
+          `${sized.length > 0 ? "A では大きさが合わず、" : ""}${letter} では、大きさが合っても、片方をずらしてもう片方に重ねられる形になりません`,
+      };
+    }
+  },
+};
+
 const found = new WeakMap<Analysis, Map<string, Deduction[]>>();
 
 /**
@@ -795,4 +859,5 @@ export const evolminoTechniques: EvolminoTechnique[] = [
   once(closedNext),
   once(outOfReach),
   once(sizeMisfit),
+  once(shapeMisfit),
 ];

@@ -181,6 +181,18 @@ describe("evolmino techniques", () => {
     expect(deduce("evolmino.size-misfit", ["..o..", "x.o..", ".x.x.", "x...x", "....."], ROW)).toEqual(["..o..", "x.o..", ".xxx.", "x...x", "....."]);
   });
 
+  it("leaves empty an arrow cell whose block would not fit in the room of a later block", () => {
+    expect(deduce("evolmino.shape-misfit", ["oo.x.", "o..x.", "...xo", "...x.", "...x."], ROW)).toEqual(["oo.x.", "o..x.", "x..xo", "...x.", "...x."]);
+  });
+
+  it("leaves empty an arrow cell whose block has no room for the shape of an earlier block", () => {
+    expect(deduce("evolmino.shape-misfit", ["...x.", "oo.x.", "ox.x.", "...x.", "...x."], ROW)).toEqual(["...x.", "oo.x.", "ox.xx", "...x.", "...x."]);
+  });
+
+  it("leaves empty an arrow cell whose block no other cell of the arrow matches in size and shape", () => {
+    expect(deduce("evolmino.shape-misfit", ["o.x.x", "o.x..", ".x.x.", "..xxx", "....."], ROW)).toEqual(["o.x.x", "o.x..", "xx.x.", "..xxx", "....."]);
+  });
+
   it("places the block after a closed one where every way holds the same cells", () => {
     expect(deduce("evolmino.closed-next", ["x....", "ox.x.", "oxxo.", "x....", "....."], ROW)).toEqual(["x....", "ox.x.", "oxxox", "x..o.", "....."]);
   });
