@@ -378,7 +378,7 @@ export class App {
   private arrangeToolbar(): void {
     const actions = ["btn-share", "btn-replay", "btn-share-record", "btn-reset", "btn-answer", "btn-advance"].map($);
     if (NARROW_SCREEN.matches) {
-      $("controls").insertBefore($("btn-hint"), $("btn-more"));
+      $("controls").insertBefore($("btn-hint"), $("more-menu"));
       $("more-menu").append(...["btn-reset", "btn-share", "btn-replay", "btn-share-record", "btn-check", "btn-mistakes", "btn-answer", "btn-advance"].map($));
     } else {
       $("help").append($("btn-check"), $("btn-mistakes"), $("btn-hint"));
@@ -439,7 +439,7 @@ export class App {
     $("btn-mistakes").addEventListener("click", () => this.checkMistakes());
     $("btn-answer").addEventListener("click", () => this.showAnswer());
     $("btn-advance").addEventListener("click", () => (this.advancing ? this.stopAdvancing() : this.advanceByHints()));
-    $("btn-hint").addEventListener("click", () => this.hintAction().run?.());
+    $("btn-hint").addEventListener("click", () => this.pressHint());
     $("btn-trial").addEventListener("click", () => this.trialAction((h) => h.enterTrial()));
     $("btn-trial-further").addEventListener("click", () => this.trialAction((h) => h.enterTrial()));
     $("btn-trial-accept").addEventListener("click", () => this.trialAction((h) => h.acceptTrial()));
@@ -1182,6 +1182,21 @@ export class App {
       });
     }
     this.withGesture(() => this.applyChanges(changes));
+  }
+
+  /**
+   * On a narrow screen the hint button sits in the bar among the buttons used while solving, so the
+   * first hint on a puzzle asks first, for a player solving it without hints.
+   */
+  private pressHint(): void {
+    const run = this.hintAction().run;
+    if (!run) return;
+    const firstHint = !this.hint && !this.notice?.board && !this.session?.history.record.moves.some((move) => move.kind === "hint");
+    if (!NARROW_SCREEN.matches || !firstHint) return run();
+    const dialog = $("confirm-hint") as HTMLDialogElement;
+    dialog.returnValue = "";
+    dialog.addEventListener("close", () => dialog.returnValue === "show" && run(), { once: true });
+    dialog.showModal();
   }
 
   private nextHint(): void {

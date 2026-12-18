@@ -912,15 +912,23 @@ p.technique-source {
     padding-bottom: calc(var(--controls-height, 0px) + 0.5rem);
   }
 
-  /* Stretched to the height of the other buttons; its own padding and larger text would make the row taller. */
+  /* As wide as the trial button and kept apart from it by the menu button, so that a tap meant for
+     it does not open a hint, yet wide enough for its longest label on one line. Stretched to the
+     height of the other buttons; its own padding and larger text would make the row taller. */
   #controls .hint-button {
-    order: 0;
+    order: 2;
     flex: 1 1 0;
+    min-width: calc(6em + 1rem);
     padding-block: 0;
+    white-space: nowrap;
+  }
+
+  #btn-trial {
+    flex: 1 1 0;
   }
 
   #btn-more {
-    order: 2;
+    order: 1;
   }
 
   /* Their buttons are in the bar and its menu instead. */
