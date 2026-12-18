@@ -416,7 +416,9 @@ impl Hashi {
     }
 }
 
-/// facts: [[link], the islands of the group]
+/// facts: [[link], the islands of the group, [1] when bridges do not join them all yet]; first the
+/// groups joined by bridges, then the islands that only one link joins to the rest, the fewer of
+/// its two sides.
 fn only_exit(p: &Hashi, s: &State) -> Vec<Raw> {
     let e = &s.edges;
     let group = p.drawn_groups(e);
@@ -424,9 +426,10 @@ fn only_exit(p: &Hashi, s: &State) -> Vec<Raw> {
         return vec![];
     }
     let count = group.iter().max().map_or(0, |&g| g + 1);
+    let most: Vec<i32> = (0..p.links.len()).map(|l| p.most(e, l)).collect();
     let mut found = Vec::new();
     for g in 0..count {
-        let exits: Vec<usize> = (0..p.links.len()).filter(|&l| (group[p.links[l].from] == g) != (group[p.links[l].to] == g) && p.most(e, l) > 0).collect();
+        let exits: Vec<usize> = (0..p.links.len()).filter(|&l| (group[p.links[l].from] == g) != (group[p.links[l].to] == g) && most[l] > 0).collect();
         if exits.len() != 1 || e[first(exits[0])] != UNKNOWN {
             continue;
         }
@@ -434,7 +437,24 @@ fn only_exit(p: &Hashi, s: &State) -> Vec<Raw> {
         found.push(Raw {
             changes: vec![edge(first(exits[0]), BRIDGE)],
             reasons: p.decided(e, p.links_among(&islands)),
-            facts: vec![vec![exits[0] as i32], ints(&islands)],
+            facts: vec![vec![exits[0] as i32], ints(&islands), vec![]],
+        });
+    }
+    for l in 0..p.links.len() {
+        if e[first(l)] != UNKNOWN || most[l] == 0 || found.iter().any(|d| d.facts[0][0] == l as i32) {
+            continue;
+        }
+        let side = p.groups(|x| x != l && most[x] > 0);
+        let Link { from, to } = p.links[l];
+        if side[from] == side[to] {
+            continue;
+        }
+        let (near, far) = (members(&side, &[side[from]]), members(&side, &[side[to]]));
+        let islands = if far.len() < near.len() { far } else { near };
+        found.push(Raw {
+            changes: vec![edge(first(l), BRIDGE)],
+            reasons: p.decided(e, p.links_among(&islands)),
+            facts: vec![vec![l as i32], ints(&islands), vec![1]],
         });
     }
     found

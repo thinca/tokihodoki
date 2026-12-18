@@ -648,3 +648,17 @@ it("takes bridges too few to join the groups of islands for a contradiction", ()
   state.edges[secondOf(middle)] = BRIDGE;
   expect(def.findContradiction(problem, state)?.message).toBe("残りの橋は 5 本しかなく、7 個に分かれた島のまとまりをひとつながりにできません。");
 });
+
+it("gives a bridge to the only link joining islands to the rest before bridges join them", () => {
+  const def = findPuzzleByPzprId("hashikake")!;
+  const technique = def.techniques.find((t) => t.id === "hashi.only-exit")!;
+  const { problem, link } = boardOf(["2.2....", ".......", "2.3.3.2", ".......", "....2.2"]);
+  const found = [...technique.find(problem, def.createState(problem))];
+  expect(found.map((d) => d.changes)).toEqual([[{ layer: "edges", index: firstOf(link([2, 2], [2, 4])), value: BRIDGE }]]);
+  expect(found[0].message).toBe("A の島の集まりをほかの島とつなげられるのは ? だけです");
+  expect(found[0].pointers?.map((pointer) => pointer.message)).toEqual([
+    "盤面の一部の島の集まりのうち、その外の島へ橋を伸ばせる方向が 1 つしかないものを探してみましょう。",
+    "枠で囲んだ島の集まりから、ほかの島へ橋を伸ばせる方向を探してみましょう。",
+  ]);
+  expect(found[0].reasons.filter((h) => h.label === "A").map((h) => h.index)).toEqual([0, 2, 14, 16]);
+});

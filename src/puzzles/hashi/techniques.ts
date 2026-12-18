@@ -161,15 +161,20 @@ const onlyExit = compiled(
     lookFor: "橋でつながった島のまとまりのうち、ほかの島へ橋を伸ばせる方向が 1 つしかないものを探してみましょう。",
     description:
       "すべての島は、橋でひとつながりにならなければいけません。" +
-      "橋でつながった島のまとまり（1 つの島だけでも）から、ほかの島へ橋をかけられる方向が 1 つしかないなら、そこに橋をかけるしかありません。",
+      "橋でつながった島のまとまり（1 つの島だけでも）から、ほかの島へ橋をかけられる方向が 1 つしかないなら、そこに橋をかけるしかありません。" +
+      "まだ橋でつながっていない島の集まりでも、そこから外の島へ橋をかけられる方向が 1 つしかないなら同じです。",
     difficulty: 3,
   },
   (problem, raw, lookFor) => {
-    const [, members] = raw.facts;
+    const [, members, [apart]] = raw.facts;
     const single = members.length === 1;
-    const what = single ? "A の島" : "A の島のまとまり";
+    const what = single ? "A の島" : apart ? "A の島の集まり" : "A の島のまとまり";
     return {
-      pointers: pointTo(lookFor, islandHighlights(problem, members, "focus"), `枠で囲んだ${single ? "島" : "島のまとまり"}から、ほかの島へ橋を伸ばせる方向を探してみましょう。`),
+      pointers: pointTo(
+        apart ? "盤面の一部の島の集まりのうち、その外の島へ橋を伸ばせる方向が 1 つしかないものを探してみましょう。" : lookFor,
+        islandHighlights(problem, members, "focus"),
+        `枠で囲んだ${single ? "島" : apart ? "島の集まり" : "島のまとまり"}から、ほかの島へ橋を伸ばせる方向を探してみましょう。`,
+      ),
       reasons: [...labeled("A", islandHighlights(problem, members, "reason")), ...reasonsOf(raw)],
       guide: `${what}から、? のほかにほかの島へ橋を伸ばせる方向があるか考えてみましょう`,
       message: `${what}をほかの島とつなげられるのは ? だけです`,
