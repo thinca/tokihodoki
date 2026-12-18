@@ -1,5 +1,5 @@
 import { Grid } from "../../core/grid.ts";
-import type { BoardState, Change, Side, Technique, TechniqueExample } from "../../core/types.ts";
+import type { BoardState, Change, Deduction, Side, Technique, TechniqueExample } from "../../core/types.ts";
 import { cellHighlights, labeled, pointTo } from "../common.ts";
 import { EMPTY, MAY_SQUARE, SQUARE, UNKNOWN, blocksOf, connected, createEvolminoProblem, masksOf, type Block, type EvolminoProblem } from "./model.ts";
 import { mostApart } from "./rules.ts";
@@ -57,18 +57,19 @@ const oneAnchor: EvolminoTechnique = {
   *find(problem, state) {
     const { blocks, blockOf } = blocksOn(problem, state);
     const anchored = blocks.flatMap((block, b) => (block.anchors.length === 1 ? [b] : []));
+    // Both kinds are told in the same words, as those following one move make one hint.
+    const deduction = (anchored: number[], cells: number[]): Deduction => ({
+      techniqueId: this.id,
+      pointers: pointTo(this.lookFor, cellHighlights(anchored, "focus"), "枠で囲んだブロックのまわりで、■ を置くとほかの矢印のマスとつながるマスを探してみましょう。"),
+      reasons: labeled("A", cellHighlights(anchored, "reason")),
+      changes: setAll(cells, EMPTY),
+      guide: "矢印のマスを含むブロック A の隣の ? に ■ を置くと、A に矢印のマスがもう 1 つつながらないか考えてみましょう",
+      message: "? に ■ を置くと、矢印のマスを含むブロック A に矢印のマスがもう 1 つつながって、1 つのブロックに矢印のマスが 2 つ入ってしまいます",
+    });
     for (const b of anchored) {
       const block = blocks[b];
       const cells = around(problem, block.cells).filter((m) => undecided(state, m) && problem.arrowOf[m] >= 0);
-      if (cells.length === 0) continue;
-      yield {
-        techniqueId: this.id,
-        pointers: pointTo(this.lookFor, cellHighlights(block.cells, "focus"), "枠で囲んだブロックの隣にある矢印のマスを見てみましょう。"),
-        reasons: labeled("A", cellHighlights(block.cells, "reason")),
-        changes: setAll(cells, EMPTY),
-        guide: "矢印のマスを含むブロック A の隣にある、矢印のマス ? に ■ を置けるか考えてみましょう",
-        message: "? は矢印のマスなので、■ を置くと A とつながって、1 つのブロックに矢印のマスが 2 つ入ってしまいます",
-      };
+      if (cells.length > 0) yield deduction(block.cells, cells);
     }
     for (const b of anchored) {
       const block = blocks[b];
@@ -81,16 +82,7 @@ const oneAnchor: EvolminoTechnique = {
           between.set(other, [...new Set([...(between.get(other) ?? []), m])]);
         }
       }
-      for (const [other, cells] of between) {
-        yield {
-          techniqueId: this.id,
-          pointers: pointTo(this.lookFor, cellHighlights([...block.cells, ...blocks[other].cells], "focus"), "枠で囲んだ 2 つのブロックの間を見てみましょう。"),
-          reasons: [...labeled("A", cellHighlights(block.cells, "reason")), ...labeled("B", cellHighlights(blocks[other].cells, "reason"))],
-          changes: setAll(cells, EMPTY),
-          guide: "矢印のマスを含むブロック A と B の間の ? に ■ を置けるか考えてみましょう",
-          message: "? に ■ を置くと A と B がつながって、1 つのブロックに矢印のマスが 2 つ入ってしまいます",
-        };
-      }
+      for (const [other, cells] of between) yield deduction([...block.cells, ...blocks[other].cells], cells);
     }
   },
 };
