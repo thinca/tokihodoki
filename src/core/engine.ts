@@ -272,7 +272,7 @@ export function findHypothesis<P extends Problem>(
   const deadline = performance.now() + (options.timeLimitMs ?? 3000);
   const candidates = def.assumptionCandidates(problem, state);
   for (const nested of [false, true]) {
-    const choice = new HypothesisChoice(options);
+    const choice = new HypothesisChoice(options, nested);
     let late = false;
     for (let i = 0; i < candidates.length && !choice.settled && !late; i++) {
       choice.add(i, assessAssumption(def, problem, state, candidates[i], choice.maxSteps, nested));
@@ -428,7 +428,8 @@ export function tryAssumption<P extends Problem>(
  * Chooses among the hypotheses of the candidates as trying them all in order would: the earliest
  * that is at most `slack` steps longer than the shortest. Candidates come in the order a player
  * would look at them, which is worth a few more steps but not many. The candidates may be tried
- * in any order, as by several workers at once.
+ * in any order, as by several workers at once. Of assumptions read one level deeper (`nested`),
+ * the earliest is chosen whatever its length, as each takes long to try and none reads quickly.
  */
 export class HypothesisChoice {
   private readonly maxStepsAtMost: number;
@@ -436,9 +437,9 @@ export class HypothesisChoice {
   private readonly tried: (Assessment | null)[] = [];
   private inOrder = 0;
 
-  constructor(options: HypothesisOptions = {}) {
+  constructor(options: HypothesisOptions = {}, nested = false) {
     this.maxStepsAtMost = options.maxSteps ?? 300;
-    this.slack = options.slack ?? 2;
+    this.slack = nested ? Infinity : (options.slack ?? 2);
   }
 
   /** Deductions to follow when trying a candidate: one longer than this is never chosen. */

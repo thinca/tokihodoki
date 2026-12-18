@@ -36,6 +36,16 @@ describe("HypothesisChoice", () => {
     expect(choose([12, 2], [1])).toEqual({ best: 1, settled: false });
   });
 
+  it("chooses the earliest of the assumptions read one level deeper, whatever their lengths", () => {
+    const choice = new HypothesisChoice({ slack: 2 }, true);
+    choice.add(1, hypothesis(40));
+    expect(choice.settled).toBe(false);
+    choice.add(0, null);
+    expect(choice.settled).toBe(true);
+    choice.add(2, hypothesis(3));
+    expect(choice.best?.steps).toBe(40);
+  });
+
   it("follows deductions only as far as one still chosen could take", () => {
     const choice = new HypothesisChoice({ slack: 2, maxSteps: 300 });
     expect(choice.maxSteps).toBe(300);

@@ -89,7 +89,7 @@ export class HintSearch {
    * candidate when done with one. Candidates are no longer taken after the time limit.
    */
   private tryCandidates(url: PzprUrl, state: BoardState, candidates: AssumptionCandidate[], deadline: number, nested: boolean): Promise<Assessment | null> {
-    const choice = new HypothesisChoice();
+    const choice = new HypothesisChoice({}, nested);
     let next = 0;
     let running = 0;
     let finished = false;
