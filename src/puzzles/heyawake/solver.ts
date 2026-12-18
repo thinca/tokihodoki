@@ -12,7 +12,7 @@ import { BLACK, WHITE, type HeyawakeProblem } from "./model.ts";
  */
 export function solveHeyawake(problem: HeyawakeProblem, initial: BoardState, timeLimitMs: number): SolveResult {
   const deadline = performance.now() + timeLimitMs;
-  const { grid, rooms, roomOf } = problem;
+  const { grid, rooms, borderEdges } = problem;
   const solver = new SatSolver();
   for (let c = 0; c < grid.cellCount; c++) solver.newVariable();
   const cells = Array.from({ length: grid.cellCount }, (_, c) => c);
@@ -32,7 +32,7 @@ export function solveHeyawake(problem: HeyawakeProblem, initial: BoardState, tim
     ...Array.from({ length: grid.cols }, (_, c) => Array.from({ length: grid.rows }, (_, r) => grid.cell(r, c))),
   ];
   for (const line of lines) {
-    const borders = line.slice(0, -1).flatMap((c, i) => (roomOf[c] === roomOf[line[i + 1]] ? [] : [i]));
+    const borders = line.slice(0, -1).flatMap((c, i) => (borderEdges.has(grid.edgeBetween(c, line[i + 1])) ? [i] : []));
     for (let k = 0; k + 1 < borders.length; k++) {
       solver.addClause(line.slice(borders[k], borders[k + 1] + 2).map(positive));
     }

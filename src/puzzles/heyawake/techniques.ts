@@ -715,7 +715,7 @@ function settlingCases(
 
 /** The white cells in line with two of `cells` that would run through three rooms with them white. */
 function runWhites(problem: HeyawakeProblem, state: BoardState, cells: number[]): number[] {
-  const { grid, roomOf } = problem;
+  const { grid, borderEdges } = problem;
   const whites = new Set<number>();
   for (const horizontal of [true, false]) {
     const lines = horizontal ? grid.rows : grid.cols;
@@ -732,7 +732,7 @@ function runWhites(problem: HeyawakeProblem, state: BoardState, cells: number[])
         while (white(from - 1)) from--;
         let to = j;
         while (white(to + 1)) to++;
-        const borders = Array.from({ length: to - from }, (_, k) => from + k).filter((k) => roomOf[line[k]] !== roomOf[line[k + 1]]);
+        const borders = Array.from({ length: to - from }, (_, k) => from + k).filter((k) => borderEdges.has(grid.edgeBetween(line[k], line[k + 1])));
         if (borders.length < 2) continue;
         const span = line.slice(Math.min(i, borders[0]), Math.max(j, borders[borders.length - 1] + 1) + 1);
         for (const c of span) if (state.cells[c] === WHITE) whites.add(c);
