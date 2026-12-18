@@ -1181,6 +1181,11 @@ svg.with-rooms .grid-frame {
   fill: var(--line);
 }
 
+/* ヤジリン: a clue holds an arrow and a number side by side. */
+.clue.arrow-clue {
+  font-size: 20px;
+}
+
 /* Hashikake: islands and the bridges between them, over a grid only faint, as islands sit in cells but bridges ignore them. */
 .faint .grid-line {
   opacity: 0.35;

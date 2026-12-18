@@ -9,7 +9,7 @@
  * it all; clues the tier does without are removed at the end. In Nurikabe, where each island has
  * its one clue, clues are put or changed so that some solution is left, which may be another.
  *
- *   node scripts/generate-samples.ts <slither|nurikabe|sudoku|heyawake|hashikake|masyu> <cols> <rows> <intro|standard|hard> [seed]
+ *   node scripts/generate-samples.ts <slither|nurikabe|sudoku|heyawake|hashikake|masyu|yajilin> <cols> <rows> <intro|standard|hard> [seed]
  *
  * As is customary, clue positions in slither and sudoku are symmetric under a half turn.
  * The tier is judged by the path the hints lead along (see scripts/grade-puzzles.ts):
@@ -29,6 +29,8 @@ import { BLACK, WHITE, createHeyawakeProblem, encodeHeyawake, whiteRun, whitesCo
 import { masyu } from "../src/puzzles/masyu/index.ts";
 import { BLACK as PEARL_BLACK, DOWN, LEFT, LINE as MASYU_LINE, CROSS as MASYU_CROSS, RIGHT, UNKNOWN as MASYU_UNKNOWN, UP, WHITE as PEARL_WHITE, encodeCircles, isLink, linkAt, stepFrom } from "../src/puzzles/masyu/model.ts";
 import { nurikabe } from "../src/puzzles/nurikabe/index.ts";
+import { yajilin } from "../src/puzzles/yajilin/index.ts";
+import { BLACK as YAJILIN_BLACK, cellsSeen, encodeArrowNumbers, type Clue } from "../src/puzzles/yajilin/model.ts";
 import { WHITE as ISLAND } from "../src/puzzles/nurikabe/model.ts";
 import { slither } from "../src/puzzles/slither/index.ts";
 import { CROSS, LINE, UNKNOWN as UNKNOWN_EDGE } from "../src/puzzles/slither/model.ts";
@@ -741,6 +743,74 @@ function generateMasyu(cols: number, rows: number): string | null {
   return `mashu/${cols}/${rows}/${encodeCircles(result.clues.map((v) => Math.max(v, 0)))}`;
 }
 
+/**
+ * ヤジリン: the loop is grown as in Masyu, the cells it leaves out shaded where they touch no
+ * shaded cell and given clues elsewhere, each arrow pointing a random way. While another solution
+ * remains, a shaded cell it differs on becomes a clue.
+ */
+function generateYajilin(cols: number, rows: number): string | null {
+  const grid = new Grid(cols, rows);
+  const corners = new Grid(cols - 1, rows - 1);
+  const inside = new Set<number>([Math.floor(random() * corners.cellCount)]);
+  const target = Math.floor(corners.cellCount * 0.5);
+  const cornerOf = (v: number) => {
+    const { r, c } = grid.vertexPosition(v);
+    return corners.cell(r - 1, c - 1);
+  };
+  const lineAt = (set: Set<number>, e: number) => {
+    const [a, b] = grid.edgeVertices[e].map(cornerOf);
+    return (a >= 0 && set.has(a)) !== (b >= 0 && set.has(b));
+  };
+  const linesOf = (set: Set<number>, c: number) => grid.cellEdges[c].filter((e) => isLink(grid, e) && lineAt(set, e)).length;
+  for (let tries = 0; inside.size < target && tries < corners.cellCount * 50; tries++) {
+    const frontier = [...inside].flatMap((k) => corners.cellNeighbors[k].filter((n) => !inside.has(n)));
+    const k = frontier[Math.floor(random() * frontier.length)];
+    inside.add(k);
+    const outside = new Set<number>();
+    for (let x = 0; x < corners.cellCount; x++) if (!inside.has(x)) outside.add(x);
+    if (!connected(corners, outside, true) || Array.from({ length: grid.cellCount }, (_, c) => linesOf(inside, c)).some((n) => n === 4)) inside.delete(k);
+  }
+  const off = shuffle(Array.from({ length: grid.cellCount }, (_, c) => c).filter((c) => linesOf(inside, c) === 0));
+  const black = new Set<number>();
+  for (const c of off) if (grid.cellNeighbors[c].every((n) => !black.has(n))) black.add(c);
+  const directions = new Map<number, number>();
+  const pickDirection = (c: number) => shuffle([UP, DOWN, LEFT, RIGHT]).find((d) => cellsSeen(grid, c, d).length > 0)!;
+  for (const c of off) if (!black.has(c)) directions.set(c, pickDirection(c));
+  const make = () => {
+    const clues = Array.from({ length: grid.cellCount }, (_, c): Clue | null =>
+      directions.has(c) ? { direction: directions.get(c)!, count: cellsSeen(grid, c, directions.get(c)!).filter((x) => black.has(x)).length } : null,
+    );
+    return { grid, clues };
+  };
+  for (let round = 0; round < grid.cellCount; round++) {
+    const problem = make();
+    const answer = yajilin.solveAnswer(problem, yajilin.createState(problem), 10000);
+    if (answer.status === "solved") {
+      const g = gradeForTier(yajilin, problem);
+      if (!meetsTier(yajilin, g, tier)) {
+        console.error(`not in the tier: ${g.solved ? `hypotheses [${g.hypotheses}]` : "unsolved"}`);
+        const shaded = [...black];
+        if (shaded.length === 0) return null;
+        const c = shaded[Math.floor(random() * shaded.length)];
+        black.delete(c);
+        directions.set(c, pickDirection(c));
+        continue;
+      }
+      console.error(`hypotheses: [${g.hypotheses}], clues: ${directions.size}, black: ${black.size}`);
+      return `yajilin/${cols}/${rows}/${encodeArrowNumbers(problem.clues)}`;
+    }
+    if (answer.status !== "multiple" || !answer.other) return null;
+    const other = answer.other;
+    const differing = [...black].filter((c) => other.cells[c] !== YAJILIN_BLACK);
+    const choices = differing.length > 0 ? differing : [...black];
+    if (choices.length === 0) return null;
+    const c = choices[Math.floor(random() * choices.length)];
+    black.delete(c);
+    directions.set(c, pickDirection(c));
+  }
+  return null;
+}
+
 const [kind, cols, rows] = [process.argv[2], Number(process.argv[3]), Number(process.argv[4])];
 for (;;) {
   const url =
@@ -752,6 +822,8 @@ for (;;) {
           ? generateHashi(cols, rows)
         : kind === "masyu"
           ? generateMasyu(cols, rows)
+        : kind === "yajilin"
+          ? generateYajilin(cols, rows)
         : kind === "nurikabe" ? generateNurikabe(cols, rows, 7) : generateSudoku(cols);
   if (url) {
     console.log(url);

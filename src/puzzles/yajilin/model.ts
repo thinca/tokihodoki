@@ -1,0 +1,98 @@
+import type { Grid } from "../../core/grid.ts";
+import type { BoardState, Problem } from "../../core/types.ts";
+import { DOWN, LEFT, LINE, RIGHT, UP, linkAt, stepFrom } from "../center-lines.ts";
+
+export const UNKNOWN = 0;
+export const BLACK = 1;
+export const WHITE = 2;
+
+export interface Clue {
+  /** UP, DOWN, LEFT or RIGHT, or -1 for none. */
+  direction: number;
+  /** The black cells in that direction, -1 for "?", or -2 for a clue cell without a number. */
+  count: number;
+}
+
+export interface YajilinProblem extends Problem {
+  /** Per cell: its clue, or null. */
+  clues: (Clue | null)[];
+}
+
+/** pzprjs directions 1-4 are up, down, left and right, 0 none. */
+const FROM_PZPR = [-1, UP, DOWN, LEFT, RIGHT];
+const TO_PZPR = new Map([
+  [-1, 0],
+  [UP, 1],
+  [DOWN, 2],
+  [LEFT, 3],
+  [RIGHT, 4],
+]);
+
+/**
+ * pzprjs `decodeArrowNumber16`: per clue a direction digit and its number in one to three hex
+ * digits ("0"-"4" then one digit or "." for "?", "5"-"9" then two, "-" then a direction and
+ * three), "+" for a clue cell without a number, and runs of cells without a clue as letters.
+ */
+export function decodeArrowNumbers(body: string, cellCount: number): (Clue | null)[] {
+  const clues: (Clue | null)[] = new Array(cellCount).fill(null);
+  let c = 0;
+  for (let i = 0; i < body.length && c < cellCount; i++) {
+    const ch = body[i];
+    if (ch === "+") clues[c] = { direction: -1, count: -2 };
+    else if (ch >= "0" && ch <= "4") {
+      const next = body[i + 1];
+      clues[c] = { direction: FROM_PZPR[parseInt(ch, 16)], count: next === "." ? -1 : parseInt(next, 16) };
+      i++;
+    } else if (ch >= "5" && ch <= "9") {
+      clues[c] = { direction: FROM_PZPR[parseInt(ch, 16) - 5], count: parseInt(body.substr(i + 1, 2), 16) };
+      i += 2;
+    } else if (ch === "-") {
+      clues[c] = { direction: FROM_PZPR[parseInt(body[i + 1], 16)], count: parseInt(body.substr(i + 2, 3), 16) };
+      i += 4;
+    } else if (ch >= "a" && ch <= "z") c += parseInt(ch, 36) - 10;
+    c++;
+  }
+  return clues;
+}
+
+export function encodeArrowNumbers(clues: (Clue | null)[]): string {
+  let body = "";
+  let gap = 0;
+  const flush = () => {
+    while (gap > 0) {
+      const n = Math.min(gap, 26);
+      body += (n + 9).toString(36);
+      gap -= n;
+    }
+  };
+  for (const clue of clues) {
+    if (!clue) {
+      gap++;
+      continue;
+    }
+    flush();
+    const d = TO_PZPR.get(clue.direction)!;
+    if (clue.count === -2) body += "+";
+    else if (clue.count < 0) body += `${d}.`;
+    else if (clue.count < 16) body += `${d}${clue.count.toString(16)}`;
+    else if (clue.count < 256) body += `${d + 5}${clue.count.toString(16).padStart(2, "0")}`;
+    else body += `-${d}${clue.count.toString(16).padStart(3, "0")}`;
+  }
+  flush();
+  return body;
+}
+
+/** The cells from the clue on in its direction, to the border. */
+export function cellsSeen(grid: Grid, cell: number, direction: number): number[] {
+  const cells: number[] = [];
+  for (let c = stepFrom(grid, cell, direction); c >= 0; c = stepFrom(grid, c, direction)) cells.push(c);
+  return cells;
+}
+
+/** Whether the loop passes the cell, as it is marked white or a line reaches it. */
+export function onLoop(problem: YajilinProblem, state: BoardState, cell: number): boolean {
+  return state.cells[cell] === WHITE || [UP, DOWN, LEFT, RIGHT].some((s) => {
+    const e = linkAt(problem.grid, cell, s);
+    return e >= 0 && state.edges[e] === LINE;
+  });
+}

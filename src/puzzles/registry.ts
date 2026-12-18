@@ -7,6 +7,7 @@ import { nurikabe } from "./nurikabe/index.ts";
 import { shikaku } from "./shikaku/index.ts";
 import { slither } from "./slither/index.ts";
 import { sudoku } from "./sudoku/index.ts";
+import { yajilin } from "./yajilin/index.ts";
 
 export const puzzles: PuzzleDefinition<Problem>[] = [
   slither as unknown as PuzzleDefinition<Problem>,
@@ -17,6 +18,7 @@ export const puzzles: PuzzleDefinition<Problem>[] = [
   shikaku as unknown as PuzzleDefinition<Problem>,
   hashi as unknown as PuzzleDefinition<Problem>,
   masyu as unknown as PuzzleDefinition<Problem>,
+  yajilin as unknown as PuzzleDefinition<Problem>,
 ];
 
 export function findPuzzleByPzprId(pid: string): PuzzleDefinition<Problem> | undefined {
