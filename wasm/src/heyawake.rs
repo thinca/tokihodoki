@@ -39,9 +39,31 @@ pub struct Heyawake {
     border: Vec<bool>,
     lines: Vec<Line>,
     line_of: [Vec<usize>; 2],
+    /// The cells along the edges of the board in order around it, where the black cells can be
+    /// counted against the pairs of cells side by side: every room has a number, and no cell
+    /// lies on two opposite edges. Empty otherwise.
+    rim: Vec<usize>,
 }
 
 type Pair = (usize, usize);
+
+/// How the pairs of cells side by side are shared out on a board whose black cells are counted:
+/// all of them, the white cells of the answer, which joined as one take a pair less than there
+/// are of them, and the fewest pairs the black cells hold, with those left to place lying along
+/// the edges as far as they can. A black cell holds the pairs at its sides alone, as no two are
+/// side by side: 2 in a corner, 3 along an edge, 4 inside.
+struct Adjacency {
+    all: i32,
+    whites: i32,
+    held: i32,
+}
+
+impl Adjacency {
+    /// The most pairs the black cells may hold.
+    fn room(&self) -> i32 {
+        self.all - (self.whites - 1)
+    }
+}
 
 /// A way to place black cells that breaks a rule beyond the room: 0 for white cells through three
 /// rooms, 1 for white cells cut apart, with where: the white run, or the black cells cutting.
@@ -228,7 +250,14 @@ impl Heyawake {
         for c in 0..cols {
             add(1, (0..rows).map(|r| r * cols + c).collect(), &mut lines);
         }
-        Heyawake { grid, rooms, room_of: room_of.into_iter().map(|r| r as usize).collect(), border, lines, line_of }
+        let mut rim = Vec::new();
+        if rows >= 3 && cols >= 3 && clues.iter().all(|&clue| clue >= 0) {
+            rim.extend(0..cols);
+            rim.extend((1..rows).map(|r| r * cols + cols - 1));
+            rim.extend((0..cols - 1).rev().map(|c| (rows - 1) * cols + c));
+            rim.extend((1..rows - 1).rev().map(|r| r * cols));
+        }
+        Heyawake { grid, rooms, room_of: room_of.into_iter().map(|r| r as usize).collect(), border, lines, line_of, rim }
     }
 
     fn neighbors(&self, c: usize) -> &[usize] {
@@ -268,13 +297,73 @@ impl Heyawake {
         cells.iter().copied().filter(|&c| s[c] == UNKNOWN).collect()
     }
 
+    fn is_open(&self, s: &[u8], c: usize) -> bool {
+        s[c] == UNKNOWN && self.neighbors(c).iter().all(|&n| s[n] != BLACK)
+    }
+
     /// Undecided cells of `cells` that no black cell touches.
     fn open_cells(&self, s: &[u8], cells: &[usize]) -> Vec<usize> {
-        cells.iter().copied().filter(|&c| s[c] == UNKNOWN && self.neighbors(c).iter().all(|&n| s[n] != BLACK)).collect()
+        cells.iter().copied().filter(|&c| self.is_open(s, c)).collect()
     }
 
     fn need(&self, s: &[u8], room: usize) -> i32 {
         self.rooms[room].clue - Self::count_in(s, &self.rooms[room].cells, BLACK) as i32
+    }
+
+    /// The most pairs the black cells left to place spare by lying on open cells of the rim,
+    /// `limit` of them at most and no two side by side: a cell holds a pair less for each edge of
+    /// the board it lies on.
+    fn most_spared(&self, open: &[bool], limit: usize) -> i32 {
+        let limit = limit.min(self.rim.len() / 2);
+        let spare = |i: usize| 4 - self.neighbors(self.rim[i]).len() as i32;
+        let mut most = 0;
+        // The rim closes on itself, so its first cell is tried both left out and taken.
+        for first in [false, true] {
+            if first && !(open[0] && limit > 0) {
+                continue;
+            }
+            // The most spared with k cells taken so far, the last cell left out or taken; -1 for
+            // no way.
+            let mut out = vec![-1; limit + 1];
+            let mut taken = vec![-1; limit + 1];
+            if first {
+                taken[1] = spare(0);
+            } else {
+                out[0] = 0;
+            }
+            for i in 1..self.rim.len() {
+                let free = open[i] && !(first && i + 1 == self.rim.len());
+                for k in (0..=limit).rev() {
+                    let before = out[k].max(taken[k]);
+                    taken[k] = if free && k > 0 && out[k - 1] >= 0 { out[k - 1] + spare(i) } else { -1 };
+                    out[k] = before;
+                }
+            }
+            most = most.max(*out.iter().chain(&taken).max().unwrap());
+        }
+        most
+    }
+
+    /// `None` where the black cells cannot be counted, or a room holds more than its number.
+    fn adjacency(&self, s: &[u8]) -> Option<Adjacency> {
+        if self.rim.is_empty() {
+            return None;
+        }
+        let mut left = 0;
+        for room in 0..self.rooms.len() {
+            let need = self.need(s, room);
+            if need < 0 {
+                return None;
+            }
+            left += need;
+        }
+        let n = self.grid.cell_count;
+        let held: usize = (0..n).filter(|&c| s[c] == BLACK).map(|c| self.neighbors(c).len()).sum();
+        let open: Vec<bool> = self.rim.iter().map(|&c| self.is_open(s, c)).collect();
+        let spared = self.most_spared(&open, left as usize);
+        let blacks: i32 = self.rooms.iter().map(|room| room.clue).sum();
+        let (rows, cols) = (self.grid.rows as i32, self.grid.cols as i32);
+        Some(Adjacency { all: rows * (cols - 1) + cols * (rows - 1), whites: n as i32 - blacks, held: held as i32 + 4 * left - spared })
     }
 
     /// `whiteRun`: the white cells straight through `cell`, taken as white, and the borders crossed.
@@ -1456,6 +1545,9 @@ impl Heyawake {
         if let Some((pairs, (a, b))) = self.wall_of_pairs(s, None, None) {
             return Some(vec![vec![5], self.named_pairs(s, &pairs), vec![a as i32, b as i32]]);
         }
+        if let Some(count) = self.adjacency(s).filter(|count| count.held > count.room()) {
+            return Some(vec![vec![9, count.all, count.whites, count.held]]);
+        }
         if s.iter().all(|&v| v == WHITE) {
             return Some(vec![vec![7]]);
         }
@@ -2605,7 +2697,38 @@ fn pair_wall(h: &Heyawake, s: &State) -> Vec<Raw> {
     found
 }
 
-pub const TECHNIQUE_IDS: [&str; 21] = [
+/// facts: [[0 for cells that leave the white cells too few pairs side by side as white and 1 for
+/// cells that do as black, all the pairs, the white cells of the answer, the fewest pairs the
+/// black cells would then hold], the open cells of the rim]
+fn adjacency_count(h: &Heyawake, s: &State) -> Vec<Raw> {
+    let s = &s.cells;
+    let Some(count) = h.adjacency(s) else { return vec![] };
+    let room = count.room();
+    // No cell tried raises the fewest pairs held by more than 4, as a black cell does that keeps
+    // four cells of the rim around it white.
+    if count.held > room || room - count.held >= 4 {
+        return vec![];
+    }
+    let open = h.open_cells(s, &h.rim);
+    let mut tried = s.to_vec();
+    let mut over_as = |c: usize, value: u8| {
+        tried[c] = value;
+        let held = h.adjacency(&tried).map(|count| count.held).filter(|&held| held > room);
+        tried[c] = UNKNOWN;
+        held.map(|held| (c, held))
+    };
+    let mut kind = 0;
+    let mut found: Vec<(usize, i32)> = open.iter().filter_map(|&c| over_as(c, WHITE)).collect();
+    if found.is_empty() {
+        kind = 1;
+        found = (0..h.grid.cell_count).filter(|&c| h.is_open(s, c) && h.need(s, h.room_of[c]) > 0).filter_map(|c| over_as(c, BLACK)).collect();
+    }
+    let Some(least) = found.iter().map(|&(_, held)| held).min() else { return vec![] };
+    let cells: Vec<usize> = found.iter().map(|&(c, _)| c).collect();
+    vec![raw(set_all(&cells, if kind == 0 { BLACK } else { WHITE }), vec![vec![kind, count.all, count.whites, least], ints(&open)])]
+}
+
+pub const TECHNIQUE_IDS: [&str; 22] = [
     "heyawake.zero",
     "heyawake.adjacent",
     "heyawake.last-black",
@@ -2627,9 +2750,10 @@ pub const TECHNIQUE_IDS: [&str; 21] = [
     "heyawake.two-ways",
     "heyawake.pair-wall",
     "heyawake.joint-one",
+    "heyawake.adjacency-count",
 ];
 
-const TECHNIQUES: [Technique<Heyawake>; 21] = [
+const TECHNIQUES: [Technique<Heyawake>; 22] = [
     Technique { difficulty: 1, merges: false, find: zero },
     Technique { difficulty: 1, merges: true, find: adjacent },
     Technique { difficulty: 1, merges: false, find: last_black },
@@ -2651,6 +2775,7 @@ const TECHNIQUES: [Technique<Heyawake>; 21] = [
     Technique { difficulty: 6, merges: false, find: two_ways },
     Technique { difficulty: 6, merges: false, find: pair_wall },
     Technique { difficulty: 6, merges: false, find: joint_one },
+    Technique { difficulty: 6, merges: false, find: adjacency_count },
 ];
 
 impl Puzzle for Heyawake {

@@ -150,6 +150,26 @@ describe("heyawake patterns", () => {
     expect(deduce("heyawake.joint-one", ["ajjk", "ajjk", "ajjk"], [-1, 1, -1], ["o...", "o...", "o..."])).toEqual(["...#", "...o", "...#"]);
   });
 
+  it("puts the black cells where they leave the white cells pairs side by side enough to join", () => {
+    expect(deduce("heyawake.adjacency-count", ["aaaaa", "aaaaa", "aaaaa"], [6])).toEqual(["#.#.#", ".....", "#.#.#"]);
+    expect(deduce("heyawake.adjacency-count", ["aaaaa", "aaaaa", "aaaaa"], [5])).toEqual([".....", ".....", "....."]);
+    expect(deduce("heyawake.adjacency-count", ["aabbb", "aabbb", "aabbb"], [2, 4])).toEqual(["#.#.#", ".....", "#.#.#"]);
+    expect(deduce("heyawake.adjacency-count", ["aabbb", "aabbb", "aabbb"], [-1, 4])).toEqual([".....", ".....", "....."]);
+    const problem = problemOf(["aaaaa", "aaaaa", "aaaaa"], [6]);
+    const [deduction] = heyawakeTechniques.find((t) => t.id === "heyawake.adjacency-count")!.find(problem, heyawake.createState(problem));
+    expect(deduction.message).toBe(
+      "盤面には隣り合う 2 マスの組が 22 組あり、白マス 9 個がひとつながりになるには、白マスどうしの組が少なくとも 8 組必要なので、黒マスを含む組は 14 組までです。" +
+        "黒マスを含む組は、黒マスが隅にあると 2 組、端にあると 3 組、内側にあると 4 組です。" +
+        "? のどれを白マスにしても、黒マスを含む組は、残りの黒マスをできるだけ隅や端に置いても 15 組以上になります",
+    );
+    expect(heyawake.check(problem, propagate(heyawake, problem, heyawake.createState(problem)).state).solved).toBe(true);
+  });
+
+  it("whitens a cell that would leave the white cells too few pairs side by side to join", () => {
+    expect(deduce("heyawake.adjacency-count", ["aaa", "aaa", "aaa"], [3])).toEqual(["...", ".o.", "..."]);
+    expect(deduce("heyawake.adjacency-count", ["aaa", "aaa", "aaa"], [2])).toEqual(["...", "...", "..."]);
+  });
+
   it("fills each part of a room divided by white cells when they take just as many as needed", () => {
     expect(deduce("heyawake.divided-room", ["aaaaaa"], [3], ["..o..."])).toEqual(["...#o#"]);
     expect(deduce("heyawake.divided-room", ["aaaaaaaaaaaaaaaaaaaa"], [10], ["o..................."])).toEqual([".#o#o#o#o#o#o#o#o#o#"]);
@@ -412,6 +432,16 @@ it("goes through the ways a room placement rules out", () => {
   const hint = { type: "deduction" as const, deduction, technique, followsLastMove: false };
   expect(hintLevels(hint as never)).toBe(5);
   expect(presentHint(heyawake as never, problem, state, hint as never, 4, 1).paragraphs[0]).toBe("白マスが黒マスの並びで分断されてしまいます（盤面の !）。");
+});
+
+it("tells black cells that leave the white cells too few pairs side by side to join as a contradiction", () => {
+  const problem = problemOf(["aaaaa", "aaaaa", "aaaaa"], [6]);
+  const cells = heyawake.createState(problem).cells.map((_, c) => (c === 7 ? BLACK : 0));
+  expect(heyawake.findContradiction(problem, { cells, edges: [], notes: [] })?.message).toBe(
+    "盤面には隣り合う 2 マスの組が 22 組あります。黒マスを含む組は、黒マスが隅にあると 2 組、端にあると 3 組、内側にあると 4 組で、残りの黒マスをできるだけ隅や端に置いても 16 組以上になります。" +
+      "白マスどうしの組は 6 組以下しか残らず、白マス 9 個がひとつながりになるのに必要な 8 組に足りません。",
+  );
+  expect(heyawake.findContradiction(problemOf(["aaaaa", "aaaaa", "aaaaa"], [5]), { cells, edges: [], notes: [] })).toBeNull();
 });
 
 it("names the room a contradiction of its number is about by !", () => {

@@ -51,6 +51,15 @@ function findContradiction(problem: HeyawakeProblem, state: BoardState): Contrad
       return wallContradiction(problem.grid, state, facts[0], facts[1]);
     case 7:
       return { message: "盤面に黒マスが 1 つもありません。", highlights: [] };
+    case 9: {
+      const [all, whites, held] = numbers;
+      return {
+        message:
+          `盤面には隣り合う 2 マスの組が ${all} 組あります。黒マスを含む組は、黒マスが隅にあると 2 組、端にあると 3 組、内側にあると 4 組で、残りの黒マスをできるだけ隅や端に置いても ${held} 組以上になります。` +
+          `白マスどうしの組は ${all - held} 組以下しか残らず、白マス ${whites} 個がひとつながりになるのに必要な ${whites - 1} 組に足りません。`,
+        highlights: [],
+      };
+    }
     case 8: {
       const [, cell] = numbers;
       const [[black], wall, [white], run] = facts;

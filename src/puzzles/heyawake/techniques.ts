@@ -715,6 +715,42 @@ const jointOne = compiled(
   },
 );
 
+/**
+ * White cells joined as one take a pair of white cells side by side less than there are of them,
+ * while each black cell holds the pairs at its sides alone: two in a corner, three along an
+ * edge, four inside. Where every room has a number the black cells are counted, and they have to
+ * lie along the edges of the board far enough to leave the white cells their pairs.
+ */
+const adjacencyCount = compiled(
+  {
+    id: "heyawake.adjacency-count",
+    name: "隣り合う組の数え上げ",
+    kind: "pattern",
+    lookFor: "すべての部屋に数字がある盤面で、黒マスを盤面の隅や端にどれだけ置かなければならないか数えてみましょう。",
+    description:
+      "上下左右に隣り合う 2 マスを 1 組として、盤面にある組を数えます。" +
+      "白マスがひとつながりになるには、白マスどうしの組が、少なくとも白マスの数より 1 少ない数だけ必要です。" +
+      "黒マスどうしは隣り合わないので、黒マスを含む組は黒マスごとに別々で、黒マスが盤面の隅にあると 2 組、端にあると 3 組、内側にあると 4 組です。" +
+      "すべての部屋に数字があれば黒マスと白マスの数が分かるので、盤面にある組の数から、白マスどうしに必要な組の数を引くと、黒マスを含んでよい組の数が分かります。" +
+      "黒マスの多い盤面では、黒マスを隅や端に寄せないとその数を超えてしまいます。" +
+      "白マスにすると残りの黒マスをどう置いても超えてしまうマスは黒マス、黒マスにすると超えてしまうマスは白マスです。",
+    example: () => heyawakeExample(["aaaaa", "aaaaa", "aaaaa"], { a: 6 }),
+    difficulty: 6,
+  },
+  (_, { changes, facts: [[kind, all, whites, held], rim] }, lookFor) => {
+    const which = `${changes.length === 1 ? "? を" : changes.length === 2 ? "? のどちらを" : "? のどれを"}${kind === 0 ? "白マス" : "黒マス"}に`;
+    return {
+      pointers: pointTo(lookFor, cellHighlights(rim, "focus"), "枠で囲んだ、盤面の端に並ぶマスに、残りの黒マスをいくつ置けるか見てみましょう。"),
+      reasons: [],
+      guide: `隣り合う 2 マスの組が盤面にいくつあり、そのうちいくつが白マスどうしでなければならないかを数えて、${which}しても残りの黒マスを置けるか考えてみましょう`,
+      message:
+        `盤面には隣り合う 2 マスの組が ${all} 組あり、白マス ${whites} 個がひとつながりになるには、白マスどうしの組が少なくとも ${whites - 1} 組必要なので、黒マスを含む組は ${all - (whites - 1)} 組までです。` +
+        "黒マスを含む組は、黒マスが隅にあると 2 組、端にあると 3 組、内側にあると 4 組です。" +
+        `${which}${changes.length === 1 ? "すると" : "しても"}、黒マスを含む組は、残りの黒マスをできるだけ隅や端に置いても ${held} 組以上になります`,
+    };
+  },
+);
+
 const KEPT = -1;
 const LEAVES_ROOM = 2;
 
@@ -1401,4 +1437,5 @@ export const heyawakeTechniques: HeyawakeTechnique[] = [
   twoWays,
   pairWall,
   jointOne,
+  adjacencyCount,
 ];
