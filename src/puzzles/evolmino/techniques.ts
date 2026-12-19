@@ -396,6 +396,7 @@ const closedNext: EvolminoTechnique = {
   *find(problem, state) {
     const { grid } = problem;
     const { masks, blocks, blockOf } = blocksOn(problem, state);
+    const easier = decidedByEasier(problem, state, this);
     for (const [before, after] of successive(problem, state, blocks, blockOf)) {
       for (const [closed, open, forward] of [
         [before, after, true],
@@ -404,10 +405,10 @@ const closedNext: EvolminoTechnique = {
         if (!closed.closed || open.closed) continue;
         const shapes = forward ? grownShapes(grid, closed.cells) : shrunkShapes(grid, closed.cells);
         const ways = [...new Map(shapes.flatMap((shape) => placements(problem, masks, shape, open, open.anchors[0])).map((w) => [[...w].sort((a, b) => a - b).join(","), w])).values()];
-        if (ways.length === 0) continue;
+        if (ways.length === 0 || ways.length > FEW_WAYS) continue;
         const inAll = ways[0].filter((c) => undecided(state, c) && ways.every((w) => w.includes(c)));
         const inAny = new Set(ways.flat());
-        const outside = around(problem, open.cells).filter((m) => undecided(state, m) && !inAny.has(m));
+        const outside = around(problem, open.cells).filter((m) => undecided(state, m) && !inAny.has(m) && !easier.has(m));
         if (inAll.length === 0 && outside.length === 0) continue;
         const relation = forward ? "A に ■ を 1 つ加えた形" : "A から ■ を 1 つ除いた形";
         const order = forward ? "次" : "前";
@@ -420,7 +421,7 @@ const closedNext: EvolminoTechnique = {
           message:
             ways.length === 1
               ? `矢印で A の${order}のブロック B は、${relation}です。B の ■ を含むようにその形を置ける場所は 1 通りだけです`
-              : `矢印で A の${order}のブロック B は、${relation}です。B の ■ を含むようにその形を置ける場所は ${ways.length} 通りあり、? はどの置き方でも同じになります`,
+              : `矢印で A の${order}のブロック B は、${relation}です。B の ■ を含むようにその形を置ける場所は ${ways.length} 通りあり、? は${ways.length === 2 ? "どちらの" : "どの"}置き方でも同じになります`,
         };
       }
     }
