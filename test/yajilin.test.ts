@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { yajilin } from "../src/puzzles/yajilin/index.ts";
 import { BLACK, decodeArrowNumbers, encodeArrowNumbers, type Clue } from "../src/puzzles/yajilin/model.ts";
-import { brokenRule } from "../src/puzzles/yajilin/rules.ts";
 import { solveYajilin } from "../src/puzzles/yajilin/solver.ts";
 import { yajilinExample, yajilinTechniques } from "../src/puzzles/yajilin/techniques.ts";
 
@@ -54,12 +53,12 @@ describe("yajilin rules", () => {
 
   it("finds two black cells side by side", () => {
     const { problem, state } = yajilinExample([row("# # ."), row(". . ."), row(". . .")], []);
-    expect(brokenRule(problem, state)?.message).toBe("黒マスが隣り合っています。");
+    expect(yajilin.findContradiction(problem, state)?.message).toBe("黒マスが隣り合っています。");
   });
 
   it("finds an arrow seeing more black cells than its number", () => {
     const { problem, state } = yajilinExample([row(">0 # ."), row(". . ."), row(". . .")], []);
-    expect(brokenRule(problem, state)?.message).toBe("矢印の先の黒マスが数字より多くなっています。");
+    expect(yajilin.findContradiction(problem, state)?.message).toBe("矢印の先の黒マスが数字より多くなっています。");
   });
 });
 

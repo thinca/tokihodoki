@@ -1,34 +1,39 @@
 import { Grid } from "../../core/grid.ts";
-import type { AssumptionCandidate, BoardState, Change, CheckResult, InputHandler, PuzzleDefinition } from "../../core/types.ts";
+import { boardOf, nativeSearch } from "../../core/native.ts";
+import type { BoardState, Change, CheckResult, Contradiction, Highlight, InputHandler, PuzzleDefinition } from "../../core/types.ts";
 import { CROSS, LINE, UNKNOWN as OPEN, isLink, linkSegment, pathsOf } from "../center-lines.ts";
-import { answerClass, createEdgeInput, drawGridLines, nextMarkValue } from "../common.ts";
-import { BLACK, UNKNOWN, WHITE, decodeArrowNumbers, type YajilinProblem } from "./model.ts";
-import { brokenRule, finishedErrors } from "./rules.ts";
+import { answerClass, cellHighlights, createEdgeInput, drawGridLines, nextMarkValue } from "../common.ts";
+import { BLACK, UNKNOWN, WHITE, decodeArrowNumbers, engineOf, type YajilinProblem } from "./model.ts";
+import { finishedErrors } from "./rules.ts";
 import { solveYajilin } from "./solver.ts";
 import { yajilinTechniques } from "./techniques.ts";
+
+const CONTRADICTION_MESSAGES = [
+  "黒マスが隣り合っています。",
+  "矢印の先の黒マスが数字より多くなっています。",
+  "矢印の先に、数字の数だけ黒マスを置けません。",
+  "線が枝分かれしています。",
+  "線が通るはずのマスで、線が行き止まりになっています。",
+  "線も通らず、黒マスにもできないマスがあります。",
+  "輪っかが閉じていますが、ほかにも線の通るマスが残っています。",
+];
+
+/** The rule closing the loop too early, which tells the links of the loop rather than cells. */
+const CLOSED_EARLY = 6;
+
+function findContradiction(problem: YajilinProblem, state: BoardState): Contradiction | null {
+  const [rule, ...at] = engineOf(problem).brokenBy(...boardOf(state));
+  if (rule === undefined) return null;
+  const highlights = rule === CLOSED_EARLY ? at.map((index): Highlight => ({ kind: "edge", index, role: "error" })) : cellHighlights(at, "error");
+  return { message: CONTRADICTION_MESSAGES[rule], highlights };
+}
 
 function check(problem: YajilinProblem, state: BoardState): CheckResult {
   const errors = finishedErrors(problem, state);
   return { solved: errors.length === 0, errors };
 }
 
-/** The cells the clues see first, then the links at the ends of lines, then the rest. */
-function assumptionCandidates(problem: YajilinProblem, state: BoardState): AssumptionCandidate[] {
-  const { grid, clues } = problem;
-  const { degree } = pathsOf(grid, state);
-  const candidates: { candidate: AssumptionCandidate; rank: number }[] = [];
-  for (let c = 0; c < grid.cellCount; c++) {
-    if (clues[c] !== null || state.cells[c] !== UNKNOWN || degree[c] > 0) continue;
-    const near = grid.cellNeighbors[c].some((n) => state.cells[n] === BLACK || clues[n] !== null);
-    candidates.push({ candidate: { layer: "cells", index: c, values: [BLACK, WHITE] }, rank: near ? 1 : 3 });
-  }
-  for (let e = 0; e < grid.edgeCount; e++) {
-    if (!isLink(grid, e) || state.edges[e] !== OPEN || grid.edgeCells[e].some((c) => clues[c] !== null || state.cells[c] === BLACK)) continue;
-    const atEnd = grid.edgeCells[e].some((c) => degree[c] === 1);
-    candidates.push({ candidate: { layer: "edges", index: e, values: [LINE, CROSS] }, rank: atEnd ? 0 : 2 });
-  }
-  return candidates.sort((a, b) => a.rank - b.rank).map(({ candidate }) => candidate);
-}
+const search = nativeSearch<YajilinProblem>(engineOf, (_problem, _state, _index, layer) => (layer === "cells" ? [BLACK, WHITE] : [LINE, CROSS]));
 
 /** Tapping a cell shades it or marks it white; dragging from cell to cell draws lines. */
 function createYajilinInput(): InputHandler<YajilinProblem> {
@@ -93,9 +98,10 @@ export const yajilin: PuzzleDefinition<YajilinProblem> = {
 
   techniques: yajilinTechniques,
   isKeyChange: (change) => (change.layer === "edges" && change.value === LINE) || (change.layer === "cells" && change.value === BLACK),
-  findContradiction: brokenRule,
+  findContradiction,
   check,
-  assumptionCandidates,
+  assumptionCandidates: search.candidates,
+  native: search,
   solveAnswer: solveYajilin,
   impliedChanges(problem, state, changes) {
     const { grid } = problem;

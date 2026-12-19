@@ -68,12 +68,12 @@ function assessment(found: NativeAssessment | undefined, layer: Layer, index: nu
 }
 
 /** The search of a puzzle moved to the compiled engine, for `PuzzleDefinition.native`. */
-export function nativeSearch<P extends Problem>(engineOf: (problem: P) => NativePuzzle, values: (problem: P, state: BoardState, index: number) => number[]): NativeSearch<P> {
+export function nativeSearch<P extends Problem>(engineOf: (problem: P) => NativePuzzle, values: (problem: P, state: BoardState, index: number, layer: Layer) => number[]): NativeSearch<P> {
   return {
     candidates(problem, state) {
       const pairs = engineOf(problem).candidates(...boardOf(state));
       const result: AssumptionCandidate[] = [];
-      for (let i = 0; i < pairs.length; i += 2) result.push({ layer: LAYERS[pairs[i]], index: pairs[i + 1], values: values(problem, state, pairs[i + 1]) });
+      for (let i = 0; i < pairs.length; i += 2) result.push({ layer: LAYERS[pairs[i]], index: pairs[i + 1], values: values(problem, state, pairs[i + 1], LAYERS[pairs[i]]) });
       return result;
     },
     tryAssumption(problem, state, candidate, maxSteps, nested, maxDifficulty) {

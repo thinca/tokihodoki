@@ -1,6 +1,7 @@
 import type { Grid } from "../../core/grid.ts";
-import type { BoardState, Problem } from "../../core/types.ts";
-import { DOWN, LEFT, LINE, RIGHT, UP, linkAt, stepFrom } from "../center-lines.ts";
+import type { Problem } from "../../core/types.ts";
+import { YajilinEngine } from "../../native/tokihodoki_engine.js";
+import { DOWN, LEFT, RIGHT, UP, stepFrom } from "../center-lines.ts";
 
 export const UNKNOWN = 0;
 export const BLACK = 1;
@@ -89,10 +90,15 @@ export function cellsSeen(grid: Grid, cell: number, direction: number): number[]
   return cells;
 }
 
-/** Whether the loop passes the cell, as it is marked white or a line reaches it. */
-export function onLoop(problem: YajilinProblem, state: BoardState, cell: number): boolean {
-  return state.cells[cell] === WHITE || [UP, DOWN, LEFT, RIGHT].some((s) => {
-    const e = linkAt(problem.grid, cell, s);
-    return e >= 0 && state.edges[e] === LINE;
-  });
+const engines = new WeakMap<YajilinProblem, YajilinEngine>();
+
+/** The compiled engine for the problem, made once. */
+export function engineOf(problem: YajilinProblem): YajilinEngine {
+  let engine = engines.get(problem);
+  if (!engine) {
+    const { grid, clues } = problem;
+    engine = new YajilinEngine(grid.cols, grid.rows, Int32Array.from(clues, (clue) => clue?.direction ?? -2), Int32Array.from(clues, (clue) => clue?.count ?? 0));
+    engines.set(problem, engine);
+  }
+  return engine;
 }

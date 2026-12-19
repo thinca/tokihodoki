@@ -12,6 +12,7 @@ mod nurikabe;
 mod shikaku;
 mod slither;
 mod sudoku;
+mod yajilin;
 
 use engine::{Candidate, Puzzle, State};
 use wasm_bindgen::prelude::*;
@@ -274,3 +275,28 @@ impl MasyuEngine {
 }
 
 puzzle_engine!(MasyuEngine, masyu::TECHNIQUE_IDS);
+
+#[wasm_bindgen]
+pub struct YajilinEngine(yajilin::Yajilin);
+
+#[wasm_bindgen]
+impl YajilinEngine {
+    /// `directions` gives per cell -2 for no clue, -1 for a clue without an arrow, otherwise the
+    /// side its arrow points to, and `counts` the number of each clue.
+    #[wasm_bindgen(constructor)]
+    pub fn new(cols: usize, rows: usize, directions: Vec<i32>, counts: Vec<i32>) -> YajilinEngine {
+        YajilinEngine(yajilin::Yajilin::new(cols, rows, directions, counts))
+    }
+
+    /// The rule the board breaks and the cells or links where, laid out as `Yajilin::broken_by`
+    /// tells, or nothing.
+    #[wasm_bindgen(js_name = brokenBy)]
+    pub fn broken_by(&self, cells: &[u8], edges: &[u8]) -> Vec<i32> {
+        match self.0.broken_by(&state(cells, edges)) {
+            Some((rule, at)) => std::iter::once(rule).chain(at.into_iter().map(|x| x as i32)).collect(),
+            None => vec![],
+        }
+    }
+}
+
+puzzle_engine!(YajilinEngine, yajilin::TECHNIQUE_IDS);
