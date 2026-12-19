@@ -1,27 +1,28 @@
 import { Grid } from "../../core/grid.ts";
-import type { AssumptionCandidate, BoardState, CheckResult, Contradiction, PuzzleDefinition } from "../../core/types.ts";
+import { boardOf, nativeSearch } from "../../core/native.ts";
+import type { BoardState, CheckResult, Contradiction, PuzzleDefinition } from "../../core/types.ts";
 import { answerClass, cellHighlights, createCellToggleInput, drawGridLines } from "../common.ts";
-import { EMPTY, SQUARE, UNKNOWN, decodeEvolmino, masksOf, type EvolminoProblem } from "./model.ts";
-import { brokenArrow, brokenRule, finishedErrors, type BrokenRule } from "./rules.ts";
+import { EMPTY, SQUARE, UNKNOWN, decodeEvolmino, engineOf, type EvolminoProblem } from "./model.ts";
+import { finishedErrors } from "./rules.ts";
 import { solveEvolmino } from "./solver.ts";
 import { evolminoTechniques } from "./techniques.ts";
 
-const BROKEN_MESSAGES: Record<BrokenRule["rule"], string> = {
-  "two-anchors": "1 つのブロックが矢印のマスを 2 つ以上含んでいます。",
-  "no-anchor": "どの矢印のマスにも届かないブロックがあります。",
-  "few-blocks": "この矢印の上には、ブロックを 2 つ置けません。",
-  sizes: "矢印に沿って、ブロックを 1 マスずつ大きくできません。",
-  shapes: "矢印の上で、前のブロックに ■ を 1 つ加えた形にできません。",
-  alone: "矢印の上のブロックのすぐ前にもすぐ後にも、大きさと形の合うブロックを置けません。",
-  "no-pair": "この矢印の上には、大きさと形の合うブロックを 2 つ置けません。",
-  chain: "この矢印の上に、前のブロックに ■ を 1 つ加えた形で続くブロックを並べられません。",
-  "no-fit": "どの矢印のマスまで広げても、矢印の上のほかのブロックと大きさや形が合わなくなるブロックがあります。",
-};
+/** The rules the board may break at once, in the order the compiled engine numbers them. */
+const BROKEN_MESSAGES = [
+  "1 つのブロックが矢印のマスを 2 つ以上含んでいます。",
+  "どの矢印のマスにも届かないブロックがあります。",
+  "この矢印の上には、ブロックを 2 つ置けません。",
+  "矢印に沿って、ブロックを 1 マスずつ大きくできません。",
+  "矢印の上で、前のブロックに ■ を 1 つ加えた形にできません。",
+  "矢印の上のブロックのすぐ前にもすぐ後にも、大きさと形の合うブロックを置けません。",
+  "この矢印の上には、大きさと形の合うブロックを 2 つ置けません。",
+  "この矢印の上に、前のブロックに ■ を 1 つ加えた形で続くブロックを並べられません。",
+  "どの矢印のマスまで広げても、矢印の上のほかのブロックと大きさや形が合わなくなるブロックがあります。",
+];
 
 function findContradiction(problem: EvolminoProblem, state: BoardState): Contradiction | null {
-  const masks = masksOf(problem, state);
-  const broken = brokenRule(problem, masks) ?? brokenArrow(problem, masks);
-  return broken && { message: BROKEN_MESSAGES[broken.rule], highlights: cellHighlights(broken.cells, "error") };
+  const [rule, ...cells] = engineOf(problem).brokenBy(...boardOf(state));
+  return rule === undefined ? null : { message: BROKEN_MESSAGES[rule], highlights: cellHighlights(cells, "error") };
 }
 
 function check(problem: EvolminoProblem, state: BoardState): CheckResult {
@@ -32,15 +33,7 @@ function check(problem: EvolminoProblem, state: BoardState): CheckResult {
   return { solved: errors.length === 0, errors };
 }
 
-/** The cells on arrows first, as the blocks are told by them, then those beside squares. */
-function assumptionCandidates(problem: EvolminoProblem, state: BoardState): AssumptionCandidate[] {
-  const { grid, arrowOf } = problem;
-  const rank = (c: number) => (arrowOf[c] >= 0 ? 0 : grid.cellNeighbors[c].some((m) => state.cells[m] === SQUARE) ? 1 : 2);
-  return Array.from({ length: grid.cellCount }, (_, c) => c)
-    .filter((c) => state.cells[c] === UNKNOWN)
-    .sort((a, b) => rank(a) - rank(b) || a - b)
-    .map((index) => ({ layer: "cells", index, values: [SQUARE, EMPTY] }));
-}
+const search = nativeSearch<EvolminoProblem>(engineOf, () => [SQUARE, EMPTY]);
 
 const editable = (problem: EvolminoProblem, cell: number) => !problem.shaded[cell] && !problem.given[cell];
 
@@ -75,7 +68,8 @@ export const evolmino: PuzzleDefinition<EvolminoProblem> = {
   isKeyChange: (change) => change.layer === "cells" && change.value === SQUARE,
   findContradiction,
   check,
-  assumptionCandidates,
+  assumptionCandidates: search.candidates,
+  native: search,
   solveAnswer: solveEvolmino,
   completeSolution(_problem, state) {
     return { cells: state.cells.map((v) => (v === UNKNOWN ? EMPTY : v)), edges: state.edges.slice(), notes: state.notes.slice() };

@@ -1,0 +1,2749 @@
+//! Evolmino (シンカミノ): the techniques of `src/puzzles/evolmino/techniques.ts`, the rules the board
+//! breaks and the candidates to assume. What is known of the blocks an arrow may hold is worked out
+//! once per board (`Analysis`) and shared by the techniques comparing them. Cells, blocks and ways
+//! are found in the same order as there, as the hints tell them in that order.
+
+use crate::engine::{cell, Candidate, Puzzle, Raw, State, Technique, CELLS};
+use crate::grid::Grid;
+use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+
+const UNKNOWN: u8 = 0;
+const SQUARE: u8 = 1;
+const EMPTY: u8 = 2;
+
+/// What a cell may still be, as bits.
+const MAY_EMPTY: u8 = 1;
+const MAY_SQUARE: u8 = 2;
+
+/// The block sizes and placements tried when the ways a block can be completed are counted.
+const MOST_TRIED_SIZE: usize = 7;
+const MOST_TRIED: usize = 400;
+/// The most ways two blocks may lie over each other that are looked into.
+const MOST_OFFSETS: usize = 12;
+/// As `FEW_WAYS` of `src/puzzles/common.ts`.
+const FEW_WAYS: usize = 3;
+
+/// Stand-ins for the infinities of sizes none of which a block may have.
+const INF: i64 = 1 << 40;
+const NEG: i64 = -(1 << 40);
+
+/// The rules a board may break at once, as `BrokenRule`, numbered in its order.
+pub const TWO_ANCHORS: i32 = 0;
+pub const NO_ANCHOR: i32 = 1;
+pub const FEW_BLOCKS: i32 = 2;
+pub const SIZES: i32 = 3;
+pub const SHAPES: i32 = 4;
+pub const ALONE: i32 = 5;
+pub const NO_PAIR: i32 = 6;
+pub const CHAIN: i32 = 7;
+pub const NO_FIT: i32 = 8;
+
+/// Why two candidates cannot be blocks one right after the other, as `Mismatch`, numbered for the facts.
+const TOUCH: i32 = 0;
+const SIZE: i32 = 1;
+const SHAPE: i32 = 2;
+
+/// The problem, shared by the analyses of its boards.
+struct Problem {
+    grid: Grid,
+    shaded: Vec<bool>,
+    given: Vec<bool>,
+    arrows: Vec<Vec<usize>>,
+    arrow_of: Vec<i32>,
+}
+
+impl Problem {
+    fn neighbors(&self, c: usize) -> &[usize] {
+        &self.grid.cell_neighbors[c]
+    }
+
+    fn on_arrow(&self, c: usize) -> bool {
+        self.arrow_of[c] >= 0
+    }
+
+    /// The cell moved by rows and columns, or -1 off the board, as `moved` there: a cell of -1
+    /// moves as the cell before the first.
+    fn moved(&self, cell: i64, dr: i64, dc: i64) -> i64 {
+        let cols = self.grid.cols as i64;
+        let c = cell % cols + dc;
+        let r = cell.div_euclid(cols) + dr;
+        if c < 0 || c >= cols || r < 0 || r >= self.grid.rows as i64 {
+            -1
+        } else {
+            r * cols + c
+        }
+    }
+
+    /// The move taking the first cell to the second, as rows and columns.
+    fn move_between(&self, from: usize, to: usize) -> (i64, i64) {
+        let cols = self.grid.cols;
+        ((to / cols) as i64 - (from / cols) as i64, (to % cols) as i64 - (from % cols) as i64)
+    }
+
+    /// The cell at the row and column, or -1.
+    fn cell_at(&self, r: i64, c: i64) -> i64 {
+        self.grid.cell_at(r, c).map_or(-1, |x| x as i64)
+    }
+}
+
+/// Cells in the order they were added, as a `Set` of cells there.
+#[derive(Clone)]
+struct CellSet {
+    list: Vec<usize>,
+    has: Vec<bool>,
+}
+
+impl CellSet {
+    fn new(count: usize) -> CellSet {
+        CellSet { list: Vec::new(), has: vec![false; count] }
+    }
+
+    fn of(count: usize, cells: impl IntoIterator<Item = usize>) -> CellSet {
+        let mut set = CellSet::new(count);
+        for c in cells {
+            set.insert(c);
+        }
+        set
+    }
+
+    fn insert(&mut self, c: usize) -> bool {
+        if self.has[c] {
+            return false;
+        }
+        self.has[c] = true;
+        self.list.push(c);
+        true
+    }
+
+    fn contains(&self, c: usize) -> bool {
+        self.has[c]
+    }
+
+    /// Whether the set holds the cell, which may be -1 for none.
+    fn holds(&self, c: i64) -> bool {
+        c >= 0 && self.has[c as usize]
+    }
+
+    fn len(&self) -> usize {
+        self.list.len()
+    }
+}
+
+/// Cells that may include -1 (a cell moved off the board), in the order added.
+struct Cells {
+    list: Vec<i64>,
+    has: Vec<bool>,
+    off: bool,
+}
+
+impl Cells {
+    fn new(count: usize) -> Cells {
+        Cells { list: Vec::new(), has: vec![false; count], off: false }
+    }
+
+    fn contains(&self, c: i64) -> bool {
+        if c < 0 { self.off } else { self.has[c as usize] }
+    }
+
+    fn insert(&mut self, c: i64) {
+        if self.contains(c) {
+            return;
+        }
+        if c < 0 {
+            self.off = true;
+        } else {
+            self.has[c as usize] = true;
+        }
+        self.list.push(c);
+    }
+}
+
+fn push_once(list: &mut Vec<usize>, value: usize) {
+    if !list.contains(&value) {
+        list.push(value);
+    }
+}
+
+fn ints(cells: &[usize]) -> Vec<i32> {
+    cells.iter().map(|&c| c as i32).collect()
+}
+
+fn any(sizes: &[u8]) -> bool {
+    sizes.iter().any(|&s| s != 0)
+}
+
+fn min_of(sizes: &[u8]) -> i64 {
+    sizes.iter().position(|&s| s != 0).map_or(INF, |s| s as i64)
+}
+
+fn max_of(sizes: &[u8]) -> i64 {
+    sizes.iter().rposition(|&s| s != 0).map_or(NEG, |s| s as i64)
+}
+
+/// The sizes a block may have, as a list for the facts.
+fn size_list(sizes: &[u8]) -> Vec<i32> {
+    (0..sizes.len()).filter(|&s| sizes[s] != 0).map(|s| s as i32).collect()
+}
+
+struct Block {
+    cells: Vec<usize>,
+    /// Its cells on arrows.
+    anchors: Vec<usize>,
+    /// Whether no cell around it may become a square, so that it is whole.
+    closed: bool,
+}
+
+/// The squares of the board in blocks, as `blocksOf`.
+struct Board {
+    masks: Vec<u8>,
+    blocks: Vec<Block>,
+    block_of: Vec<i32>,
+}
+
+impl Board {
+    fn new(p: &Problem, masks: Vec<u8>) -> Board {
+        let count = masks.len();
+        let mut block_of = vec![-1i32; count];
+        let mut blocks: Vec<Block> = Vec::new();
+        for s in 0..count {
+            if masks[s] != MAY_SQUARE || block_of[s] >= 0 {
+                continue;
+            }
+            let mut cells = vec![s];
+            block_of[s] = blocks.len() as i32;
+            let mut closed = true;
+            let mut k = 0;
+            while k < cells.len() {
+                for &m in p.neighbors(cells[k]) {
+                    if masks[m] == MAY_SQUARE {
+                        if block_of[m] < 0 {
+                            block_of[m] = blocks.len() as i32;
+                            cells.push(m);
+                        }
+                    } else if masks[m] & MAY_SQUARE != 0 {
+                        closed = false;
+                    }
+                }
+                k += 1;
+            }
+            let anchors = cells.iter().copied().filter(|&c| p.on_arrow(c)).collect();
+            blocks.push(Block { cells, anchors, closed });
+        }
+        Board { masks, blocks, block_of }
+    }
+
+    fn square(&self, c: usize) -> bool {
+        self.masks[c] == MAY_SQUARE
+    }
+
+    fn may(&self, c: usize) -> bool {
+        self.masks[c] & MAY_SQUARE != 0
+    }
+
+    fn undecided(&self, c: usize) -> bool {
+        self.masks[c] == MAY_EMPTY | MAY_SQUARE
+    }
+
+    fn block(&self, c: usize) -> Option<&Block> {
+        (self.block_of[c] >= 0).then(|| &self.blocks[self.block_of[c] as usize])
+    }
+}
+
+/// The cells of a region reached from a root, walked so that it tells what taking one cell away
+/// cuts off from the root, as `Reached`.
+struct Reached {
+    /// Per cell, its number in the order of the walk, or -1.
+    order: Vec<i64>,
+    /// Per number in the walk, how many cells the walk reaches from there on, and the cell of the number.
+    sizes: Vec<usize>,
+    at: Vec<usize>,
+    /// Per cell that cuts others off, in the order first found, the numbers at which the walks cut off start.
+    cut_cells: Vec<usize>,
+    cut_from: HashMap<usize, Vec<usize>>,
+}
+
+impl Reached {
+    fn new(p: &Problem, region: &[bool], root: usize) -> Reached {
+        let count = region.len();
+        let mut order = vec![-1i64; count];
+        let mut sizes = vec![1usize];
+        let mut at = vec![root];
+        let mut low = vec![0usize];
+        let mut parent = vec![-1i64];
+        let mut next = vec![0usize];
+        let mut cut_cells = Vec::new();
+        let mut cut_from: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut stack = vec![root];
+        order[root] = 0;
+        while let Some(&cell) = stack.last() {
+            let number = order[cell] as usize;
+            let around = p.neighbors(cell);
+            if next[number] < around.len() {
+                let m = around[next[number]];
+                next[number] += 1;
+                if !region[m] {
+                    continue;
+                }
+                if order[m] >= 0 {
+                    if order[m] != parent[number] {
+                        low[number] = low[number].min(order[m] as usize);
+                    }
+                    continue;
+                }
+                order[m] = at.len() as i64;
+                at.push(m);
+                low.push(at.len() - 1);
+                parent.push(number as i64);
+                next.push(0);
+                sizes.push(1);
+                stack.push(m);
+                continue;
+            }
+            stack.pop();
+            let above = parent[number];
+            if above < 0 {
+                continue;
+            }
+            let above = above as usize;
+            sizes[above] += sizes[number];
+            low[above] = low[above].min(low[number]);
+            if low[number] >= above && above > 0 {
+                let key = at[above];
+                let entry = cut_from.entry(key).or_insert_with(|| {
+                    cut_cells.push(key);
+                    Vec::new()
+                });
+                entry.push(number);
+            }
+        }
+        Reached { order, sizes, at, cut_cells, cut_from }
+    }
+
+    fn has(&self, cell: usize) -> bool {
+        self.order[cell] >= 0
+    }
+
+    /// How many cells the root still reaches with the cell taken away.
+    fn size_without(&self, cell: usize) -> usize {
+        let mut size = self.at.len() - 1;
+        if let Some(froms) = self.cut_from.get(&cell) {
+            for &from in froms {
+                size -= self.sizes[from];
+            }
+        }
+        size
+    }
+
+    /// Whether taking the first cell away cuts the second off from the root.
+    fn cuts_off(&self, cell: usize, other: i64) -> bool {
+        if other < 0 || self.order[other as usize] < 0 {
+            return false;
+        }
+        let number = self.order[other as usize] as usize;
+        self.cut_from.get(&cell).is_some_and(|froms| froms.iter().any(|&from| from <= number && number < from + self.sizes[from]))
+    }
+}
+
+/// What is known of the block an arrow cell holds, or would hold were it a square, as `Candidate`:
+/// the cells it surely takes (its core), the cells it may spread over (its hull) and the sizes it
+/// may have.
+#[derive(Clone)]
+struct Cand {
+    /// The arrow cell, or a number past the cells for the candidate supposed to take more squares.
+    id: usize,
+    cell: usize,
+    arrow: usize,
+    position: usize,
+    /// Whether the square is on the board.
+    placed: bool,
+    core: Vec<usize>,
+    hull: Rc<CellSet>,
+    /// Per size, whether the block may have that many cells.
+    sizes: Rc<Vec<u8>>,
+    /// Whether its core holds squares the board does not join to it yet.
+    supposed: bool,
+}
+
+/// A way the second of two blocks, one right after the other, lies over the first moved.
+struct Overlay {
+    dr: i64,
+    dc: i64,
+    /// The square added to the first block moved, when it is known; -1 otherwise.
+    extra: i64,
+    /// The cells each block surely holds this way, and those it may hold.
+    first_least: Vec<i64>,
+    first_most: Vec<usize>,
+    second_least: Vec<i64>,
+    second_most: Vec<i64>,
+}
+
+/// Why a candidate cannot be a block of its arrow, as `Unfit`.
+enum Unfit {
+    Order { placed: Rc<Cand>, after: bool, reason: i32, between: usize, next: bool },
+    Alone { others: Vec<Partner> },
+}
+
+struct Partner {
+    candidate: Rc<Cand>,
+    /// Whether it comes after the candidate it is told of.
+    after: bool,
+    reason: i32,
+}
+
+struct ChainSizes {
+    first: Vec<Vec<u8>>,
+    after: Vec<Vec<u8>>,
+    last: Vec<Vec<u8>>,
+    before: Vec<Vec<u8>>,
+    feasible: Vec<Vec<u8>>,
+}
+
+/// What an analysis keeps of what it has worked out, by the candidates it is of.
+type Kept<K, V> = RefCell<HashMap<K, V>>;
+
+/// What is known of the blocks on one arrow, as `ArrowAnalysis`.
+struct ArrowAnalysis {
+    arrow: usize,
+    /// The candidates of the arrow from its start.
+    chain: Vec<Rc<Cand>>,
+    /// Per cell, its place in the chain, or -1.
+    index_of: Vec<i32>,
+    problem: Rc<Problem>,
+    board: Rc<Board>,
+    length: usize,
+    overlays_of: Kept<(usize, usize), Option<Rc<Vec<Overlay>>>>,
+    costs_of: Kept<usize, Rc<Vec<i64>>>,
+    taking: Kept<usize, bool>,
+    supposed: Kept<(usize, Vec<usize>), Rc<Cand>>,
+    owns: Kept<usize, Rc<Vec<u8>>>,
+    links: Kept<(usize, usize), Option<Rc<Vec<u8>>>>,
+    solved: OnceCell<ChainSizes>,
+    next_id: Cell<usize>,
+}
+
+impl ArrowAnalysis {
+    fn new(problem: Rc<Problem>, board: Rc<Board>, arrow: usize) -> ArrowAnalysis {
+        let count = board.masks.len();
+        let mut analysis = ArrowAnalysis {
+            arrow,
+            chain: Vec::new(),
+            index_of: vec![-1; count],
+            problem: problem.clone(),
+            board,
+            length: count + 2,
+            overlays_of: RefCell::new(HashMap::new()),
+            costs_of: RefCell::new(HashMap::new()),
+            taking: RefCell::new(HashMap::new()),
+            supposed: RefCell::new(HashMap::new()),
+            owns: RefCell::new(HashMap::new()),
+            links: RefCell::new(HashMap::new()),
+            solved: OnceCell::new(),
+            next_id: Cell::new(count),
+        };
+        let mut chain = Vec::new();
+        for (position, &cell) in problem.arrows[arrow].iter().enumerate() {
+            let Some(core) = analysis.core_of(cell) else { continue };
+            let hull = analysis.hull_of(cell);
+            let sizes = analysis.sizes_of(&core, &hull);
+            analysis.index_of[cell] = chain.len() as i32;
+            chain.push(Rc::new(Cand {
+                id: cell,
+                cell,
+                arrow,
+                position,
+                placed: analysis.board.square(cell),
+                core,
+                hull: Rc::new(hull),
+                sizes: Rc::new(sizes),
+                supposed: false,
+            }));
+        }
+        analysis.chain = chain;
+        analysis
+    }
+
+    fn count(&self) -> usize {
+        self.board.masks.len()
+    }
+
+    /// The cells the block of the arrow cell surely holds, or none when it may not be a square.
+    fn core_of(&self, cell: usize) -> Option<Vec<usize>> {
+        let b = &self.board;
+        if !b.may(cell) {
+            return None;
+        }
+        if b.square(cell) {
+            return Some(b.block(cell).unwrap().cells.clone());
+        }
+        let mut core = vec![cell];
+        let mut joined: Vec<i32> = Vec::new();
+        for &n in self.problem.neighbors(cell) {
+            let k = b.block_of[n];
+            if k < 0 || joined.contains(&k) {
+                continue;
+            }
+            let block = &b.blocks[k as usize];
+            if !block.anchors.is_empty() {
+                return None;
+            }
+            joined.push(k);
+            core.extend_from_slice(&block.cells);
+        }
+        Some(core)
+    }
+
+    /// The cells the block of an arrow cell may spread over, as `hullOf`.
+    fn hull_of(&self, anchor: usize) -> CellSet {
+        let (b, p) = (&self.board, &self.problem);
+        let mut hull = CellSet::of(self.count(), [anchor]);
+        let mut todo = vec![anchor];
+        let others = |c: usize| b.block(c).is_some_and(|k| k.anchors.iter().any(|&a| a != anchor));
+        while let Some(t) = todo.pop() {
+            for &m in p.neighbors(t) {
+                if hull.contains(m) || !b.may(m) || p.on_arrow(m) {
+                    continue;
+                }
+                if if b.square(m) { others(m) } else { p.neighbors(m).iter().any(|&n| others(n)) } {
+                    continue;
+                }
+                hull.insert(m);
+                todo.push(m);
+            }
+        }
+        hull
+    }
+
+    /// The squares on no arrow a cell would join to the block taking it, beyond those it holds.
+    fn joined_by(&self, cell: usize, inside: &[bool]) -> usize {
+        let b = &self.board;
+        let mut weight = 0;
+        let mut seen: Vec<i32> = Vec::new();
+        for &n in self.problem.neighbors(cell) {
+            let k = b.block_of[n];
+            if k < 0 || inside[n] || seen.contains(&k) {
+                continue;
+            }
+            seen.push(k);
+            weight += b.blocks[k as usize].cells.len();
+        }
+        weight
+    }
+
+    fn inside(&self, cells: &[usize]) -> Vec<bool> {
+        let mut inside = vec![false; self.count()];
+        for &c in cells {
+            inside[c] = true;
+        }
+        inside
+    }
+
+    /// The sizes a block may have, as `sizesOf`.
+    fn sizes_of(&self, core: &[usize], hull: &CellSet) -> Vec<u8> {
+        let mut sizes = vec![0u8; self.length];
+        let inside = self.inside(core);
+        let mut distance: Vec<i64> = vec![-1; self.count()];
+        for &c in core {
+            distance[c] = 0;
+        }
+        let mut queue = core.to_vec();
+        let mut light = 0usize;
+        let mut jump = INF;
+        let mut k = 0;
+        while k < queue.len() {
+            let q = queue[k];
+            let d = distance[q];
+            for &m in self.problem.neighbors(q) {
+                if distance[m] >= 0 || !hull.contains(m) || self.board.square(m) {
+                    continue;
+                }
+                let weight = self.joined_by(m, &inside);
+                if weight > 0 {
+                    jump = jump.min(d + 1 + weight as i64);
+                    continue;
+                }
+                distance[m] = d + 1;
+                queue.push(m);
+                light += 1;
+            }
+            k += 1;
+        }
+        for s in core.len()..=core.len() + light {
+            if s < sizes.len() {
+                sizes[s] = 1;
+            }
+        }
+        if jump < INF {
+            for s in core.len() + jump as usize..=hull.len() {
+                if s < sizes.len() {
+                    sizes[s] = 1;
+                }
+            }
+        }
+        sizes
+    }
+
+    /// The first candidate as it is when the second is a square too, or none when they cannot both be.
+    fn given(&self, x: &Rc<Cand>, y: &Rc<Cand>) -> Option<Rc<Cand>> {
+        if y.placed && !y.supposed {
+            return Some(x.clone());
+        }
+        let p = &self.problem;
+        let mut blocked = CellSet::of(self.count(), y.core.iter().copied());
+        for &c in &y.core {
+            for &n in p.neighbors(c) {
+                blocked.insert(n);
+            }
+        }
+        if x.core.iter().any(|&c| blocked.contains(c)) {
+            return None;
+        }
+        if !blocked.list.iter().any(|&c| x.hull.contains(c)) {
+            return Some(x.clone());
+        }
+        let mut hull = CellSet::of(self.count(), [x.cell]);
+        let mut todo = vec![x.cell];
+        while let Some(t) = todo.pop() {
+            for &m in p.neighbors(t) {
+                if hull.contains(m) || !x.hull.contains(m) || blocked.contains(m) {
+                    continue;
+                }
+                hull.insert(m);
+                todo.push(m);
+            }
+        }
+        if !x.core.iter().all(|&c| hull.contains(c)) {
+            return None;
+        }
+        let mut sizes = self.sizes_of(&x.core, &hull);
+        for s in 0..sizes.len() {
+            if x.sizes[s] == 0 {
+                sizes[s] = 0;
+            }
+        }
+        Some(Rc::new(Cand { hull: Rc::new(hull), sizes: Rc::new(sizes), ..(**x).clone() }))
+    }
+
+    fn moved(&self, cell: i64, dr: i64, dc: i64) -> i64 {
+        self.problem.moved(cell, dr, dc)
+    }
+
+    /// Whether the cells, moved together, may all lie within the hull, but for `spare` of them.
+    fn fits(&self, cells: &[usize], hull: &CellSet, spare: usize) -> bool {
+        if cells.len() <= spare {
+            return true;
+        }
+        for &reference in cells.iter().take(spare + 1) {
+            for &target in &hull.list {
+                let (dr, dc) = self.problem.move_between(reference, target);
+                let mut off = 0;
+                for &c in cells {
+                    if !hull.holds(self.moved(c as i64, dr, dc)) {
+                        off += 1;
+                        if off > spare {
+                            break;
+                        }
+                    }
+                }
+                if off <= spare {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// The moves that lay the first block's core within the second's hull, as `offsets`.
+    fn offsets(&self, first: &Cand, second: &Cand) -> Vec<(i64, i64)> {
+        let p = &self.problem;
+        let mut found = Vec::new();
+        for &target in &second.hull.list {
+            let (dr, dc) = p.move_between(first.cell, target);
+            if !first.core.iter().all(|&c| second.hull.holds(self.moved(c as i64, dr, dc))) {
+                continue;
+            }
+            let off: Vec<usize> = second.core.iter().copied().filter(|&b| !first.hull.holds(self.moved(b as i64, -dr, -dc))).collect();
+            if off.len() > 1 {
+                continue;
+            }
+            if off.len() == 1 && !p.neighbors(off[0]).iter().any(|&n| second.hull.contains(n) && first.hull.holds(self.moved(n as i64, -dr, -dc))) {
+                continue;
+            }
+            found.push((dr, dc));
+        }
+        found
+    }
+
+    /// The sizes the first candidate may have with the second as the block right after it on the
+    /// arrow, or none when they cannot be such blocks.
+    fn link(&self, x: &Rc<Cand>, y: &Rc<Cand>) -> Option<Rc<Vec<u8>>> {
+        if let Some(known) = self.links.borrow().get(&(x.id, y.id)) {
+            return known.clone();
+        }
+        let mut result = None;
+        if let (Some(xs), Some(ys)) = (self.given(x, y), self.given(y, x)) {
+            let mut sizes = vec![0u8; self.length];
+            for s in 0..self.length - 1 {
+                if xs.sizes[s] != 0 && ys.sizes[s + 1] != 0 {
+                    sizes[s] = 1;
+                }
+            }
+            if any(&sizes) {
+                if let Some(ways) = self.find_overlays(&xs, &ys) {
+                    for (s, size) in sizes.iter_mut().enumerate() {
+                        if *size != 0 && !ways.iter().any(|w| w.first_least.len() <= s && s <= w.first_most.len() && w.second_least.len() <= s + 1 && s < w.second_most.len()) {
+                            *size = 0;
+                        }
+                    }
+                }
+                if any(&sizes) {
+                    result = Some(Rc::new(sizes));
+                }
+            }
+        }
+        self.links.borrow_mut().insert((x.id, y.id), result.clone());
+        result
+    }
+
+    fn index(&self, x: &Cand) -> usize {
+        self.index_of[x.cell] as usize
+    }
+
+    /// How many blocks are placed on the arrow strictly between the two places of the chain.
+    fn placed_between(&self, i: usize, j: usize) -> usize {
+        (i.min(j) + 1..i.max(j)).filter(|&k| self.chain[k].placed).count()
+    }
+
+    /// The sizes a candidate may have beside the squares placed on its arrow, as `own`.
+    fn own(&self, x: &Rc<Cand>) -> Rc<Vec<u8>> {
+        if let Some(known) = self.owns.borrow().get(&x.id) {
+            return known.clone();
+        }
+        let mut sizes = (*x.sizes).clone();
+        let index = self.index(x);
+        for (i, p) in self.chain.iter().enumerate() {
+            if !p.placed || i == index {
+                continue;
+            }
+            let xs = self.given(x, p);
+            let ps = self.given(p, x);
+            let between = self.placed_between(i, index) as i64;
+            let (mut least, mut most) = (0i64, INF);
+            match (xs, ps) {
+                (Some(xs), Some(ps)) => {
+                    if i > index {
+                        most = if self.fits(&xs.core, &ps.hull, 0) { max_of(&ps.sizes) - 1 - between } else { -1 };
+                    } else {
+                        least = if self.fits(&ps.core, &xs.hull, 0) { min_of(&ps.sizes) + 1 + between } else { INF };
+                    }
+                }
+                _ => most = -1,
+            }
+            for (s, size) in sizes.iter_mut().enumerate() {
+                if (s as i64) < least || (s as i64) > most {
+                    *size = 0;
+                }
+            }
+        }
+        let sizes = Rc::new(sizes);
+        self.owns.borrow_mut().insert(x.id, sizes.clone());
+        sizes
+    }
+
+    /// Per candidate of the chain, the sizes it may have as one of the blocks of the arrow, as `solve`.
+    fn solve(&self) -> ChainSizes {
+        let chain = &self.chain;
+        let (n, length) = (chain.len(), self.length);
+        let own: Vec<Rc<Vec<u8>>> = chain.iter().map(|c| self.own(c)).collect();
+        let placed_before: Vec<bool> = (0..n).map(|i| chain[..i].iter().any(|c| c.placed)).collect();
+        let placed_after: Vec<bool> = (0..n).map(|i| chain[i + 1..].iter().any(|c| c.placed)).collect();
+        let first: Vec<Vec<u8>> = (0..n).map(|i| if placed_before[i] { vec![0; length] } else { (*own[i]).clone() }).collect();
+        let mut after: Vec<Vec<u8>> = vec![vec![0; length]; n];
+        let last: Vec<Vec<u8>> = (0..n).map(|i| if placed_after[i] { vec![0; length] } else { (*own[i]).clone() }).collect();
+        let mut before: Vec<Vec<u8>> = vec![vec![0; length]; n];
+        let linked = |i: usize, j: usize| if any(&own[i]) && any(&own[j]) && self.placed_between(i, j) == 0 { self.link(&chain[i], &chain[j]) } else { None };
+        for j in 0..n {
+            for i in 0..j {
+                let Some(sizes) = linked(i, j) else { continue };
+                for s in 0..length - 1 {
+                    if sizes[s] != 0 && (first[i][s] != 0 || after[i][s] != 0) && own[j][s + 1] != 0 {
+                        after[j][s + 1] = 1;
+                    }
+                }
+            }
+        }
+        for i in (0..n).rev() {
+            for j in i + 1..n {
+                let Some(sizes) = linked(i, j) else { continue };
+                for s in 0..length - 1 {
+                    if sizes[s] != 0 && own[i][s] != 0 && (last[j][s + 1] != 0 || before[j][s + 1] != 0) {
+                        before[i][s] = 1;
+                    }
+                }
+            }
+        }
+        let feasible = (0..n)
+            .map(|i| (0..length).map(|s| u8::from((after[i][s] != 0 && (last[i][s] != 0 || before[i][s] != 0)) || (first[i][s] != 0 && before[i][s] != 0))).collect())
+            .collect();
+        ChainSizes { first, after, last, before, feasible }
+    }
+
+    fn sizes(&self) -> &ChainSizes {
+        self.solved.get_or_init(|| self.solve())
+    }
+
+    /// The sizes the candidate may have as one of the blocks of its arrow.
+    fn feasible(&self, x: &Cand) -> &[u8] {
+        &self.sizes().feasible[self.index(x)]
+    }
+
+    /// Whether the arrow may hold its blocks at all, as far as the sizes and shapes of two blocks tell.
+    fn possible(&self) -> bool {
+        let feasible = &self.sizes().feasible;
+        feasible.iter().any(|f| any(f)) && self.chain.iter().enumerate().all(|(i, c)| !c.placed || any(&feasible[i]))
+    }
+
+    /// Per cell of the hull, the fewest cells the block has once it holds the cell, as `costs`.
+    fn costs(&self, x: &Rc<Cand>) -> Rc<Vec<i64>> {
+        if let Some(known) = self.costs_of.borrow().get(&x.id) {
+            return known.clone();
+        }
+        let b = &self.board;
+        let mut cost = vec![INF; self.count()];
+        for &c in &x.core {
+            cost[c] = x.core.len() as i64;
+        }
+        let mut queue = x.core.clone();
+        let mut k = 0;
+        while k < queue.len() {
+            let c = queue[k];
+            let here = cost[c];
+            for &m in self.problem.neighbors(c) {
+                if !x.hull.contains(m) {
+                    continue;
+                }
+                let same_block = b.square(m) && b.square(c) && b.block_of[m] == b.block_of[c];
+                let step = if same_block { 0 } else if b.square(m) { b.block(m).unwrap().cells.len() as i64 } else { 1 };
+                if here + step >= cost[m] {
+                    continue;
+                }
+                cost[m] = here + step;
+                queue.push(m);
+            }
+            k += 1;
+        }
+        let cost = Rc::new(cost);
+        self.costs_of.borrow_mut().insert(x.id, cost.clone());
+        cost
+    }
+
+    /// How many cells the block has once it takes the cell beside it, with the squares the cell joins to it.
+    fn grown(&self, x: &Cand, cell: usize) -> usize {
+        x.core.len() + 1 + self.joined_by(cell, &self.inside(&x.core))
+    }
+
+    /// The undecided cells a block cannot do without to hold the target cells, or to have `least`
+    /// cells, within `room`.
+    fn needed(&self, x: &Cand, room: &CellSet, least: i64, targets: &[usize]) -> Vec<usize> {
+        let reached = Reached::new(&self.problem, &room.has, x.core[0]);
+        room.list
+            .iter()
+            .copied()
+            .filter(|&c| self.board.undecided(c) && reached.has(c) && ((reached.size_without(c) as i64) < least || targets.iter().any(|&t| reached.cuts_off(c, t as i64))))
+            .collect()
+    }
+
+    /// The candidate supposed to take the cells too, which lie within its hull.
+    fn supposing(&self, x: &Rc<Cand>, cells: &[usize]) -> Rc<Cand> {
+        let key = (x.id, cells.to_vec());
+        if let Some(known) = self.supposed.borrow().get(&key) {
+            return known.clone();
+        }
+        let costs = self.costs(x);
+        let mut core = x.core.clone();
+        for &c in cells {
+            push_once(&mut core, c);
+        }
+        let least = cells.iter().map(|&c| costs[c]).fold(core.len() as i64, i64::max);
+        let mut sizes = (*x.sizes).clone();
+        for (s, size) in sizes.iter_mut().enumerate() {
+            if (s as i64) < least {
+                *size = 0;
+            }
+        }
+        let id = self.next_id.get();
+        self.next_id.set(id + 1);
+        let supposed = Rc::new(Cand { id, core, sizes: Rc::new(sizes), supposed: true, ..(**x).clone() });
+        self.supposed.borrow_mut().insert(key, supposed.clone());
+        supposed
+    }
+
+    /// Whether the candidate may be one of the blocks of its arrow when its block takes the squares
+    /// of the piece too, as `fitsSupposed`.
+    fn fits_supposed(&self, x: &Cand, supposed: &Rc<Cand>) -> bool {
+        let length = self.length;
+        let index = self.index(x);
+        let own = self.own(supposed);
+        if !any(&own) {
+            return false;
+        }
+        let ChainSizes { first, after, last, before, .. } = self.sizes();
+        let (is_first, is_last) = (any(&first[index]), any(&last[index]));
+        let mut follows = vec![0u8; length];
+        let mut leads = vec![0u8; length];
+        for (i, c) in self.chain.iter().enumerate() {
+            if i == index || self.placed_between(i, index) > 0 {
+                continue;
+            }
+            if i < index {
+                let wanted = (0..length - 1).any(|s| (first[i][s] != 0 || after[i][s] != 0) && own[s + 1] != 0);
+                let Some(link) = (if wanted { self.link(c, supposed) } else { None }) else { continue };
+                for s in 0..length - 1 {
+                    if link[s] == 0 || !(first[i][s] != 0 || after[i][s] != 0) || own[s + 1] == 0 {
+                        continue;
+                    }
+                    if is_last || leads[s + 1] != 0 {
+                        return true;
+                    }
+                    follows[s + 1] = 1;
+                }
+            } else {
+                let wanted = (0..length - 1).any(|s| own[s] != 0 && (last[i][s + 1] != 0 || before[i][s + 1] != 0));
+                let Some(link) = (if wanted { self.link(supposed, c) } else { None }) else { continue };
+                for s in 0..length - 1 {
+                    if link[s] == 0 || own[s] == 0 || !(last[i][s + 1] != 0 || before[i][s + 1] != 0) {
+                        continue;
+                    }
+                    if is_first || follows[s] != 0 {
+                        return true;
+                    }
+                    leads[s] = 1;
+                }
+            }
+        }
+        false
+    }
+
+    /// Whether the candidate's block may take the cells, as `takes`.
+    fn takes(&self, x: &Rc<Cand>, cells: &[usize]) -> bool {
+        if !any(self.feasible(x)) || !cells.iter().all(|&c| x.hull.contains(c)) {
+            return false;
+        }
+        if cells.iter().all(|c| x.core.contains(c)) {
+            return true;
+        }
+        let supposed = self.supposing(x, cells);
+        if let Some(&known) = self.taking.borrow().get(&supposed.id) {
+            return known;
+        }
+        let result = any(&supposed.sizes) && self.fits_supposed(x, &supposed);
+        self.taking.borrow_mut().insert(supposed.id, result);
+        result
+    }
+
+    /// Whether the first candidate, taking the cells too, may still be a block when the second,
+    /// an arrow cell of any arrow, is a square, as `allows`.
+    fn allows(&self, x: &Rc<Cand>, cells: &[usize], square: &Rc<Cand>) -> bool {
+        let taking = if cells.iter().all(|c| x.core.contains(c)) { x.clone() } else { self.supposing(x, cells) };
+        let (Some(xs), Some(ys)) = (self.given(&taking, square), self.given(square, &taking)) else { return false };
+        if square.arrow != x.arrow {
+            return true;
+        }
+        let (i, j) = (self.index(x), self.index(square));
+        let between = self.placed_between(i, j) as i64;
+        let (first, second) = if i < j { (&xs, &ys) } else { (&ys, &xs) };
+        if min_of(&first.sizes) + 1 + between > max_of(&second.sizes) || !self.fits(&first.core, &second.hull, 0) {
+            return false;
+        }
+        i.abs_diff(j) > 1 || if i < j { self.link(&taking, square).is_some() } else { self.link(square, &taking).is_some() }
+    }
+
+    /// Why the two candidates, the first before the second, cannot be blocks one right after the
+    /// other: `Ok(None)` when they can, `Err(())` when no one reason tells, as `mismatch`.
+    fn mismatch(&self, x: &Rc<Cand>, y: &Rc<Cand>) -> Result<Option<i32>, ()> {
+        let (Some(xs), Some(ys)) = (self.given(x, y), self.given(y, x)) else { return Ok(Some(TOUCH)) };
+        if !(0..self.length - 1).any(|s| xs.sizes[s] != 0 && ys.sizes[s + 1] != 0) {
+            return Ok(Some(SIZE));
+        }
+        let Some(link) = self.link(x, y) else { return Ok(Some(SHAPE)) };
+        let (own_x, own_y) = (self.own(x), self.own(y));
+        if (0..self.length - 1).any(|s| link[s] != 0 && own_x[s] != 0 && own_y[s + 1] != 0) {
+            return Ok(None);
+        }
+        Err(())
+    }
+
+    /// Why the candidate cannot be a block of its arrow, when one reason tells it.
+    fn unfit(&self, x: &Rc<Cand>) -> Option<Unfit> {
+        if any(self.feasible(x)) { None } else { self.why(x) }
+    }
+
+    /// Why the candidate cannot take the squares of the piece, when one reason tells it.
+    fn unfit_with(&self, x: &Rc<Cand>, cells: &[usize]) -> Option<Unfit> {
+        if !cells.iter().all(|&c| x.hull.contains(c)) || !any(self.feasible(x)) || self.takes(x, cells) {
+            return None;
+        }
+        let supposed = self.supposing(x, cells);
+        if any(&supposed.sizes) { self.why(&supposed) } else { None }
+    }
+
+    fn why(&self, x: &Rc<Cand>) -> Option<Unfit> {
+        let chain = &self.chain;
+        let index = self.index(x);
+        if !any(&self.own(x)) {
+            let mut found: Option<Unfit> = None;
+            for (i, p) in chain.iter().enumerate() {
+                if !p.placed || i == index || matches!(found, Some(Unfit::Order { reason: SIZE, .. })) {
+                    continue;
+                }
+                let (Some(xs), Some(ps)) = (self.given(x, p), self.given(p, x)) else { continue };
+                let between = self.placed_between(i, index);
+                let after = i > index;
+                let b = between as i64;
+                let sized = if after { min_of(&xs.sizes) <= max_of(&ps.sizes) - 1 - b } else { max_of(&xs.sizes) >= min_of(&ps.sizes) + 1 + b };
+                if !sized {
+                    found = Some(Unfit::Order { placed: p.clone(), after, reason: SIZE, between, next: false });
+                } else if found.is_none() && !(if after { self.fits(&xs.core, &ps.hull, 0) } else { self.fits(&ps.core, &xs.hull, 0) }) {
+                    found = Some(Unfit::Order { placed: p.clone(), after, reason: SHAPE, between, next: false });
+                }
+            }
+            return found;
+        }
+        for i in [index as i64 - 1, index as i64 + 1] {
+            if i < 0 || i as usize >= chain.len() {
+                continue;
+            }
+            let i = i as usize;
+            let p = &chain[i];
+            if !p.placed {
+                continue;
+            }
+            let reason = if i > index { self.mismatch(x, p) } else { self.mismatch(p, x) };
+            if let Ok(Some(reason @ (SIZE | SHAPE))) = reason {
+                return Some(Unfit::Order { placed: p.clone(), after: i > index, reason, between: 0, next: true });
+            }
+        }
+        let mut others = Vec::new();
+        for (i, y) in chain.iter().enumerate() {
+            if i == index || self.placed_between(i, index) > 0 {
+                continue;
+            }
+            if !any(&self.own(y)) {
+                return None;
+            }
+            let reason = if i > index { self.mismatch(x, y) } else { self.mismatch(y, x) };
+            match reason {
+                Ok(Some(reason)) => others.push(Partner { candidate: y.clone(), after: i > index, reason }),
+                _ => return None,
+            }
+        }
+        Some(Unfit::Alone { others })
+    }
+
+    /// The candidates that may be the block right before or right after the candidate, or none
+    /// when no one reason tells whether some may.
+    fn partners(&self, x: &Rc<Cand>) -> Option<Vec<Rc<Cand>>> {
+        let index = self.index(x);
+        let mut found = Vec::new();
+        for (i, y) in self.chain.iter().enumerate() {
+            if i == index || self.placed_between(i, index) > 0 {
+                continue;
+            }
+            match if i > index { self.mismatch(x, y) } else { self.mismatch(y, x) } {
+                Err(()) => return None,
+                Ok(None) => found.push(y.clone()),
+                Ok(Some(_)) => {}
+            }
+        }
+        Some(found)
+    }
+
+    /// The ways the second block lies over the first moved, for two blocks with nothing between them
+    /// on the arrow; none when they are too many to tell.
+    fn overlays(&self, first: &Rc<Cand>, second: &Rc<Cand>) -> Option<Rc<Vec<Overlay>>> {
+        if let Some(known) = self.overlays_of.borrow().get(&(first.id, second.id)) {
+            return known.clone();
+        }
+        let result = self.find_overlays(first, second).map(Rc::new);
+        self.overlays_of.borrow_mut().insert((first.id, second.id), result.clone());
+        result
+    }
+
+    fn find_overlays(&self, first: &Cand, second: &Cand) -> Option<Vec<Overlay>> {
+        let offsets = self.offsets(first, second);
+        if offsets.len() > MOST_OFFSETS {
+            return None;
+        }
+        let mut found: Vec<Overlay> = Vec::new();
+        for (dr, dc) in offsets {
+            let images = CellSet::of(self.count(), first.core.iter().map(|&c| self.moved(c as i64, dr, dc) as usize));
+            let off: Vec<i64> = second.core.iter().map(|&b| b as i64).filter(|&b| !first.hull.holds(self.moved(b, -dr, -dc))).collect();
+            let extras: Vec<i64> =
+                if !off.is_empty() { off } else { second.core.iter().copied().filter(|&b| !images.contains(b)).map(|b| b as i64).chain([-1]).collect() };
+            for extra in extras {
+                if let Some(way) = self.overlay(first, second, dr, dc, extra) {
+                    if !found.iter().any(|w| w.dr == dr && w.dc == dc && w.extra == way.extra) {
+                        found.push(way);
+                    }
+                }
+            }
+        }
+        Some(found)
+    }
+
+    /// The way with the first block moved by the offset and the square added known (or -1), or
+    /// none when it cannot be, as `overlay`.
+    fn overlay(&self, first: &Cand, second: &Cand, dr: i64, dc: i64, extra: i64) -> Option<Overlay> {
+        let (p, b) = (&*self.problem, &*self.board);
+        let count = self.count();
+        let to = |c: i64| self.moved(c, dr, dc);
+        let back = |c: i64| self.moved(c, -dr, -dc);
+        let neighbors = |c: i64| -> &[usize] {
+            if c < 0 {
+                &[]
+            } else {
+                p.neighbors(c as usize)
+            }
+        };
+        let delete = |room: &mut Vec<bool>, c: i64| {
+            if c >= 0 {
+                room[c as usize] = false;
+            }
+        };
+        let mut room = vec![false; count];
+        for &a in &first.hull.list {
+            let image = to(a as i64);
+            if image != extra && second.hull.holds(image) {
+                room[a] = true;
+            }
+        }
+        let mut least = Cells::new(count);
+        for &c in &first.core {
+            least.insert(c as i64);
+        }
+        for &c in &second.core {
+            if c as i64 != extra {
+                least.insert(back(c as i64));
+            }
+        }
+        let mut most: Vec<usize>;
+        loop {
+            let mut changed = false;
+            // The block and its copy lie apart, so no cell of the block is on or beside a cell of the copy.
+            for &c in &least.list {
+                let image = to(c);
+                delete(&mut room, image);
+                for &n in neighbors(image) {
+                    delete(&mut room, n as i64);
+                }
+                delete(&mut room, back(c));
+                for &n in neighbors(c) {
+                    delete(&mut room, back(n as i64));
+                }
+            }
+            if extra >= 0 {
+                delete(&mut room, extra);
+                for &n in neighbors(extra) {
+                    delete(&mut room, n as i64);
+                }
+            }
+            if !room[first.cell] {
+                return None;
+            }
+            let reached = Reached::new(p, &room, first.cell);
+            most = reached.at.clone();
+            let mut k = 0;
+            while k < least.list.len() {
+                let c = least.list[k];
+                k += 1;
+                if c < 0 || !reached.has(c as usize) {
+                    return None;
+                }
+                // A square beside a cell of the block is of the block, here and under its copy.
+                for &n in neighbors(c) {
+                    if b.square(n) && !least.contains(n as i64) {
+                        least.insert(n as i64);
+                        changed = true;
+                    }
+                }
+                if extra < 0 {
+                    continue;
+                }
+                for &n in neighbors(to(c)) {
+                    if n as i64 != extra && b.square(n) && !least.contains(back(n as i64)) {
+                        least.insert(back(n as i64));
+                        changed = true;
+                    }
+                }
+            }
+            if changed {
+                continue;
+            }
+            // A cell the block cannot hold its cells together without is of the block.
+            for &cut in &reached.cut_cells {
+                if least.contains(cut as i64) {
+                    continue;
+                }
+                if least.list.iter().any(|&c| reached.cuts_off(cut, c)) {
+                    least.insert(cut as i64);
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        let mut second_least = Cells::new(count);
+        for &c in &least.list {
+            second_least.insert(to(c));
+        }
+        let mut second_most = Cells::new(count);
+        for &c in &most {
+            second_most.insert(to(c as i64));
+        }
+        if extra >= 0 {
+            if !second.hull.holds(extra) || !neighbors(extra).iter().any(|&n| second_most.contains(n as i64)) {
+                return None;
+            }
+            second_least.insert(extra);
+            second_most.insert(extra);
+        } else {
+            let added: Vec<usize> = second
+                .hull
+                .list
+                .iter()
+                .copied()
+                .filter(|&v| !second.core.contains(&v) && !second_least.contains(v as i64) && p.neighbors(v).iter().any(|&n| second_most.contains(n as i64)))
+                .collect();
+            if added.is_empty() {
+                return None;
+            }
+            if added.len() == 1 {
+                return self.overlay(first, second, dr, dc, added[0] as i64);
+            }
+            for v in added {
+                second_most.insert(v as i64);
+            }
+        }
+        if !(least.list.len()..=most.len()).any(|s| first.sizes[s] != 0 && second.sizes[s + 1] != 0) {
+            return None;
+        }
+        Some(Overlay { dr, dc, extra, first_least: least.list, first_most: most, second_least: second_least.list, second_most: second_most.list })
+    }
+}
+
+/// The analysis of a board, as `Analysis`: its blocks, and per arrow what is known of the blocks on it.
+pub struct Analysis {
+    board: Rc<Board>,
+    /// The blocks of squares on no arrow yet.
+    pieces: Vec<usize>,
+    /// Per arrow, none when a block holds two arrow cells, which leaves nothing to tell.
+    arrows: Vec<ArrowAnalysis>,
+}
+
+impl Analysis {
+    fn new(problem: &Rc<Problem>, masks: Vec<u8>) -> Analysis {
+        let board = Rc::new(Board::new(problem, masks));
+        let pieces = (0..board.blocks.len()).filter(|&k| board.blocks[k].anchors.is_empty()).collect();
+        let broken = board.blocks.iter().any(|k| k.anchors.len() > 1);
+        let arrows = if broken { Vec::new() } else { (0..problem.arrows.len()).map(|a| ArrowAnalysis::new(problem.clone(), board.clone(), a)).collect() };
+        Analysis { board, pieces, arrows }
+    }
+
+    fn of(&self, x: &Cand) -> &ArrowAnalysis {
+        &self.arrows[x.arrow]
+    }
+
+    /// Whether the block of some candidate may take the piece.
+    fn joins(&self, piece: &Block) -> bool {
+        self.arrows.iter().any(|a| a.chain.iter().any(|x| a.takes(x, &piece.cells)))
+    }
+
+    /// The candidates within whose hull the piece lies.
+    fn reaching(&self, piece: &Block) -> Vec<Rc<Cand>> {
+        self.arrows.iter().flat_map(|a| a.chain.iter().filter(|x| x.hull.contains(piece.cells[0])).cloned()).collect()
+    }
+}
+
+/// A board looked at, with its analysis and what each technique found on it.
+struct Look {
+    masks: Vec<u8>,
+    analysis: Analysis,
+    found: RefCell<Vec<Option<Rc<Vec<Raw>>>>>,
+}
+
+/// The boards whose analyses are kept, as the techniques and the rules ask for them again and again.
+const KEPT_BOARDS: usize = 8;
+
+pub struct Evolmino {
+    problem: Rc<Problem>,
+    looked: RefCell<Vec<Rc<Look>>>,
+}
+
+type Shape = Vec<(i64, i64)>;
+
+impl Evolmino {
+    /// `cells` tells per cell 1 for shaded, 2 for a square given, 0 otherwise; `arrows` gives each
+    /// arrow as the number of its cells, then its cells from its start.
+    pub fn new(cols: usize, rows: usize, cells: Vec<i32>, arrows: Vec<i32>) -> Evolmino {
+        let grid = Grid::new(cols, rows);
+        let mut list = Vec::new();
+        let mut i = 0;
+        while i < arrows.len() {
+            let n = arrows[i] as usize;
+            list.push(arrows[i + 1..i + 1 + n].iter().map(|&c| c as usize).collect::<Vec<usize>>());
+            i += 1 + n;
+        }
+        let mut arrow_of = vec![-1; grid.cell_count];
+        for (a, cells) in list.iter().enumerate() {
+            for &c in cells {
+                arrow_of[c] = a as i32;
+            }
+        }
+        let problem = Problem { shaded: cells.iter().map(|&v| v == 1).collect(), given: cells.iter().map(|&v| v == 2).collect(), arrows: list, arrow_of, grid };
+        Evolmino { problem: Rc::new(problem), looked: RefCell::new(Vec::new()) }
+    }
+
+    fn count(&self) -> usize {
+        self.problem.grid.cell_count
+    }
+
+    /// What each cell may still be, from the board.
+    fn masks_of(&self, s: &State) -> Vec<u8> {
+        let p = &self.problem;
+        (0..self.count())
+            .map(|c| {
+                let v = s.cells[c];
+                if p.shaded[c] || v == EMPTY {
+                    MAY_EMPTY
+                } else if p.given[c] || v == SQUARE {
+                    MAY_SQUARE
+                } else {
+                    MAY_EMPTY | MAY_SQUARE
+                }
+            })
+            .collect()
+    }
+
+    fn look(&self, s: &State) -> Rc<Look> {
+        let masks = self.masks_of(s);
+        let mut looked = self.looked.borrow_mut();
+        if let Some(at) = looked.iter().position(|l| l.masks == masks) {
+            let found = looked.remove(at);
+            looked.insert(0, found.clone());
+            return found;
+        }
+        let look = Rc::new(Look { analysis: Analysis::new(&self.problem, masks.clone()), masks, found: RefCell::new(vec![None; TECHNIQUES.len()]) });
+        looked.insert(0, look.clone());
+        looked.truncate(KEPT_BOARDS);
+        look
+    }
+
+    /// What the technique finds on the board, found once per board.
+    fn once(&self, s: &State, technique: usize, find: fn(&Evolmino, &State, &Look) -> Vec<Raw>) -> Rc<Vec<Raw>> {
+        let look = self.look(s);
+        if let Some(found) = &look.found.borrow()[technique] {
+            return found.clone();
+        }
+        let found = Rc::new(find(self, s, &look));
+        look.found.borrow_mut()[technique] = Some(found.clone());
+        found
+    }
+
+    /// The cells easier techniques decide on the board, which a harder one leaves to them.
+    fn decided_by_easier(&self, s: &State, difficulty: u32) -> Vec<bool> {
+        let mut decided = vec![false; self.count()];
+        for (t, technique) in TECHNIQUES.iter().enumerate() {
+            if technique.difficulty >= difficulty {
+                continue;
+            }
+            for d in self.once(s, t, FINDERS[t]).iter() {
+                for c in &d.changes {
+                    decided[c.index as usize] = true;
+                }
+            }
+        }
+        decided
+    }
+
+    fn around(&self, cells: &[usize]) -> Vec<usize> {
+        let mut result = Vec::new();
+        for &c in cells {
+            for &m in self.problem.neighbors(c) {
+                if !cells.contains(&m) {
+                    push_once(&mut result, m);
+                }
+            }
+        }
+        result
+    }
+
+    /// The rule the board breaks at once and where, as `findContradiction`.
+    pub fn broken_by(&self, s: &State) -> Option<(i32, Vec<usize>)> {
+        let look = self.look(s);
+        self.broken_rule(&look.analysis.board).or_else(|| self.broken_arrow(&look.analysis))
+    }
+
+    /// A rule the board surely breaks, from what each cell may still be, as `brokenRule`.
+    fn broken_rule(&self, b: &Board) -> Option<(i32, Vec<usize>)> {
+        let p = &*self.problem;
+        for block in &b.blocks {
+            if block.anchors.len() > 1 {
+                return Some((TWO_ANCHORS, block.cells.clone()));
+            }
+            if block.anchors.is_empty() && (block.closed || !self.reaches_arrow(b, &block.cells)) {
+                return Some((NO_ANCHOR, block.cells.clone()));
+            }
+        }
+        for cells in &p.arrows {
+            if most_apart(&cells.iter().map(|&c| b.may(c)).collect::<Vec<bool>>()) < 2 {
+                return Some((FEW_BLOCKS, cells.clone()));
+            }
+        }
+        let anchor_of = |k: usize| b.blocks[k].anchors[0];
+        for cells in &p.arrows {
+            let on: Vec<(usize, usize)> = cells.iter().enumerate().filter(|&(_, &c)| b.square(c)).map(|(i, &c)| (i, b.block_of[c] as usize)).collect();
+            if on.is_empty() {
+                continue;
+            }
+            let mut low: Vec<i64> = on.iter().map(|&(_, k)| b.blocks[k].cells.len() as i64).collect();
+            let mut high: Vec<i64> =
+                on.iter().map(|&(_, k)| if b.blocks[k].closed { b.blocks[k].cells.len() as i64 } else { self.largest(b, &b.blocks[k], anchor_of(k)) as i64 }).collect();
+            let tight: Vec<bool> = (0..on.len()).map(|k| k > 0 && cells[on[k - 1].0 + 1..on[k].0].iter().all(|&c| !b.may(c))).collect();
+            for _ in 0..2 {
+                for k in 1..on.len() {
+                    low[k] = low[k].max(low[k - 1] + 1);
+                    if tight[k] {
+                        high[k] = high[k].min(high[k - 1] + 1);
+                    }
+                }
+                for k in (0..on.len().saturating_sub(1)).rev() {
+                    high[k] = high[k].min(high[k + 1] - 1);
+                    if tight[k + 1] {
+                        low[k] = low[k].max(low[k + 1] - 1);
+                    }
+                }
+            }
+            if (0..on.len()).any(|k| low[k] > high[k]) {
+                return Some((SIZES, on.iter().flat_map(|&(_, k)| b.blocks[k].cells.iter().copied()).collect()));
+            }
+            let ways: Vec<Option<Vec<Vec<usize>>>> = on.iter().enumerate().map(|(k, &(_, block))| self.completions(b, &b.blocks[block], low[k], high[k])).collect();
+            for k in 0..on.len() {
+                if ways[k].as_ref().is_some_and(|w| w.is_empty()) {
+                    return Some((SIZES, b.blocks[on[k].1].cells.clone()));
+                }
+            }
+            for k in 1..on.len() {
+                if !tight[k] {
+                    continue;
+                }
+                let before = &b.blocks[on[k - 1].1];
+                let after = &b.blocks[on[k].1];
+                let pair: Vec<usize> = before.cells.iter().chain(&after.cells).copied().collect();
+                if before.closed && !self.fits_any(b, &grown_shapes(&p.grid, &before.cells), after, anchor_of(on[k].1)) {
+                    return Some((SHAPES, pair));
+                }
+                if after.closed && !self.fits_any(b, &shrunk_shapes(p, &after.cells), before, anchor_of(on[k - 1].1)) {
+                    return Some((SHAPES, pair));
+                }
+                if let (Some(first), Some(second)) = (&ways[k - 1], &ways[k]) {
+                    if !self.evolves(first, second) {
+                        return Some((SHAPES, pair));
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn reaches_arrow(&self, b: &Board, cells: &[usize]) -> bool {
+        let p = &self.problem;
+        let mut seen = CellSet::of(self.count(), cells.iter().copied());
+        let mut todo = cells.to_vec();
+        while let Some(t) = todo.pop() {
+            for &m in p.neighbors(t) {
+                if seen.contains(m) || !b.may(m) {
+                    continue;
+                }
+                if p.on_arrow(m) {
+                    return true;
+                }
+                seen.insert(m);
+                todo.push(m);
+            }
+        }
+        false
+    }
+
+    /// How many cells the block may spread over without taking in another arrow cell or a block on one.
+    fn largest(&self, b: &Board, block: &Block, anchor: usize) -> usize {
+        let p = &self.problem;
+        let mut seen = CellSet::of(self.count(), block.cells.iter().copied());
+        let mut todo = block.cells.clone();
+        while let Some(t) = todo.pop() {
+            for &m in p.neighbors(t) {
+                if seen.contains(m) || !b.may(m) || (p.on_arrow(m) && m != anchor) {
+                    continue;
+                }
+                if b.square(m) && b.block(m).unwrap().anchors.iter().any(|&a| a != anchor) {
+                    continue;
+                }
+                seen.insert(m);
+                todo.push(m);
+            }
+        }
+        seen.len()
+    }
+
+    /// The ways the block may be completed with its size between the bounds, each holding no other
+    /// arrow cell and leaving no square around it; none when there are too many to try.
+    fn completions(&self, b: &Board, block: &Block, least: i64, most: i64) -> Option<Vec<Vec<usize>>> {
+        if most > MOST_TRIED_SIZE as i64 {
+            return None;
+        }
+        struct Search<'a> {
+            e: &'a Evolmino,
+            b: &'a Board,
+            anchor: usize,
+            least: i64,
+            most: i64,
+            found: Vec<Vec<usize>>,
+            found_keys: HashMap<Vec<usize>, usize>,
+            seen: std::collections::HashSet<Vec<usize>>,
+            tried: usize,
+        }
+        impl Search<'_> {
+            fn grow(&mut self, cells: Vec<usize>) -> bool {
+                let p = &*self.e.problem;
+                let b = self.b;
+                let mut key = cells.clone();
+                key.sort_unstable();
+                if self.seen.contains(&key) {
+                    return true;
+                }
+                self.seen.insert(key.clone());
+                self.tried += 1;
+                if self.tried > MOST_TRIED {
+                    return false;
+                }
+                let mut around: Vec<usize> = Vec::new();
+                for &c in &cells {
+                    for &m in p.neighbors(c) {
+                        if !cells.contains(&m) {
+                            push_once(&mut around, m);
+                        }
+                    }
+                }
+                if cells.len() as i64 >= self.least && around.iter().all(|&m| !b.square(m)) {
+                    match self.found_keys.get(&key) {
+                        Some(&at) => self.found[at] = cells.clone(),
+                        None => {
+                            self.found_keys.insert(key, self.found.len());
+                            self.found.push(cells.clone());
+                        }
+                    }
+                }
+                if cells.len() as i64 >= self.most {
+                    return true;
+                }
+                for &m in &around {
+                    if !b.may(m) || b.square(m) || (p.on_arrow(m) && m != self.anchor) {
+                        continue;
+                    }
+                    // A square next to the cell joins the block with all of its own.
+                    let mut added = vec![m];
+                    let mut joins_other = false;
+                    for &x in p.neighbors(m) {
+                        if cells.contains(&x) || !b.square(x) || added.contains(&x) {
+                            continue;
+                        }
+                        let other = b.block(x).unwrap();
+                        if other.anchors.iter().any(|&a| a != self.anchor) {
+                            joins_other = true;
+                        }
+                        for &y in &other.cells {
+                            push_once(&mut added, y);
+                        }
+                    }
+                    if joins_other || (cells.len() + added.len()) as i64 > self.most {
+                        continue;
+                    }
+                    let mut next = cells.clone();
+                    next.extend(added);
+                    if !self.grow(next) {
+                        return false;
+                    }
+                }
+                true
+            }
+        }
+        let mut search = Search {
+            e: self,
+            b,
+            anchor: block.anchors[0],
+            least,
+            most,
+            found: Vec::new(),
+            found_keys: HashMap::new(),
+            seen: std::collections::HashSet::new(),
+            tried: 0,
+        };
+        search.grow(block.cells.clone()).then_some(search.found)
+    }
+
+    /// Whether some way of the second block is some way of the first moved, with a square added, apart from it.
+    fn evolves(&self, first: &[Vec<usize>], second: &[Vec<usize>]) -> bool {
+        let grid = &self.problem.grid;
+        let mut by_shape: HashMap<Vec<usize>, Vec<&Vec<usize>>> = HashMap::new();
+        for cells in first {
+            by_shape.entry(shape_key(grid, cells)).or_default().push(cells);
+        }
+        for cells in second {
+            for &y in cells {
+                let rest: Vec<usize> = cells.iter().copied().filter(|&c| c != y).collect();
+                let Some(candidates) = by_shape.get(&shape_key(grid, &rest)) else { continue };
+                let mut near = CellSet::new(self.count());
+                for &c in cells {
+                    near.insert(c);
+                    for &n in self.problem.neighbors(c) {
+                        near.insert(n);
+                    }
+                }
+                if candidates.iter().any(|other| other.iter().all(|&c| !near.contains(c))) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// Whether some placement of one of the shapes holds the known block and could be a whole block there.
+    fn fits_any(&self, b: &Board, shapes: &[Shape], block: &Block, anchor: usize) -> bool {
+        shapes.iter().any(|shape| !self.placements(b, shape, &block.cells, anchor).is_empty())
+    }
+
+    /// Where a shape may lie as a whole block holding the arrow cell and the squares known of it,
+    /// as `placements`.
+    fn placements(&self, b: &Board, shape: &Shape, block: &[usize], anchor: usize) -> Vec<Vec<usize>> {
+        let p = &*self.problem;
+        let (ar, ac) = p.grid.position(anchor);
+        let mut found = Vec::new();
+        for &(dr, dc) in shape {
+            let mut placed: Vec<usize> = Vec::new();
+            for &(r, c) in shape {
+                let cell = p.cell_at(ar as i64 - dr + r, ac as i64 - dc + c);
+                if cell < 0 || !b.may(cell as usize) || (p.on_arrow(cell as usize) && cell as usize != anchor) {
+                    break;
+                }
+                placed.push(cell as usize);
+            }
+            if placed.len() < shape.len() {
+                continue;
+            }
+            if !block.iter().all(|c| placed.contains(c)) {
+                continue;
+            }
+            if placed.iter().any(|&c| p.neighbors(c).iter().any(|&m| !placed.contains(&m) && b.square(m))) {
+                continue;
+            }
+            found.push(placed);
+        }
+        found
+    }
+
+    /// A rule the board surely breaks by the blocks an arrow may hold, as `brokenArrow`.
+    fn broken_arrow(&self, analysis: &Analysis) -> Option<(i32, Vec<usize>)> {
+        for arrow in &analysis.arrows {
+            if arrow.possible() {
+                continue;
+            }
+            let cells = &self.problem.arrows[arrow.arrow];
+            let placed: Vec<&Rc<Cand>> = arrow.chain.iter().filter(|c| c.placed).collect();
+            for block in &placed {
+                match arrow.unfit(block) {
+                    Some(Unfit::Order { reason, placed: other, .. }) => {
+                        return Some((if reason == SIZE { SIZES } else { SHAPES }, block.core.iter().chain(&other.core).copied().collect()));
+                    }
+                    Some(Unfit::Alone { .. }) => return Some((ALONE, block.core.clone())),
+                    None => {}
+                }
+            }
+            if placed.is_empty() {
+                return Some((NO_PAIR, cells.clone()));
+            }
+            let mut all = cells.clone();
+            for c in &placed {
+                for &x in &c.core {
+                    push_once(&mut all, x);
+                }
+            }
+            return Some((CHAIN, all));
+        }
+        for &k in &analysis.pieces {
+            let piece = &analysis.board.blocks[k];
+            if !analysis.joins(piece) {
+                return Some((NO_FIT, piece.cells.clone()));
+            }
+        }
+        None
+    }
+}
+
+/// The most cells that may be chosen of a row with none side by side, choosing only those allowed.
+fn most_apart(allowed: &[bool]) -> usize {
+    let mut count = 0;
+    let mut i = 0;
+    while i < allowed.len() {
+        if allowed[i] {
+            count += 1;
+            i += 1;
+        }
+        i += 1;
+    }
+    count
+}
+
+/// The shape of the cells wherever they lie, as a key.
+fn shape_key(grid: &Grid, cells: &[usize]) -> Vec<usize> {
+    if cells.is_empty() {
+        return Vec::new();
+    }
+    let at: Vec<(usize, usize)> = cells.iter().map(|&c| grid.position(c)).collect();
+    let top = at.iter().map(|&(r, _)| r).min().unwrap();
+    let left = at.iter().map(|&(_, c)| c).min().unwrap();
+    let mut key: Vec<usize> = at.iter().map(|&(r, c)| (r - top) * 64 + (c - left)).collect();
+    key.sort_unstable();
+    key
+}
+
+fn shape_of(grid: &Grid, cells: &[usize]) -> Shape {
+    cells.iter().map(|&c| grid.position(c)).map(|(r, c)| (r as i64, c as i64)).collect()
+}
+
+/// The shapes of the cells with one cell added beside them.
+fn grown_shapes(grid: &Grid, cells: &[usize]) -> Vec<Shape> {
+    let shape = shape_of(grid, cells);
+    let mut added: Vec<(i64, i64)> = Vec::new();
+    for &(r, c) in &shape {
+        for (dr, dc) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+            let k = (r + dr, c + dc);
+            if !shape.contains(&k) && !added.contains(&k) {
+                added.push(k);
+            }
+        }
+    }
+    added
+        .into_iter()
+        .map(|k| {
+            let mut s = shape.clone();
+            s.push(k);
+            s
+        })
+        .collect()
+}
+
+/// The cells in one piece among those given, from the first.
+fn connected(p: &Problem, cells: &[usize]) -> bool {
+    if cells.is_empty() {
+        return true;
+    }
+    let mut seen = vec![cells[0]];
+    let mut todo = vec![cells[0]];
+    while let Some(t) = todo.pop() {
+        for &m in p.neighbors(t) {
+            if cells.contains(&m) && !seen.contains(&m) {
+                seen.push(m);
+                todo.push(m);
+            }
+        }
+    }
+    seen.len() == cells.len()
+}
+
+/// The shapes of the cells with one taken away, still in one piece.
+fn shrunk_shapes(p: &Problem, cells: &[usize]) -> Vec<Shape> {
+    cells
+        .iter()
+        .filter_map(|&c| {
+            let rest: Vec<usize> = cells.iter().copied().filter(|&x| x != c).collect();
+            (!rest.is_empty() && connected(p, &rest)).then(|| shape_of(&p.grid, &rest))
+        })
+        .collect()
+}
+
+fn raw(changes: Vec<(usize, u8)>, reasons: &[usize], facts: Vec<Vec<i32>>) -> Raw {
+    Raw { changes: changes.into_iter().map(|(c, v)| cell(c, v)).collect(), reasons: reasons.iter().map(|&c| cell(c, 0)).collect(), facts }
+}
+
+fn set_all(cells: &[usize], value: u8) -> Vec<(usize, u8)> {
+    cells.iter().map(|&c| (c, value)).collect()
+}
+
+fn joined(lists: &[&[usize]]) -> Vec<usize> {
+    lists.iter().flat_map(|l| l.iter().copied()).collect()
+}
+
+fn undecided(s: &State, c: usize) -> bool {
+    s.cells[c] == UNKNOWN
+}
+
+/// The cells a candidate stands for in a hint: its block when placed, its arrow cell otherwise.
+fn cells_of(x: &Cand) -> Vec<usize> {
+    if x.placed { x.core.clone() } else { vec![x.cell] }
+}
+
+/// A candidate as the facts tell it: whether it is placed, then the cells it stands for.
+fn candidate_row(x: &Cand) -> Vec<i32> {
+    std::iter::once(x.placed as i32).chain(cells_of(x).into_iter().map(|c| c as i32)).collect()
+}
+
+/// The partners an `Alone` tells, two rows each: whether placed, whether after, the reason, the
+/// arrow cell and the core; then the sizes it may have.
+fn partner_rows(others: &[Partner]) -> Vec<Vec<i32>> {
+    others
+        .iter()
+        .flat_map(|o| {
+            let c = &o.candidate;
+            let head = [c.placed as i32, o.after as i32, o.reason, c.cell as i32].into_iter().chain(c.core.iter().map(|&x| x as i32)).collect();
+            [head, size_list(&c.sizes)]
+        })
+        .collect()
+}
+
+/// Facts: the cells of the blocks on arrow cells it reasons from (A).
+fn one_anchor(p: &Evolmino, s: &State, look: &Look) -> Vec<Raw> {
+    let b = &look.analysis.board;
+    let pr = &*p.problem;
+    let anchored: Vec<usize> = (0..b.blocks.len()).filter(|&k| b.blocks[k].anchors.len() == 1).collect();
+    let deduction = |reasons: Vec<usize>, cells: Vec<usize>| raw(set_all(&cells, EMPTY), &reasons, vec![ints(&reasons)]);
+    let mut found = Vec::new();
+    for &k in &anchored {
+        let block = &b.blocks[k];
+        let cells: Vec<usize> = p.around(&block.cells).into_iter().filter(|&m| undecided(s, m) && pr.on_arrow(m)).collect();
+        if !cells.is_empty() {
+            found.push(deduction(block.cells.clone(), cells));
+        }
+    }
+    for &k in &anchored {
+        let block = &b.blocks[k];
+        let mut between: Vec<(usize, Vec<usize>)> = Vec::new();
+        for m in p.around(&block.cells) {
+            if !undecided(s, m) || pr.on_arrow(m) {
+                continue;
+            }
+            for &n in pr.neighbors(m) {
+                let other = b.block_of[n];
+                if other <= k as i32 || !anchored.contains(&(other as usize)) {
+                    continue;
+                }
+                match between.iter_mut().find(|(o, _)| *o == other as usize) {
+                    Some((_, cells)) => push_once(cells, m),
+                    None => between.push((other as usize, vec![m])),
+                }
+            }
+        }
+        for (other, cells) in between {
+            found.push(deduction(joined(&[&block.cells, &b.blocks[other].cells]), cells));
+        }
+    }
+    found
+}
+
+/// Per arrow cell that may be a square, the cells its block may spread over, as `hullsOf`.
+fn hulls_of(p: &Evolmino, b: &Board) -> Vec<(usize, CellSet)> {
+    let pr = &*p.problem;
+    let other_block = |c: usize, anchor: usize| b.block(c).is_some_and(|k| k.anchors.iter().any(|&a| a != anchor));
+    let mut hulls = Vec::new();
+    for &anchor in pr.arrows.iter().flatten() {
+        if !b.may(anchor) || other_block(anchor, anchor) {
+            continue;
+        }
+        let mut hull = CellSet::of(p.count(), [anchor]);
+        let mut todo = vec![anchor];
+        while let Some(t) = todo.pop() {
+            for &m in pr.neighbors(t) {
+                if hull.contains(m) || !b.may(m) || (pr.on_arrow(m) && m != anchor) || other_block(m, anchor) {
+                    continue;
+                }
+                if !b.square(m) && pr.neighbors(m).iter().any(|&n| other_block(n, anchor)) {
+                    continue;
+                }
+                hull.insert(m);
+                todo.push(m);
+            }
+        }
+        hulls.push((anchor, hull));
+    }
+    hulls
+}
+
+/// Facts: none; the cells decided are those no arrow cell reaches.
+fn unreachable(p: &Evolmino, s: &State, look: &Look) -> Vec<Raw> {
+    let pr = &*p.problem;
+    let mut reached = vec![false; p.count()];
+    for (_, hull) in hulls_of(p, &look.analysis.board) {
+        for &c in &hull.list {
+            reached[c] = true;
+        }
+    }
+    let mut seen = vec![false; p.count()];
+    let mut found = Vec::new();
+    for start in 0..p.count() {
+        if seen[start] || reached[start] || !undecided(s, start) {
+            continue;
+        }
+        let mut cells = vec![start];
+        seen[start] = true;
+        let mut k = 0;
+        while k < cells.len() {
+            for &m in pr.neighbors(cells[k]) {
+                if seen[m] || reached[m] || !undecided(s, m) {
+                    continue;
+                }
+                seen[m] = true;
+                cells.push(m);
+            }
+            k += 1;
+        }
+        found.push(raw(set_all(&cells, EMPTY), &[], vec![]));
+    }
+    found
+}
+
+/// Facts: the block off the arrows (A); the arrow cell it reaches (B, when decided).
+fn only_anchor(p: &Evolmino, s: &State, look: &Look) -> Vec<Raw> {
+    let b = &look.analysis.board;
+    let pr = &*p.problem;
+    let hulls = hulls_of(p, b);
+    let mut found = Vec::new();
+    for block in &b.blocks {
+        if !block.anchors.is_empty() {
+            continue;
+        }
+        let reaching: Vec<&(usize, CellSet)> = hulls.iter().filter(|(_, hull)| hull.contains(block.cells[0])).collect();
+        if reaching.len() != 1 {
+            continue;
+        }
+        let (anchor, hull) = (reaching[0].0, &reaching[0].1);
+        let joins = |without: usize| {
+            let mut seen = CellSet::of(p.count(), block.cells.iter().copied());
+            let mut todo = block.cells.clone();
+            while let Some(t) = todo.pop() {
+                for &m in pr.neighbors(t) {
+                    if m == without || seen.contains(m) || !hull.contains(m) {
+                        continue;
+                    }
+                    if m == anchor {
+                        return true;
+                    }
+                    seen.insert(m);
+                    todo.push(m);
+                }
+            }
+            false
+        };
+        let needed: Vec<usize> = hull.list.iter().copied().filter(|&c| undecided(s, c) && (c == anchor || !joins(c))).collect();
+        if needed.is_empty() {
+            continue;
+        }
+        let reasons = if undecided(s, anchor) { block.cells.clone() } else { joined(&[&block.cells, &[anchor]]) };
+        found.push(raw(set_all(&needed, SQUARE), &reasons, vec![ints(&block.cells), vec![anchor as i32]]));
+    }
+    found
+}
+
+/// Per cell among those given that may be a square, the cells its block would hold at once, and
+/// those with the cells beside them, as `squaresAt`.
+fn squares_at(p: &Evolmino, b: &Board, cells: &[usize]) -> Vec<(usize, Vec<usize>, CellSet)> {
+    let pr = &*p.problem;
+    let mut result = Vec::new();
+    for &c in cells {
+        if !b.may(c) {
+            continue;
+        }
+        let mut joined: Vec<usize> = Vec::new();
+        let from: Vec<usize> = if b.square(c) { vec![c] } else { pr.neighbors(c).to_vec() };
+        for n in from {
+            if b.block_of[n] >= 0 {
+                push_once(&mut joined, b.block_of[n] as usize);
+            }
+        }
+        if !b.square(c) && joined.iter().any(|&k| !b.blocks[k].anchors.is_empty()) {
+            continue;
+        }
+        let mut held = vec![c];
+        for &k in &joined {
+            held.extend_from_slice(&b.blocks[k].cells);
+        }
+        let mut near = CellSet::new(p.count());
+        for &h in &held {
+            near.insert(h);
+            for &n in pr.neighbors(h) {
+                near.insert(n);
+            }
+        }
+        result.push((c, held, near));
+    }
+    result
+}
+
+/// Facts: the arrow (A), whether the cells are told apart only by lying side by side.
+fn two_on_arrow(p: &Evolmino, s: &State, look: &Look) -> Vec<Raw> {
+    let b = &look.analysis.board;
+    let pr = &*p.problem;
+    let mut found = Vec::new();
+    for (a, cells) in pr.arrows.iter().enumerate() {
+        let open = squares_at(p, b, cells);
+        let mut apart: Vec<(usize, usize)> = Vec::new();
+        let mut plain = true;
+        for i in 0..open.len() {
+            for j in i + 1..open.len() {
+                if !open[i].1.iter().any(|&c| open[j].2.contains(c)) {
+                    apart.push((open[i].0, open[j].0));
+                } else if !pr.neighbors(open[i].0).contains(&open[j].0) {
+                    plain = false;
+                }
+            }
+        }
+        if apart.is_empty() {
+            continue;
+        }
+        let facts = vec![vec![a as i32, plain as i32]];
+        let has = |pair: &(usize, usize), c: usize| pair.0 == c || pair.1 == c;
+        let needed: Vec<usize> = open.iter().map(|o| o.0).filter(|&c| undecided(s, c) && apart.iter().all(|pair| has(pair, c))).collect();
+        if !needed.is_empty() {
+            found.push(raw(set_all(&needed, SQUARE), cells, facts.clone()));
+        }
+        let alone: Vec<usize> = open.iter().map(|o| o.0).filter(|&c| undecided(s, c) && !apart.iter().any(|pair| has(pair, c))).collect();
+        if !alone.is_empty() {
+            found.push(raw(set_all(&alone, EMPTY), cells, facts));
+        }
+    }
+    found
+}
+
+/// Facts: the block off the arrows (A).
+fn only_exit(p: &Evolmino, s: &State, look: &Look) -> Vec<Raw> {
+    let b = &look.analysis.board;
+    let mut found = Vec::new();
+    for block in &b.blocks {
+        if !block.anchors.is_empty() {
+            continue;
+        }
+        let exits: Vec<usize> = p.around(&block.cells).into_iter().filter(|&m| undecided(s, m)).collect();
+        if exits.len() != 1 {
+            continue;
+        }
+        found.push(raw(set_all(&exits, SQUARE), &block.cells, vec![ints(&block.cells)]));
+    }
+    found
+}
+
+/// Each two blocks one right after the other on an arrow, with the arrow cells between them empty.
+fn successive(p: &Evolmino, s: &State, b: &Board) -> Vec<(usize, usize)> {
+    let pr = &*p.problem;
+    let mut pairs = Vec::new();
+    for cells in &pr.arrows {
+        let mut last: i32 = -1;
+        for &c in cells {
+            if s.cells[c] == UNKNOWN {
+                last = -1;
+            }
+            if s.cells[c] != SQUARE && !pr.given[c] {
+                continue;
+            }
+            let k = b.block_of[c];
+            if k < 0 || b.blocks[k as usize].anchors.len() != 1 {
+                last = -1;
+                continue;
+            }
+            if last >= 0 {
+                pairs.push((last as usize, k as usize));
+            }
+            last = k;
+        }
+    }
+    pairs
+}
+
+/// Facts: whether the open block comes after the closed one, how many ways its shape has; the
+/// closed block (A); the open block (B).
+fn closed_next(p: &Evolmino, s: &State, look: &Look) -> Vec<Raw> {
+    let b = &look.analysis.board;
+    let grid = &p.problem.grid;
+    let easier = p.decided_by_easier(s, 3);
+    let mut found = Vec::new();
+    for (before, after) in successive(p, s, b) {
+        for (closed, open, forward) in [(before, after, true), (after, before, false)] {
+            let (closed, open) = (&b.blocks[closed], &b.blocks[open]);
+            if !closed.closed || open.closed {
+                continue;
+            }
+            let shapes = if forward { grown_shapes(grid, &closed.cells) } else { shrunk_shapes(&p.problem, &closed.cells) };
+            let mut keys: Vec<Vec<usize>> = Vec::new();
+            let mut ways: Vec<Vec<usize>> = Vec::new();
+            for shape in &shapes {
+                for w in p.placements(b, shape, &open.cells, open.anchors[0]) {
+                    let mut key = w.clone();
+                    key.sort_unstable();
+                    match keys.iter().position(|k| *k == key) {
+                        Some(at) => ways[at] = w,
+                        None => {
+                            keys.push(key);
+                            ways.push(w);
+                        }
+                    }
+                }
+            }
+            if ways.is_empty() || ways.len() > FEW_WAYS {
+                continue;
+            }
+            let in_all: Vec<usize> = ways[0].iter().copied().filter(|&c| undecided(s, c) && ways.iter().all(|w| w.contains(&c))).collect();
+            let outside: Vec<usize> = p.around(&open.cells).into_iter().filter(|&m| undecided(s, m) && !ways.iter().any(|w| w.contains(&m)) && !easier[m]).collect();
+            if in_all.is_empty() && outside.is_empty() {
+                continue;
+            }
+            let mut changes = set_all(&in_all, SQUARE);
+            changes.extend(set_all(&outside, EMPTY));
+            found.push(raw(changes, &joined(&[&closed.cells, &open.cells]), vec![vec![forward as i32, ways.len() as i32], ints(&closed.cells), ints(&open.cells)]));
+        }
+    }
+    found
+}
+
+/// Each two blocks placed on the arrow, the first before the second, as places in the chain: how
+/// many blocks on the second is from the first, and whether no cell between them may hold another.
+fn placed_pairs(arrow: &ArrowAnalysis) -> Vec<(usize, usize, usize, bool)> {
+    let placed: Vec<usize> = (0..arrow.chain.len()).filter(|&i| arrow.chain[i].placed).collect();
+    let mut pairs = Vec::new();
+    for p in 0..placed.len() {
+        for q in p + 1..placed.len() {
+            pairs.push((placed[p], placed[q], q - p, placed[q] - placed[p] == q - p));
+        }
+    }
+    pairs
+}
+
+/// The cells of the arrow between two of its cells that hold no square.
+fn cells_between(p: &Evolmino, s: &State, a: &Cand, b: &Cand) -> Vec<usize> {
+    let (from, to) = (a.position.min(b.position), a.position.max(b.position));
+    p.problem.arrows[a.arrow][from + 1..to].iter().copied().filter(|&c| s.cells[c] != SQUARE).collect()
+}
+
+/// What two blocks placed on an arrow tell of the size of one of them, by places in the chain.
+#[derive(Clone, Copy)]
+struct SizeBound {
+    block: usize,
+    before: usize,
+    after: usize,
+    gap: usize,
+    /// Whether it holds only as no cell between the two may hold a further block.
+    exactly: bool,
+    value: i64,
+}
+
+/// The fewest and the most cells of blocks placed on an arrow, by places in the chain.
+type Bounds = (HashMap<usize, SizeBound>, HashMap<usize, SizeBound>);
+
+/// Per block placed on the arrow, the tightest bounds on its size another block placed on it
+/// tells, as `sizeBounds`, by places in the chain.
+fn size_bounds(arrow: &ArrowAnalysis) -> Option<Bounds> {
+    let mut least: HashMap<usize, SizeBound> = HashMap::new();
+    let mut most: HashMap<usize, SizeBound> = HashMap::new();
+    for (before, after, gap, exact) in placed_pairs(arrow) {
+        let (bc, ac) = (&arrow.chain[before], &arrow.chain[after]);
+        let (a, b) = (bc.core.len() as i64, ac.core.len() as i64);
+        let (room_before, room_after) = (max_of(&bc.sizes), max_of(&ac.sizes));
+        let g = gap as i64;
+        if room_after < a + g || (exact && room_before + g < b) {
+            return None;
+        }
+        let bound = |block: usize, value: i64, exactly: bool| SizeBound { block, before, after, gap, exactly, value };
+        let mut at_least = |block: usize, value: i64, exactly: bool| {
+            let better = match least.get(&block) {
+                Some(known) => value > known.value || (value == known.value && gap < known.gap),
+                None => value > arrow.chain[block].core.len() as i64,
+            };
+            if better {
+                least.insert(block, bound(block, value, exactly));
+            }
+        };
+        at_least(after, a + g, false);
+        if exact {
+            at_least(before, b - g, true);
+        }
+        let mut at_most = |block: usize, value: i64, exactly: bool| {
+            let better = match most.get(&block) {
+                Some(known) => value < known.value || (value == known.value && gap < known.gap),
+                None => true,
+            };
+            if better {
+                most.insert(block, bound(block, value, exactly));
+            }
+        };
+        at_most(before, room_after - g, false);
+        if exact {
+            at_most(after, room_before + g, true);
+        }
+    }
+    Some((least, most))
+}
+
+/// Facts: how it is told (0: the later block grown, stopping the earlier one; 1: the later block
+/// grown; 2: the earlier block grown; 3: the earlier block stopped; 4: the later block stopped),
+/// how many blocks on the later is from the earlier, whether no cell between them may hold
+/// another, the size told, how many cells the earlier and the later may spread over, and the
+/// largest sizes they may have; the earlier block (A); the later block (B); the arrow cells
+/// between them holding no square.
+fn sizes(p: &Evolmino, s: &State, look: &Look) -> Vec<Raw> {
+    let mut found = Vec::new();
+    for arrow in &look.analysis.arrows {
+        let Some((least, most)) = size_bounds(arrow) else { continue };
+        let chain = &arrow.chain;
+        let deduction = |variant: i32, bound: &SizeBound, changes: Vec<(usize, u8)>| {
+            let (before, after) = (&chain[bound.before], &chain[bound.after]);
+            let between = cells_between(p, s, before, after);
+            let mut reasons = joined(&[&before.core, &after.core]);
+            if bound.exactly {
+                reasons.extend_from_slice(&between);
+            }
+            let numbers = vec![
+                variant,
+                bound.gap as i32,
+                bound.exactly as i32,
+                bound.value as i32,
+                before.hull.len() as i32,
+                after.hull.len() as i32,
+                max_of(&before.sizes) as i32,
+                max_of(&after.sizes) as i32,
+            ];
+            raw(changes, &reasons, vec![numbers, ints(&before.core), ints(&after.core), ints(&between)])
+        };
+        let mut merged: Vec<usize> = Vec::new();
+        for (i, block) in chain.iter().enumerate() {
+            let Some(up) = least.get(&i) else { continue };
+            let cells = arrow.needed(block, &block.hull, up.value, &[]);
+            if cells.is_empty() {
+                continue;
+            }
+            let before = &chain[up.before];
+            let a = before.core.len() as i64;
+            if i == up.after {
+                let down = most.get(&up.before);
+                let closing: Vec<usize> = if down.is_some_and(|d| d.after == up.after && up.gap == 1 && d.value == a) {
+                    p.around(&before.core).into_iter().filter(|&m| undecided(s, m) && before.hull.contains(m)).collect()
+                } else {
+                    Vec::new()
+                };
+                if !closing.is_empty() {
+                    merged.push(up.before);
+                    let mut changes = set_all(&cells, SQUARE);
+                    changes.extend(set_all(&closing, EMPTY));
+                    found.push(deduction(0, up, changes));
+                } else {
+                    found.push(deduction(1, up, set_all(&cells, SQUARE)));
+                }
+            } else {
+                found.push(deduction(2, up, set_all(&cells, SQUARE)));
+            }
+        }
+        for (i, block) in chain.iter().enumerate() {
+            let Some(down) = most.get(&i) else { continue };
+            if merged.contains(&i) {
+                continue;
+            }
+            let cells: Vec<usize> =
+                p.around(&block.core).into_iter().filter(|&m| undecided(s, m) && block.hull.contains(m) && arrow.grown(block, m) as i64 > down.value).collect();
+            if cells.is_empty() {
+                continue;
+            }
+            found.push(deduction(if i == down.before { 3 } else { 4 }, down, set_all(&cells, EMPTY)));
+        }
+    }
+    found
+}
+
+/// Facts: how many blocks limit the cells, then for one alone whether it comes first of the two
+/// telling its size, how many blocks on the later is from the earlier, the size told, and the
+/// largest sizes the later and the earlier may have; the blocks limited (A); for one alone, the
+/// other block telling its size (B).
+fn out_of_reach(p: &Evolmino, s: &State, look: &Look) -> Vec<Raw> {
+    let analysis = &look.analysis;
+    let pr = &*p.problem;
+    let mut reaching: Vec<(usize, Vec<Rc<Cand>>)> = Vec::new();
+    let mut place = vec![usize::MAX; p.count()];
+    for arrow in &analysis.arrows {
+        for z in &arrow.chain {
+            for &c in &z.hull.list {
+                if !undecided(s, c) || pr.on_arrow(c) {
+                    continue;
+                }
+                if place[c] == usize::MAX {
+                    place[c] = reaching.len();
+                    reaching.push((c, Vec::new()));
+                }
+                reaching[place[c]].1.push(z.clone());
+            }
+        }
+    }
+    let bounds: Vec<Option<Bounds>> = analysis.arrows.iter().map(size_bounds).collect();
+    // Per arrow cells reaching the cells, the bounds limiting them, by arrow, and the cells.
+    type Group = (Vec<usize>, Vec<(usize, SizeBound)>, Vec<usize>);
+    let mut groups: Vec<Group> = Vec::new();
+    for (cell, candidates) in &reaching {
+        let limits: Vec<Option<(usize, SizeBound)>> = candidates
+            .iter()
+            .map(|z| {
+                let arrow = analysis.of(z);
+                let limit = if z.placed { bounds[z.arrow].as_ref().and_then(|(_, most)| most.get(&arrow.index(z)).copied()) } else { None };
+                limit.filter(|l| arrow.costs(z)[*cell] > l.value).map(|l| (z.arrow, l))
+            })
+            .collect();
+        if limits.iter().any(|l| l.is_none()) || limits.len() > FEW_WAYS {
+            continue;
+        }
+        let key: Vec<usize> = candidates.iter().map(|z| z.cell).collect();
+        match groups.iter_mut().find(|g| g.0 == key) {
+            Some(group) => group.2.push(*cell),
+            None => groups.push((key, limits.into_iter().map(Option::unwrap).collect(), vec![*cell])),
+        }
+    }
+    let mut found = Vec::new();
+    for (_, blocks, cells) in groups {
+        let chain = |arrow: usize| &analysis.arrows[arrow].chain;
+        let (arrow, only) = blocks[0];
+        let (before, after) = (&chain(arrow)[only.before], &chain(arrow)[only.after]);
+        let cores: Vec<usize> = blocks.iter().flat_map(|&(a, l)| chain(a)[l.block].core.iter().copied()).collect();
+        let other: Vec<usize> = if blocks.len() == 1 { if only.block == only.before { after.core.clone() } else { before.core.clone() } } else { Vec::new() };
+        let numbers = vec![blocks.len() as i32, (only.block == only.before) as i32, only.gap as i32, only.value as i32, max_of(&after.sizes) as i32, max_of(&before.sizes) as i32];
+        found.push(raw(set_all(&cells, EMPTY), &joined(&[&cores, &other]), vec![numbers, ints(&cores), ints(&other)]));
+    }
+    found
+}
+
+/// The undecided candidates of an arrow no block of which fits the arrow, each with why, when one reason tells it.
+fn misfits(s: &State, analysis: &Analysis) -> Vec<(usize, Rc<Cand>, Unfit)> {
+    let mut found = Vec::new();
+    for arrow in &analysis.arrows {
+        for x in &arrow.chain {
+            if x.placed || !undecided(s, x.cell) {
+                continue;
+            }
+            if let Some(why) = arrow.unfit(x) {
+                found.push((arrow.arrow, x.clone(), why));
+            }
+        }
+    }
+    found
+}
+
+/// Facts, by how it is told in the first number:
+/// - 0, the block placed right beside: whether it comes after; the block placed (A); the arrow
+///   cells between them holding no square; the core of the block of the cell; the sizes it may
+///   have; those the block placed may have.
+/// - 1, a block placed further: whether it comes after, the blocks placed between them, the
+///   fewest cells of the earlier and the most of the later; whether a cell decided joins squares
+///   beside it; the block placed (A).
+/// - 2, no block beside it: the arrow; the core of the block of the cell; the sizes it may have;
+///   then per other cell of the arrow, as `partner_rows`.
+fn size_misfit(p: &Evolmino, s: &State, look: &Look) -> Vec<Raw> {
+    let analysis = &look.analysis;
+    let found = misfits(s, analysis);
+    let mut result = Vec::new();
+    for (_, x, why) in &found {
+        let Unfit::Order { placed, after, reason: SIZE, next: true, .. } = why else { continue };
+        let between = cells_between(p, s, x, placed);
+        result.push(raw(
+            vec![(x.cell, EMPTY)],
+            &joined(&[&placed.core, &between]),
+            vec![vec![0, *after as i32], ints(&placed.core), ints(&between), ints(&x.core), size_list(&x.sizes), size_list(&placed.sizes)],
+        ));
+    }
+    // By arrow, block placed, side, blocks between and sizes told: the cells, and the block placed.
+    type Group<'a> = ((usize, usize, bool, usize, i64, i64), Vec<&'a Rc<Cand>>, Rc<Cand>);
+    let mut groups: Vec<Group> = Vec::new();
+    for (a, x, why) in &found {
+        let Unfit::Order { placed, after, between, reason: SIZE, next: false } = why else { continue };
+        let beside = analysis.arrows[*a].given(placed, x).unwrap();
+        let (least, most) = if *after { (min_of(&x.sizes), max_of(&beside.sizes)) } else { (min_of(&beside.sizes), max_of(&x.sizes)) };
+        let key = (*a, placed.cell, *after, *between, least, most);
+        match groups.iter_mut().find(|g| g.0 == key) {
+            Some(group) => group.1.push(x),
+            None => groups.push((key, vec![x], placed.clone())),
+        }
+    }
+    for ((_, _, after, between, least, most), xs, placed) in groups {
+        let cells: Vec<usize> = xs.iter().map(|x| x.cell).collect();
+        let joins = xs.iter().any(|x| x.core.len() > 1);
+        result.push(raw(
+            set_all(&cells, EMPTY),
+            &placed.core,
+            vec![vec![1, after as i32, between as i32, least as i32, most as i32, joins as i32], ints(&placed.core)],
+        ));
+    }
+    for (a, x, why) in &found {
+        let Unfit::Alone { others } = why else { continue };
+        if others.iter().any(|o| o.reason == SHAPE) {
+            continue;
+        }
+        let sized: Vec<&Partner> = others.iter().filter(|o| o.reason == SIZE).collect();
+        if sized.is_empty() {
+            continue;
+        }
+        let mut reasons: Vec<usize> = sized.iter().filter(|o| o.candidate.placed).flat_map(|o| o.candidate.core.iter().copied()).collect();
+        reasons.extend(sized.iter().filter(|o| !o.candidate.placed).map(|o| o.candidate.cell));
+        let mut facts = vec![vec![2, *a as i32], ints(&x.core), size_list(&x.sizes)];
+        facts.extend(partner_rows(others));
+        result.push(raw(vec![(x.cell, EMPTY)], &reasons, facts));
+    }
+    result
+}
+
+/// Facts, by how it is told in the first number:
+/// - 0, the block placed right beside: whether it comes after; the block placed (A); the arrow
+///   cells between them holding no square.
+/// - 1, a block placed further: whether it comes after; the block placed (A).
+/// - 2, no block beside it: the arrow; the core of the block of the cell; the sizes it may have;
+///   then per other cell of the arrow, as `partner_rows`.
+fn shape_misfit(p: &Evolmino, s: &State, look: &Look) -> Vec<Raw> {
+    let found = misfits(s, &look.analysis);
+    let mut result = Vec::new();
+    for (_, x, why) in &found {
+        let Unfit::Order { placed, after, reason: SHAPE, next: true, .. } = why else { continue };
+        let between = cells_between(p, s, x, placed);
+        result.push(raw(vec![(x.cell, EMPTY)], &joined(&[&placed.core, &between]), vec![vec![0, *after as i32], ints(&placed.core), ints(&between)]));
+    }
+    // By arrow, block placed and side: the cells, and the block placed.
+    type Group = ((usize, usize, bool), Vec<usize>, Rc<Cand>);
+    let mut groups: Vec<Group> = Vec::new();
+    for (a, x, why) in &found {
+        let Unfit::Order { placed, after, reason: SHAPE, next: false, .. } = why else { continue };
+        let key = (*a, placed.cell, *after);
+        match groups.iter_mut().find(|g| g.0 == key) {
+            Some(group) => group.1.push(x.cell),
+            None => groups.push((key, vec![x.cell], placed.clone())),
+        }
+    }
+    for ((_, _, after), cells, placed) in groups {
+        result.push(raw(set_all(&cells, EMPTY), &placed.core, vec![vec![1, after as i32], ints(&placed.core)]));
+    }
+    for (a, x, why) in &found {
+        let Unfit::Alone { others } = why else { continue };
+        if !others.iter().any(|o| o.reason == SHAPE) {
+            continue;
+        }
+        let mut reasons: Vec<usize> = others.iter().filter(|o| o.reason == SIZE).flat_map(|o| cells_of(&o.candidate)).collect();
+        reasons.extend(others.iter().filter(|o| o.reason == SHAPE).flat_map(|o| cells_of(&o.candidate)));
+        let mut facts = vec![vec![2, *a as i32], ints(&x.core), size_list(&x.sizes)];
+        facts.extend(partner_rows(others));
+        result.push(raw(vec![(x.cell, EMPTY)], &reasons, facts));
+    }
+    result
+}
+
+/// Facts: the earlier block (A); the later block (B); the arrow cells between them; the moves
+/// laying them over each other, as rows and columns.
+fn overlay(p: &Evolmino, s: &State, look: &Look) -> Vec<Raw> {
+    let analysis = &look.analysis;
+    let b = &analysis.board;
+    let pr = &*p.problem;
+    let easier = p.decided_by_easier(s, 6);
+    let mut found = Vec::new();
+    for arrow in &analysis.arrows {
+        for (i, j, gap, exact) in placed_pairs(arrow) {
+            let (before, after) = (&arrow.chain[i], &arrow.chain[j]);
+            if gap > 1 || !exact || b.block(before.cell).unwrap().closed || b.block(after.cell).unwrap().closed {
+                continue;
+            }
+            let Some(ways) = arrow.overlays(before, after) else { continue };
+            if ways.is_empty() {
+                continue;
+            }
+            let mut moves: Vec<(i64, i64)> = Vec::new();
+            for w in ways.iter() {
+                if !moves.contains(&(w.dr, w.dc)) {
+                    moves.push((w.dr, w.dc));
+                }
+            }
+            if moves.len() > FEW_WAYS {
+                continue;
+            }
+            let mut changes: Vec<(usize, u8)> = Vec::new();
+            let sides = [
+                (before, ways.iter().map(|w| w.first_least.clone()).collect::<Vec<_>>(), ways.iter().map(|w| w.first_most.iter().map(|&c| c as i64).collect()).collect::<Vec<_>>()),
+                (after, ways.iter().map(|w| w.second_least.clone()).collect(), ways.iter().map(|w| w.second_most.clone()).collect()),
+            ];
+            for (block, least, most) in sides {
+                let sure: Vec<usize> = least[0].iter().copied().filter(|c| least.iter().all(|cells| cells.contains(c))).map(|c| c as usize).collect();
+                let mut inside = block.core.clone();
+                for &c in &sure {
+                    push_once(&mut inside, c);
+                }
+                let mut beside: Vec<usize> = Vec::new();
+                for &c in &inside {
+                    for &m in pr.neighbors(c) {
+                        push_once(&mut beside, m);
+                    }
+                }
+                beside.retain(|&m| !inside.contains(&m) && block.hull.contains(m) && !most.iter().any(|cells| cells.contains(&(m as i64))));
+                changes.extend(set_all(&sure, SQUARE));
+                changes.extend(set_all(&beside, EMPTY));
+            }
+            let mut unique: Vec<(usize, u8)> = Vec::new();
+            for (c, v) in changes {
+                match unique.iter_mut().find(|u| u.0 == c) {
+                    Some(u) => u.1 = v,
+                    None => unique.push((c, v)),
+                }
+            }
+            unique.retain(|&(c, _)| undecided(s, c) && !easier[c]);
+            if unique.is_empty() {
+                continue;
+            }
+            let between = cells_between(p, s, before, after);
+            let flat: Vec<i32> = moves.iter().flat_map(|&(dr, dc)| [dr as i32, dc as i32]).collect();
+            found.push(raw(unique, &joined(&[&before.core, &after.core, &between]), vec![ints(&before.core), ints(&after.core), ints(&between), flat]));
+        }
+    }
+    found
+}
+
+/// Facts, by how it is told in the first number:
+/// - 0, the cell beside a block placed: the block (A).
+/// - 1, an arrow with no block placed: the arrow (A), how many ways it has to choose two cells.
+fn partner(p: &Evolmino, s: &State, look: &Look) -> Vec<Raw> {
+    let mut found = Vec::new();
+    for arrow in &look.analysis.arrows {
+        let chain = &arrow.chain;
+        let cells = &p.problem.arrows[arrow.arrow];
+        let placed: Vec<&Rc<Cand>> = chain.iter().filter(|c| c.placed).collect();
+        let mut decided: Vec<usize> = Vec::new();
+        for block in &placed {
+            let Some(partners) = arrow.partners(block) else { continue };
+            if partners.len() != 1 || partners[0].placed || !undecided(s, partners[0].cell) || decided.contains(&partners[0].cell) {
+                continue;
+            }
+            decided.push(partners[0].cell);
+            found.push(raw(vec![(partners[0].cell, SQUARE)], &block.core, vec![vec![0], ints(&block.core)]));
+        }
+        if !placed.is_empty() {
+            continue;
+        }
+        let mut fitting: Vec<(usize, usize)> = Vec::new();
+        let mut told = true;
+        'pairs: for i in 0..chain.len() {
+            for j in i + 1..chain.len() {
+                match arrow.mismatch(&chain[i], &chain[j]) {
+                    Err(()) => {
+                        told = false;
+                        break 'pairs;
+                    }
+                    Ok(None) => fitting.push((i, j)),
+                    Ok(Some(_)) => {}
+                }
+            }
+        }
+        if !told || fitting.is_empty() {
+            continue;
+        }
+        let always: Vec<usize> =
+            (0..chain.len()).filter(|&k| undecided(s, chain[k].cell) && fitting.iter().all(|&(i, j)| i == k || j == k)).map(|k| chain[k].cell).collect();
+        if always.is_empty() {
+            continue;
+        }
+        found.push(raw(set_all(&always, SQUARE), cells, vec![vec![1, arrow.arrow as i32, fitting.len() as i32]]));
+    }
+    found
+}
+
+/// Facts: how it is told (0: the cells to pass; 1: arrow cells beside every one fitting; 2: other
+/// arrow cells; 3: cells beside the block), how many arrow cells fit and how many are ruled out;
+/// the block off the arrows (A); then per arrow cell fitting, and per arrow cell ruled out, as
+/// `candidate_row`.
+fn fitting_anchor(p: &Evolmino, s: &State, look: &Look) -> Vec<Raw> {
+    let analysis = &look.analysis;
+    let b = &analysis.board;
+    let pr = &*p.problem;
+    let mut decided = vec![false; p.count()];
+    let mut found = Vec::new();
+    let same = |x: &Cand, y: &Cand| x.arrow == y.arrow && x.cell == y.cell;
+    for &k in &analysis.pieces {
+        let piece = &b.blocks[k];
+        let first = piece.cells[0];
+        let mut fitting: Vec<Rc<Cand>> = Vec::new();
+        let mut ruled: Vec<Rc<Cand>> = Vec::new();
+        let mut told = true;
+        for x in analysis.reaching(piece) {
+            let arrow = analysis.of(&x);
+            if arrow.takes(&x, &piece.cells) {
+                fitting.push(x);
+            } else if arrow.unfit_with(&x, &piece.cells).is_some() {
+                ruled.push(x);
+            } else {
+                told = false;
+            }
+        }
+        if !told || fitting.is_empty() || fitting.len() > FEW_WAYS {
+            continue;
+        }
+        let named = !(fitting.len() == 1 && !fitting[0].placed);
+        let mut reasons = piece.cells.clone();
+        if named {
+            reasons.extend(fitting.iter().flat_map(|x| cells_of(x)));
+        }
+        reasons.extend(ruled.iter().flat_map(|x| cells_of(x)));
+        let deduction = |kind: i32, changes: Vec<(usize, u8)>| {
+            let mut facts = vec![vec![kind, fitting.len() as i32, ruled.len() as i32], ints(&piece.cells)];
+            facts.extend(fitting.iter().map(|x| candidate_row(x)));
+            facts.extend(ruled.iter().map(|x| candidate_row(x)));
+            raw(changes, &reasons, facts)
+        };
+        let needed: Vec<CellSet> = fitting
+            .iter()
+            .map(|x| {
+                let mut cells = CellSet::new(p.count());
+                if !x.placed {
+                    cells.insert(x.cell);
+                }
+                for c in analysis.of(x).needed(x, &x.hull, 0, &[first]) {
+                    cells.insert(c);
+                }
+                cells
+            })
+            .collect();
+        let through: Vec<usize> = needed[0].list.iter().copied().filter(|&c| undecided(s, c) && !decided[c] && needed.iter().all(|cells| cells.contains(c))).collect();
+        if !through.is_empty() && (!ruled.is_empty() || fitting.len() > 1) {
+            for &c in &through {
+                decided[c] = true;
+            }
+            found.push(deduction(0, set_all(&through, SQUARE)));
+        }
+        if !named {
+            continue;
+        }
+        let blocking: Vec<Rc<Cand>> = analysis
+            .arrows
+            .iter()
+            .flat_map(|a| a.chain.iter())
+            .filter(|x| {
+                if x.placed || !undecided(s, x.cell) || decided[x.cell] || fitting.iter().any(|z| same(z, x)) || x.core.contains(&first) {
+                    return false;
+                }
+                fitting.iter().all(|z| !analysis.of(z).allows(z, &piece.cells, x))
+            })
+            .cloned()
+            .collect();
+        let beside = |x: &Rc<Cand>| fitting.iter().all(|z| !z.placed && analysis.of(z).given(z, x).is_none());
+        let groups: [(i32, Vec<usize>); 2] = [
+            (1, blocking.iter().filter(|x| beside(x)).map(|x| x.cell).collect()),
+            (2, blocking.iter().filter(|x| !beside(x)).map(|x| x.cell).collect()),
+        ];
+        for (kind, cells) in groups {
+            if cells.is_empty() {
+                continue;
+            }
+            for &c in &cells {
+                decided[c] = true;
+            }
+            found.push(deduction(kind, set_all(&cells, EMPTY)));
+        }
+        let growing: Vec<usize> = p
+            .around(&piece.cells)
+            .into_iter()
+            .filter(|&m| undecided(s, m) && !decided[m] && !pr.on_arrow(m))
+            .filter(|&m| {
+                let mut blocks: Vec<usize> = Vec::new();
+                for &n in pr.neighbors(m) {
+                    if b.block_of[n] >= 0 {
+                        push_once(&mut blocks, b.block_of[n] as usize);
+                    }
+                }
+                if blocks.iter().any(|&j| !b.blocks[j].anchors.is_empty()) {
+                    return false;
+                }
+                let mut cells: Vec<usize> = blocks.iter().flat_map(|&j| b.blocks[j].cells.iter().copied()).collect();
+                cells.push(m);
+                fitting.iter().all(|z| !analysis.of(z).takes(z, &cells))
+            })
+            .collect();
+        if !growing.is_empty() {
+            for &m in &growing {
+                decided[m] = true;
+            }
+            found.push(deduction(3, set_all(&growing, EMPTY)));
+        }
+    }
+    found
+}
+
+
+type Finder = fn(&Evolmino, &State, &Look) -> Vec<Raw>;
+
+/// In the order of `evolminoTechniques`, which is by difficulty.
+pub const TECHNIQUE_IDS: [&str; 13] = [
+    "evolmino.one-anchor",
+    "evolmino.unreachable",
+    "evolmino.two-on-arrow",
+    "evolmino.only-exit",
+    "evolmino.only-anchor",
+    "evolmino.sizes",
+    "evolmino.closed-next",
+    "evolmino.out-of-reach",
+    "evolmino.size-misfit",
+    "evolmino.shape-misfit",
+    "evolmino.partner",
+    "evolmino.fitting-anchor",
+    "evolmino.overlay",
+];
+
+const FINDERS: [Finder; 13] =
+    [one_anchor, unreachable, two_on_arrow, only_exit, only_anchor, sizes, closed_next, out_of_reach, size_misfit, shape_misfit, partner, fitting_anchor, overlay];
+
+/// The technique of the place, found once per board.
+fn found<const T: usize>(p: &Evolmino, s: &State) -> Vec<Raw> {
+    p.once(s, T, FINDERS[T]).iter().map(|r| Raw { changes: r.changes.clone(), reasons: r.reasons.clone(), facts: r.facts.clone() }).collect()
+}
+
+const TECHNIQUES: [Technique<Evolmino>; 13] = [
+    Technique { difficulty: 1, merges: true, find: found::<0> },
+    Technique { difficulty: 2, merges: false, find: found::<1> },
+    Technique { difficulty: 2, merges: false, find: found::<2> },
+    Technique { difficulty: 2, merges: false, find: found::<3> },
+    Technique { difficulty: 3, merges: false, find: found::<4> },
+    Technique { difficulty: 3, merges: false, find: found::<5> },
+    Technique { difficulty: 3, merges: false, find: found::<6> },
+    Technique { difficulty: 4, merges: false, find: found::<7> },
+    Technique { difficulty: 4, merges: false, find: found::<8> },
+    Technique { difficulty: 5, merges: false, find: found::<9> },
+    Technique { difficulty: 5, merges: false, find: found::<10> },
+    Technique { difficulty: 5, merges: false, find: found::<11> },
+    Technique { difficulty: 6, merges: false, find: found::<12> },
+];
+
+impl Puzzle for Evolmino {
+    fn techniques(&self) -> &[Technique<Self>] {
+        &TECHNIQUES
+    }
+
+    fn broken(&self, s: &State) -> bool {
+        self.broken_by(s).is_some()
+    }
+
+    /// The cells on arrows first, as the blocks are told by them, then those beside squares.
+    fn candidates(&self, s: &State) -> Vec<Candidate> {
+        let p = &*self.problem;
+        let rank = |c: usize| {
+            if p.on_arrow(c) {
+                0
+            } else if p.neighbors(c).iter().any(|&m| s.cells[m] == SQUARE) {
+                1
+            } else {
+                2
+            }
+        };
+        let mut cells: Vec<usize> = (0..self.count()).filter(|&c| s.cells[c] == UNKNOWN).collect();
+        cells.sort_by_key(|&c| (rank(c), c));
+        cells.into_iter().map(|index| Candidate { layer: CELLS, index, values: vec![SQUARE, EMPTY] }).collect()
+    }
+}

@@ -325,3 +325,29 @@ impl NumberlinkEngine {
 }
 
 puzzle_engine!(NumberlinkEngine, numberlink::TECHNIQUE_IDS);
+
+mod evolmino;
+
+#[wasm_bindgen]
+pub struct EvolminoEngine(evolmino::Evolmino);
+
+#[wasm_bindgen]
+impl EvolminoEngine {
+    /// `cells` tells per cell 1 for shaded, 2 for a square given, 0 otherwise; `arrows` gives each
+    /// arrow as the number of its cells, then its cells from its start.
+    #[wasm_bindgen(constructor)]
+    pub fn new(cols: usize, rows: usize, cells: Vec<i32>, arrows: Vec<i32>) -> EvolminoEngine {
+        EvolminoEngine(evolmino::Evolmino::new(cols, rows, cells, arrows))
+    }
+
+    /// The rule the board breaks and the cells where, or nothing.
+    #[wasm_bindgen(js_name = brokenBy)]
+    pub fn broken_by(&self, cells: &[u8], edges: &[u8]) -> Vec<i32> {
+        match self.0.broken_by(&state(cells, edges)) {
+            Some((rule, at)) => std::iter::once(rule).chain(at.into_iter().map(|c| c as i32)).collect(),
+            None => vec![],
+        }
+    }
+}
+
+puzzle_engine!(EvolminoEngine, evolmino::TECHNIQUE_IDS);

@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Grid } from "../src/core/grid.ts";
 import { evolmino } from "../src/puzzles/evolmino/index.ts";
-import { SQUARE, createEvolminoProblem, decodeEvolmino, encodeEvolmino, masksOf } from "../src/puzzles/evolmino/model.ts";
-import { brokenArrow, brokenRule } from "../src/puzzles/evolmino/rules.ts";
+import { SQUARE, createEvolminoProblem, decodeEvolmino, encodeEvolmino } from "../src/puzzles/evolmino/model.ts";
 import { solveEvolmino } from "../src/puzzles/evolmino/solver.ts";
 import { evolminoExample, evolminoTechniques } from "../src/puzzles/evolmino/techniques.ts";
 
@@ -54,32 +53,32 @@ describe("evolmino rules", () => {
 
   it("finds a block holding two arrow cells while the board is being solved", () => {
     const { problem, state } = evolminoExample([".....", ".....", "oo...", ".....", "....."], ROW, []);
-    expect(brokenRule(problem, masksOf(problem, state))?.rule).toBe("two-anchors");
+    expect(evolmino.findContradiction(problem, state)?.message).toBe("1 つのブロックが矢印のマスを 2 つ以上含んでいます。");
   });
 
   it("finds a closed block too small to come after the one before", () => {
     const { problem, state } = evolminoExample(["x.x..", "oxox.", "oxoxx", "x.x..", "....."], ROW, []);
-    expect(brokenRule(problem, masksOf(problem, state))?.rule).toBe("sizes");
+    expect(evolmino.findContradiction(problem, state)?.message).toBe("矢印に沿って、ブロックを 1 マスずつ大きくできません。");
   });
 
   it("finds a block on an arrow with no cell left for a block one square larger or smaller beside it", () => {
     const { problem, state } = evolminoExample(["..o.o", "xxoxo", "ox.x.", "x.x.x", "....."], ROW, []);
-    expect(brokenArrow(problem, masksOf(problem, state))?.rule).toBe("alone");
+    expect(evolmino.findContradiction(problem, state)?.message).toBe("矢印の上のブロックのすぐ前にもすぐ後にも、大きさと形の合うブロックを置けません。");
   });
 
   it("finds an arrow no two cells of which hold blocks growing by one square", () => {
     const { problem, state } = evolminoExample([".....", "x.x.x", ".x.x.", "x.x.x", "....."], ROW, []);
-    expect(brokenArrow(problem, masksOf(problem, state))?.rule).toBe("no-pair");
+    expect(evolmino.findContradiction(problem, state)?.message).toBe("この矢印の上には、大きさと形の合うブロックを 2 つ置けません。");
   });
 
   it("finds an arrow whose cells cannot hold blocks in step with the one placed", () => {
     const { problem, state } = evolminoExample([".....", "x.x.x", "ox.x.", "x.x.x", "....."], ROW, []);
-    expect(brokenArrow(problem, masksOf(problem, state))?.rule).toBe("chain");
+    expect(evolmino.findContradiction(problem, state)?.message).toBe("この矢印の上に、前のブロックに ■ を 1 つ加えた形で続くブロックを並べられません。");
   });
 
   it("finds squares off the arrows that no arrow cell can take in step with its arrow", () => {
     const { problem, state } = evolminoExample(["....o", "x....", "ox.xx", "x.x.x", "....."], ROW, []);
-    expect(brokenArrow(problem, masksOf(problem, state))?.rule).toBe("no-fit");
+    expect(evolmino.findContradiction(problem, state)?.message).toBe("どの矢印のマスまで広げても、矢印の上のほかのブロックと大きさや形が合わなくなるブロックがあります。");
   });
 });
 

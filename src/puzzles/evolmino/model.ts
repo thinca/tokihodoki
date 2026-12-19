@@ -1,5 +1,6 @@
 import type { Grid } from "../../core/grid.ts";
-import type { BoardState, Problem } from "../../core/types.ts";
+import type { Problem } from "../../core/types.ts";
+import { EvolminoEngine } from "../../native/tokihodoki_engine.js";
 
 export const UNKNOWN = 0;
 export const SQUARE = 1;
@@ -138,13 +139,6 @@ function borderCells(grid: Grid): [number, number][] {
   return borders;
 }
 
-/** What each cell may still be, from the board. */
-export function masksOf(problem: EvolminoProblem, state: BoardState): Uint8Array {
-  return Uint8Array.from(state.cells, (v, c) =>
-    problem.shaded[c] || v === EMPTY ? MAY_EMPTY : problem.given[c] || v === SQUARE ? MAY_SQUARE : MAY_EMPTY | MAY_SQUARE,
-  );
-}
-
 export interface Block {
   cells: number[];
   /** Its cells on arrows. */
@@ -212,4 +206,18 @@ export function connected(grid: Grid, cells: readonly number[]): boolean {
     }
   }
   return seen.size === cells.length;
+}
+
+const engines = new WeakMap<EvolminoProblem, EvolminoEngine>();
+
+/** The compiled engine for the problem, made once. */
+export function engineOf(problem: EvolminoProblem): EvolminoEngine {
+  let engine = engines.get(problem);
+  if (!engine) {
+    const cells = Int32Array.from(problem.shaded, (s, c) => (s ? 1 : problem.given[c] ? 2 : 0));
+    const arrows = Int32Array.from(problem.arrows.flatMap((cells) => [cells.length, ...cells]));
+    engine = new EvolminoEngine(problem.grid.cols, problem.grid.rows, cells, arrows);
+    engines.set(problem, engine);
+  }
+  return engine;
 }
