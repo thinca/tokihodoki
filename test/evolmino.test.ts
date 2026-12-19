@@ -216,4 +216,8 @@ describe("evolmino techniques", () => {
   it("leaves empty a cell beside squares off the arrows that would outgrow the block they have to join", () => {
     expect(deduce("evolmino.fitting-anchor", ["o.xx.", ".xxx.", "oxxx.", "xxxx.", "xxxxx"], ROW)).toEqual(["oxxx.", ".xxx.", "oxxx.", "xxxx.", "xxxxx"]);
   });
+
+  it("copies the squares of two blocks one after the other onto each other where only one move lays them together", () => {
+    expect(deduce("evolmino.overlay", ["####.##", "oo.#..#", ".o.#.o#", ".oxxxo."], [[[3, 1], [3, 2], [3, 3], [3, 4], [3, 5]]])).toEqual(["####.##", "oox#oo#", ".ox#.o#", "xoxxxo."]);
+  });
 });

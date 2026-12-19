@@ -379,6 +379,7 @@ function* successive(problem: EvolminoProblem, state: BoardState, blocks: Block[
 
 const closedNext: EvolminoTechnique = {
   id: "evolmino.closed-next",
+  principles: ["evolmino.overlay"],
   name: "閉じたブロックの前後",
   kind: "pattern",
   lookFor: "矢印の上で、まわりがすべて決まって形が確定したブロックを探してみましょう。",
@@ -831,6 +832,68 @@ const shapeMisfit: EvolminoTechnique = {
   },
 };
 
+/** How a block is moved, in words. */
+function tellMove(dr: number, dc: number): string {
+  return [...(dc !== 0 ? [`${dc > 0 ? "右" : "左"}に ${Math.abs(dc)} マス`] : []), ...(dr !== 0 ? [`${dr > 0 ? "下" : "上"}に ${Math.abs(dr)} マス`] : [])].join("・");
+}
+
+const overlay: EvolminoTechnique = {
+  id: "evolmino.overlay",
+  name: "前後のブロックを重ねる",
+  kind: "pattern",
+  lookFor: "矢印の上で続く 2 つのブロックで、どちらにも ■ がいくつか決まっているものを探してみましょう。",
+  description:
+    "矢印の上で続く 2 つのブロックは、前のブロックをそのままずらして ■ を 1 つ加えると、後のブロックになります。" +
+    "そこで、前のブロックの ■ がすべて後のブロックの広がれるマスに重なり、後のブロックの ■ が、加えた 1 つを除いて前のブロックの広がれるマスに重なるような、ずらし方を探します。" +
+    "ずらし方が限られていれば、片方の ■ に重なるマスはもう片方でも ■ になり、片方で ■ を置けないマスに重なるマスには、もう片方でも ■ を置けません。" +
+    "片方のブロックの形がすでに確定していて、もう片方をその形から決める場合が「閉じたブロックの前後」です。",
+  example: () =>
+    evolminoExample(
+      ["####.##", "oo.#..#", ".o.#.o#", ".oxxxo."],
+      [[[3, 1], [3, 2], [3, 3], [3, 4], [3, 5]]],
+      [],
+    ),
+  difficulty: 6,
+  *find(problem, state) {
+    const { grid } = problem;
+    const { blocks, blockOf } = blocksOn(problem, state);
+    const easier = decidedByEasier(problem, state, this);
+    for (const arrow of analyze(problem, state).arrows) {
+      for (const { before, after, gap, exact } of placedPairs(arrow)) {
+        if (gap > 1 || !exact || blocks[blockOf[before.cell]].closed || blocks[blockOf[after.cell]].closed) continue;
+        const ways = arrow.overlays(before, after);
+        if (!ways || ways.length === 0) continue;
+        const moves = [...new Map(ways.map((w) => [`${w.dr},${w.dc}`, w])).values()];
+        if (moves.length > FEW_WAYS) continue;
+        const changes: Change[] = [];
+        for (const [block, least, most] of [
+          [before, ways.map((w) => w.firstLeast), ways.map((w) => w.firstMost)],
+          [after, ways.map((w) => w.secondLeast), ways.map((w) => w.secondMost)],
+        ] as const) {
+          const sure = [...least[0]].filter((c) => least.every((cells) => cells.has(c)));
+          const inside = new Set([...block.core, ...sure]);
+          const beside = [...new Set([...inside].flatMap((c) => grid.cellNeighbors[c]))].filter((m) => !inside.has(m) && block.hull.has(m) && !most.some((cells) => cells.has(m)));
+          changes.push(...setAll(sure, SQUARE), ...setAll(beside, EMPTY));
+        }
+        const unique = [...new Map(changes.map((ch) => [ch.index, ch])).values()].filter((ch) => undecided(state, ch.index) && !easier.has(ch.index));
+        if (unique.length === 0) continue;
+        const same = "重なるマスどうしは、B に加えた ■ を除いて、■ があるかないかが同じにな";
+        yield {
+          techniqueId: this.id,
+          pointers: pointTo(this.lookFor, cellHighlights([...before.core, ...after.core], "focus"), "枠で囲んだ 2 つのブロックで、前のブロックをそのままずらして後のブロックに重ねられる場所を探してみましょう。"),
+          reasons: [...labeled("A", cellHighlights(before.core, "reason")), ...labeled("B", cellHighlights(after.core, "reason")), ...cellsBetween(problem, state, before, after)],
+          changes: unique,
+          guide: "矢印で A のすぐ次のブロック B は、A をそのままずらして ■ を足した形です。A の ■ も B の ■ もはみ出さないように重ねられるずらし方を探して、? がどうなるか考えてみましょう",
+          message:
+            moves.length === 1
+              ? `矢印で A のすぐ次のブロック B は、A をそのままずらして ■ を足した形です。A の ■ が B の広がれるマスに収まり、B の ■ も、加えた ■ のほかは A の広がれるマスに収まるずらし方は、${tellMove(moves[0].dr, moves[0].dc)}だけです。そのとき${same}ります`
+              : `矢印で A のすぐ次のブロック B は、A をそのままずらして ■ を足した形です。A の ■ が B の広がれるマスに収まり、B の ■ も、加えた ■ のほかは A の広がれるマスに収まるずらし方は、${moves.map((w) => tellMove(w.dr, w.dc)).join("と、")}の ${moves.length} 通りです。${same}るので、? は${moves.length === 2 ? "どちらの" : "どの"}ずらし方でも同じに決まります`,
+        };
+      }
+    }
+  },
+};
+
 const partner: EvolminoTechnique = {
   id: "evolmino.partner",
   name: "合うブロックを置ける矢印のマス",
@@ -1011,6 +1074,16 @@ function once(technique: EvolminoTechnique): EvolminoTechnique {
   };
 }
 
+/** The cells easier techniques decide on the board, which a harder one leaves to them. */
+function decidedByEasier(problem: EvolminoProblem, state: BoardState, technique: EvolminoTechnique): Set<number> {
+  return new Set(
+    evolminoTechniques
+      .filter((t) => t.difficulty < technique.difficulty)
+      .flatMap((t) => [...t.find(problem, state)])
+      .flatMap((d) => d.changes.map((ch) => ch.index)),
+  );
+}
+
 export const evolminoTechniques: EvolminoTechnique[] = [
   oneAnchor,
   unreachable,
@@ -1024,4 +1097,5 @@ export const evolminoTechniques: EvolminoTechnique[] = [
   once(shapeMisfit),
   once(partner),
   once(fittingAnchor),
+  once(overlay),
 ];
