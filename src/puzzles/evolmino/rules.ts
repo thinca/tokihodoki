@@ -249,7 +249,7 @@ export function finishedErrors(problem: EvolminoProblem, squares: boolean[]): Ru
       const before = blocks[blockOf[on[k - 1]]].cells;
       const after = blocks[blockOf[on[k]]].cells;
       if (!evolvesTo(grid, before, after)) {
-        errors.push({ message: "矢印の上で、前のブロックに ■ を 1 つ加えた形になっていないブロックがあります。", cells: [...before, ...after] });
+        errors.push({ message: "矢印の上で、前のブロックに □ を 1 つ加えた形になっていないブロックがあります。", cells: [...before, ...after] });
       }
     }
   }

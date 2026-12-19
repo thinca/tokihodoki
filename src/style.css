@@ -1191,26 +1191,32 @@ svg.with-rooms .grid-frame {
   fill: #fff;
 }
 
-/* シンカミノ: cells no square may take, squares, and the arrows over them, light enough not to hide the squares. */
+/* シンカミノ: drawn as Nikoli does, the squares the player puts in the color of answers. */
 .blocked {
-  fill: #bbb;
-}
-
-.square {
   fill: #333;
 }
 
+.square {
+  fill: none;
+  stroke: var(--answer);
+  stroke-width: 3;
+}
+
+.square.given {
+  stroke: #333;
+}
+
 .square.trial {
-  fill: var(--trial);
+  stroke: var(--trial);
 }
 
 svg.hypothetical .square:not(.given) {
-  fill: var(--hypo);
+  stroke: var(--hypo);
 }
 
 .arrow {
-  stroke: #8a8a8a;
-  stroke-width: 3;
+  stroke: #333;
+  stroke-width: 2;
   stroke-linecap: round;
   pointer-events: none;
 }

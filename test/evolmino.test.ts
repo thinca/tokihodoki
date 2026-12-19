@@ -48,7 +48,7 @@ describe("evolmino rules", () => {
 
   it("tells a block that is not the one before with a square added", () => {
     const { problem, state } = evolminoExample(["...oo", "..o.o", "o.o.o", ".....", "....."], ROW, []);
-    expect(evolmino.check(problem, state).errors.map((e) => e.message)).toEqual(["矢印の上で、前のブロックに ■ を 1 つ加えた形になっていないブロックがあります。"]);
+    expect(evolmino.check(problem, state).errors.map((e) => e.message)).toEqual(["矢印の上で、前のブロックに □ を 1 つ加えた形になっていないブロックがあります。"]);
   });
 
   it("finds a block holding two arrow cells while the board is being solved", () => {
@@ -73,7 +73,7 @@ describe("evolmino rules", () => {
 
   it("finds an arrow whose cells cannot hold blocks in step with the one placed", () => {
     const { problem, state } = evolminoExample([".....", "x.x.x", "ox.x.", "x.x.x", "....."], ROW, []);
-    expect(evolmino.findContradiction(problem, state)?.message).toBe("この矢印の上に、前のブロックに ■ を 1 つ加えた形で続くブロックを並べられません。");
+    expect(evolmino.findContradiction(problem, state)?.message).toBe("この矢印の上に、前のブロックに □ を 1 つ加えた形で続くブロックを並べられません。");
   });
 
   it("finds squares off the arrows that no arrow cell can take in step with its arrow", () => {

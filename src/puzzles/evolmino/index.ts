@@ -13,10 +13,10 @@ const BROKEN_MESSAGES = [
   "どの矢印のマスにも届かないブロックがあります。",
   "この矢印の上には、ブロックを 2 つ置けません。",
   "矢印に沿って、ブロックを 1 マスずつ大きくできません。",
-  "矢印の上で、前のブロックに ■ を 1 つ加えた形にできません。",
+  "矢印の上で、前のブロックに □ を 1 つ加えた形にできません。",
   "矢印の上のブロックのすぐ前にもすぐ後にも、大きさと形の合うブロックを置けません。",
   "この矢印の上には、大きさと形の合うブロックを 2 つ置けません。",
-  "この矢印の上に、前のブロックに ■ を 1 つ加えた形で続くブロックを並べられません。",
+  "この矢印の上に、前のブロックに □ を 1 つ加えた形で続くブロックを並べられません。",
   "どの矢印のマスまで広げても、矢印の上のほかのブロックと大きさや形が合わなくなるブロックがあります。",
 ];
 
@@ -42,13 +42,13 @@ export const evolmino: PuzzleDefinition<EvolminoProblem> = {
   name: "シンカミノ",
   pzprIds: ["evolmino"],
   rules: [
-    "盤面のいくつかのマスに ■ を置きます。タテヨコにつながった ■ のかたまりをブロックと呼びます。",
-    "灰色のマスには ■ を置けません。",
+    "盤面のいくつかのマスに □ を置きます。タテヨコにつながった □ のかたまりをブロックと呼びます。",
+    "黒マスには □ を置けません。",
     "どのブロックも、矢印が通るマスをちょうど 1 つ含みます。",
     "どの矢印の上にも、ブロックが 2 つ以上あります。",
-    "矢印の上のブロックは、矢印の根元から先へ順に、1 つ前のブロックに ■ を 1 つ加えた形になります。回転や裏返しはしません。",
+    "矢印の上のブロックは、矢印の根元から先へ順に、1 つ前のブロックに □ を 1 つ加えた形になります。回転や裏返しはしません。",
   ],
-  inputHelp: ["■ を置かないマスには ・ を付けられます。", "ドラッグすると、最初のマスと同じものを続けて置けます。"],
+  inputHelp: ["□ を置かないマスには ・ を付けられます。", "ドラッグすると、最初のマスと同じものを続けて置けます。"],
 
   decode(url) {
     return decodeEvolmino(new Grid(url.cols, url.rows), url.body);
@@ -60,7 +60,7 @@ export const evolmino: PuzzleDefinition<EvolminoProblem> = {
     return layer === "cells" && editable(problem, index);
   },
   describeValue(_layer, value) {
-    return value === SQUARE ? "■" : value === EMPTY ? "・（■ なし）" : "未確定";
+    return value === SQUARE ? "□" : value === EMPTY ? "・（□ なし）" : "未確定";
   },
 
   techniques: evolminoTechniques,
@@ -89,8 +89,8 @@ export const evolmino: PuzzleDefinition<EvolminoProblem> = {
     svg.group("marks", () => {
       for (let c = 0; c < grid.cellCount; c++) {
         const { r, c: col } = grid.cellPosition(c);
-        if (given[c]) svg.rect(col + 0.12, r + 0.12, 0.76, 0.76, { class: "square given" });
-        else if (state.cells[c] === SQUARE) svg.rect(col + 0.12, r + 0.12, 0.76, 0.76, { class: answerClass("square", view, "cells", c) });
+        if (given[c]) svg.rect(col + 0.18, r + 0.18, 0.64, 0.64, { class: "square given" });
+        else if (state.cells[c] === SQUARE) svg.rect(col + 0.18, r + 0.18, 0.64, 0.64, { class: answerClass("square", view, "cells", c) });
         else if (state.cells[c] === EMPTY && !shaded[c]) svg.circle(col + 0.5, r + 0.5, 0.08, { class: answerClass("dot", view, "cells", c) });
       }
     });
@@ -111,5 +111,5 @@ export const evolmino: PuzzleDefinition<EvolminoProblem> = {
       }
     });
   },
-  input: createCellToggleInput<EvolminoProblem>(SQUARE, EMPTY, editable, { primary: "■", secondary: "・" }),
+  input: createCellToggleInput<EvolminoProblem>(SQUARE, EMPTY, editable, { primary: "□", secondary: "・" }),
 };
