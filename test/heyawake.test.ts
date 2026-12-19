@@ -9,6 +9,7 @@ import { decodeBoard } from "../src/core/board-code.ts";
 import { heyawake } from "../src/puzzles/heyawake/index.ts";
 import { hintLevels, presentHint } from "../src/core/hint-presenter.ts";
 import { hintsOf, loadBoard, plainText } from "./hint-views.ts";
+import { searchedHere } from "./search-here.ts";
 
 describe("heyawake decoding", () => {
   const body = "lll155007rs12222j";
@@ -729,7 +730,7 @@ it("shows one contradiction where the black cells every way of a room puts break
   const board = loadBoard("gen", "heyawake/8/8/28icj4p68200u3o00070vrvg052i23g#1DPXZ8-xjM6JzG_ernzEwh");
   const { problem, state } = board;
   // Without the placements of rooms, which reach the contradiction on this board before the wall of pairs does.
-  const def = { ...board.def, native: undefined, techniques: board.def.techniques.filter((t) => t.id !== "heyawake.room-placement") };
+  const def = searchedHere({ ...board.def, techniques: board.def.techniques.filter((t) => t.id !== "heyawake.room-placement") });
   const candidate = def.assumptionCandidates(problem, state).find((c) => c.layer === "cells" && c.index === 7)!;
   const shown = hintFromHypothesis(def, problem, state, followAssessment(def, problem, state, assessAssumption(def, problem, state, candidate, 40)!));
   if (shown.type !== "hypothesis") throw new Error(shown.type);

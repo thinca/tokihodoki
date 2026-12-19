@@ -299,17 +299,17 @@ export interface Assessment {
   gain: number;
 }
 
-/** The most deductions followed from the conclusion of an assumption to tell how far it leads. */
-const GAIN_MAX_STEPS = 60;
-
-/** The search of a puzzle moved to the compiled engine, which has to choose exactly as here. */
+/**
+ * The search of the compiled engine (wasm/): trying out assumptions there, as it is where the time
+ * goes. Its techniques have to deduce exactly as here, as the hint follows its choice again here.
+ */
 export interface NativeSearch<P extends Problem> {
   candidates(problem: P, state: BoardState): AssumptionCandidate[];
   tryAssumption(problem: P, state: BoardState, candidate: AssumptionCandidate, maxSteps: number, nested: boolean, maxDifficulty: number): Assessment | null;
   nestedStep(problem: P, state: BoardState): Assessment | null;
 }
 
-/** `tryAssumption` telling only what choosing needs, in the compiled engine where the puzzle is there. */
+/** Tries out the values of the candidate, telling only what choosing among assumptions needs. */
 export function assessAssumption<P extends Problem>(
   def: PuzzleDefinition<P>,
   problem: P,
@@ -319,13 +319,7 @@ export function assessAssumption<P extends Problem>(
   nested = false,
   maxDifficulty = Infinity,
 ): Assessment | null {
-  if (def.native) return def.native.tryAssumption(problem, state, candidate, maxSteps, nested, maxDifficulty);
-  const found = tryAssumption(def, problem, state, candidate, maxSteps, nested, maxDifficulty);
-  if (!found) return null;
-  const concluded = cloneState(state);
-  for (const ch of found.conclusion) concluded[ch.layer][ch.index] = ch.value;
-  const gain = propagate(def, problem, concluded, { maxSteps: GAIN_MAX_STEPS }).steps.reduce((n, step) => n + step.changes.length, 0);
-  return { assumption: found.assumption, steps: found.steps.length, conclusion: found.conclusion, nested, gain };
+  return def.native.tryAssumption(problem, state, candidate, maxSteps, nested, maxDifficulty);
 }
 
 /** The hypothesis of the assessment, following its assumption again with its deductions told. */
@@ -350,27 +344,8 @@ const NESTED_MAX_STEPS = 30;
  * elsewhere.
  */
 function nestedStep<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState): Deduction | null {
-  if (def.native) {
-    const found = def.native.nestedStep(problem, state);
-    return found && stepOfNested(def, found);
-  }
-  let best: Assessment | null = null;
-  const maxDifficulty = nestedMaxDifficulty(def);
-  for (const candidate of def.assumptionCandidates(problem, state)) {
-    const inner: Assessment | null = assessAssumption(def, problem, state, candidate, best ? best.steps - 1 : NESTED_MAX_STEPS, false, maxDifficulty);
-    if (inner) best = inner;
-  }
-  return best && stepOfNested(def, best);
-}
-
-/**
- * The hardest techniques an assumption inside another follows: the easier half, as a player reads
- * the inner one quickly, and the hard ones take most of the time of a search that tries each
- * place twice over.
- */
-function nestedMaxDifficulty<P extends Problem>(def: PuzzleDefinition<P>): number {
-  const difficulties = [...new Set(def.techniques.map((t) => t.difficulty))].sort((a, b) => a - b);
-  return difficulties[Math.floor((difficulties.length - 1) / 2)];
+  const found = def.native.nestedStep(problem, state);
+  return found && stepOfNested(def, found);
 }
 
 function stepOfNested<P extends Problem>(def: PuzzleDefinition<P>, inner: Assessment): Deduction {
@@ -391,7 +366,7 @@ function stepOfNested<P extends Problem>(def: PuzzleDefinition<P>, inner: Assess
 export const NESTED_TECHNIQUE_ID = "nested-assumption";
 
 /** `propagate`, assuming once more where the techniques go no further, until a contradiction or `maxSteps` steps. */
-function propagateNested<P extends Problem>(def: PuzzleDefinition<P>, problem: P, initial: BoardState, maxSteps: number): PropagationResult {
+export function propagateNested<P extends Problem>(def: PuzzleDefinition<P>, problem: P, initial: BoardState, maxSteps: number): PropagationResult {
   let state = initial;
   const steps: Deduction[] = [];
   for (;;) {
@@ -405,35 +380,6 @@ function propagateNested<P extends Problem>(def: PuzzleDefinition<P>, problem: P
     for (const ch of step.changes) state[ch.layer][ch.index] = ch.value;
     steps.push(step);
   }
-}
-
-/**
- * The hypothesis from assuming each value of the candidate, when all but one of them lead to a
- * contradiction within `maxSteps` deductions: the shortest of those, concluding the value left.
- */
-export function tryAssumption<P extends Problem>(
-  def: PuzzleDefinition<P>,
-  problem: P,
-  state: BoardState,
-  candidate: AssumptionCandidate,
-  maxSteps: number,
-  nested = false,
-  maxDifficulty = Infinity,
-): Hypothesis | null {
-  const failures: Hypothesis[] = [];
-  for (const value of candidate.values) {
-    const assumption: Change = { layer: candidate.layer, index: candidate.index, value };
-    const assumed = cloneState(state);
-    assumed[candidate.layer][candidate.index] = value;
-    const result = nested ? propagateNested(def, problem, assumed, maxSteps) : propagate(def, problem, assumed, { maxSteps, maxDifficulty });
-    if (result.contradiction) {
-      failures.push({ assumption, steps: result.steps, contradiction: result.contradiction, hypotheticalState: result.state, conclusion: [] });
-    }
-  }
-  const survivors = candidate.values.filter((v) => !failures.some((f) => f.assumption.value === v));
-  if (survivors.length !== 1 || failures.length === 0) return null;
-  const shortest = failures.reduce((a, b) => (a.steps.length <= b.steps.length ? a : b));
-  return { ...shortest, conclusion: [{ layer: candidate.layer, index: candidate.index, value: survivors[0] }] };
 }
 
 /**

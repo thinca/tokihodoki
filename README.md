@@ -55,7 +55,7 @@ Hints are computed in `src/core/engine.ts`:
 - Techniques are tried in ascending `difficulty`. The first one that decides something becomes the hint.
 - If no technique applies, undecided elements are assumed to take each candidate value and propagated with the techniques. They are tried in the order a quick look-ahead with the easiest techniques suggests: first the elements where it already leads every value but one to a contradiction, the more the value left decides the earlier, then those whose values decide the most. On collected Heyawake and Hashi puzzles, the puzzles' own order found an assumption reaching a contradiction no more often than random; trying first those breaking the soonest made the hints need more assumptions, as what such an assumption concludes often leads nowhere, while this order needs fewer steps in all. The first assumption reaching a contradiction within a few steps becomes the hint. If there is none, it is, of those at most a few steps longer than the soonest, the one after whose conclusion the techniques decide the most (`gain`): an assumption that decides only its own element is followed by another, and taking the soonest whatever it concluded made the hints of the collected puzzles need a quarter more assumptions. Its deductions are then reduced to those the contradiction needs, by leaving each one out in turn and checking that the rest still follow and still reach a contradiction.
 - When no single assumption reaches a contradiction, as on hard boards, assumptions are tried again reading one level deeper: wherever the techniques stop inside an assumption, another assumption is made, and the value whose other leads to a contradiction becomes a step ("? をさらに…と仮定すると、…"). The inner assumptions follow the easier half of the techniques only, as a player reads them quickly; following all of them made a hint take minutes. The first such assumption reaching a contradiction becomes the hint, however long: none of them reads quickly, and trying them all for the shortest took over ten seconds a hint on a 10×10 board.
-- The search runs in WebAssembly (`wasm/`): it tries out the assumptions, as it is where the time goes, telling for each only which value fails, within how many steps and what it concludes (`Assessment`), and its techniques tell what they decide with the numbers their explanations need (`facts`). The assumption chosen is then followed again on the TypeScript side (`followAssessment`), whose techniques call the compiled ones and tell their deductions in words, so that the hint shows its steps; the compiled search must therefore choose exactly as the TypeScript one would, which `test/native.test.ts` checks. Moving the search there made it about twice as fast as the same work in JavaScript.
+- What is computed runs in WebAssembly (`wasm/`, in Rust), and what is told stays in TypeScript. The techniques find there what they decide, with the numbers their explanations need (`facts`), and the search tries out the assumptions there, as it is where the time goes, telling for each only which value fails, within how many steps and what it concludes (`Assessment`). The TypeScript side turns the facts into texts and highlights, the ones players report on and that change the most, which would otherwise need a rebuild for each word. The assumption chosen is followed again there (`followAssessment`), calling the compiled techniques step by step, so that the hint shows its steps. Moving the search there made it about twice as fast as the same work in JavaScript.
 - 答えを見る and "ミスチェック" solve the puzzle from the initial state with `solveAnswer` and compare it with the player's board. They need the solution only, not a way a player would follow, so each puzzle puts its rules to the SAT solver of `src/core/sat.ts`, which is far faster than the techniques on large boards, and finds whether the solution is unique by solving again without it. Rules such as connectivity, which would take too many clauses up front, are added as clauses ruling out each solution that breaks them (`apartCuts` in `src/puzzles/common.ts`).
 
 ## Architecture
@@ -66,7 +66,7 @@ src/
     grid.ts            cells / edges / vertices geometry
     pzpr-url.ts        pzprjs URL parser and encoders
     types.ts           PuzzleDefinition, Technique, BoardState, ...
-    engine.ts          propagation, hypothesis search, solver
+    engine.ts          choosing the hint, following and simplifying assumptions
     sat.ts             SAT solver, for the answer and the mistake check
     native.ts          loads the compiled engine and adapts its search and findings
     play-history.ts    undo / redo and trial mode
@@ -77,7 +77,7 @@ src/
   ui/                  DOM / SVG rendering and input
   native/              the compiled engine, built from wasm/ (not in git)
 wasm/
-  src/engine.rs        the search of engine.ts, for the puzzles moved here
+  src/engine.rs        propagation and the search for assumptions
   src/<puzzle>.rs      the techniques of a puzzle, finding deductions and their facts
 scripts/
   generate-samples.ts  generates uniquely solvable sample puzzles for a difficulty tier
@@ -91,10 +91,11 @@ scripts/
 
 ### Adding a puzzle
 
-1. Create `src/puzzles/<id>/` implementing `PuzzleDefinition` (`src/core/types.ts`): URL decoding, rules check, contradiction detection, the rules for the SAT solver (`solver.ts`), drawing and input.
+1. Create `src/puzzles/<id>/` implementing `PuzzleDefinition` (`src/core/types.ts`): URL decoding, rules check, the rules for the SAT solver (`solver.ts`), drawing and input.
    Elements live in the cell and edge layers. Edges need not be the sides of cells: give `edgeSegment` where each lies, and hints are drawn along it, as for the bridges of Hashikake, or the lines of Masyu, which join the centers of cells across their sides.
    Let the elements hold what a player marks while solving, which may be more than the answer needs: crosses for no line, or in Hashikake, a first bridge for "at least one" and a second one for two, which fits the undecided-to-decided values the hints work with. `scripts/discover.ts` tells which marks a puzzle needs (see [Finding techniques from the rules](#finding-techniques-from-the-rules)).
-2. Write techniques as `Technique` objects. `find` yields `Deduction`s; every deduction must be sound, because the solver and the uniqueness guarantee of the samples rely on it.
+2. Write the computation in Rust, in `wasm/src/<puzzle>.rs` (as Light Up), exported from `wasm/src/lib.rs`: implement `Puzzle` with each technique finding what it decides and the `facts` its explanation tells, documented in its finder, the rules the board breaks, and the candidates to assume. Every deduction must be sound, because the solver and the uniqueness guarantee of the samples rely on it.
+3. Write the techniques as `Technique` objects with `compiledTechnique` (`src/core/native.ts`), turning the facts into texts and highlights, and give the definition `native` from `nativeSearch` and a `findContradiction` telling the broken rule the compiled engine names.
    Set `kind` to `"rule"` (基本ルール) when the deduction follows from applying a rule to one place, regardless of particular numbers or shapes.
    Set it to `"pattern"` (定石) for a conclusion worth memorizing for a particular number or shape, such as a 0 in Slitherlink or two adjacent 3s; these are special cases or combinations of the rules.
    The `message` of a deduction tells why, leaving out what is decided: the hint follows it with "? は「…」に決まります。".
@@ -102,10 +103,9 @@ scripts/
    Give each pattern an `example` board; it is shown in the technique list with the pattern applied, its labels and the explanation the last hint would give.
    Write the texts following [Writing hints](docs/hint-guidelines.md).
    Slitherlink patterns that depend only on an arrangement of clues can be written with `shapeTechnique` (`src/puzzles/slither/shapes.ts`), which derives what they decide.
-3. Move the techniques to WebAssembly (as Light Up): in `wasm/src/<puzzle>.rs`, implement `Puzzle` with each technique finding what it decides and the `facts` its explanation tells, the rules the board breaks, and the candidates to assume in the order the definition gives them; export it from `wasm/src/lib.rs`. On the TypeScript side, each technique turns the facts into its texts and highlights, and the definition takes `native` from `nativeSearch`. The search there has to choose exactly as here, step for step, which `test/native.test.ts` checks on the samples.
 4. Register the definition in `src/puzzles/registry.ts` and add samples to `src/samples.ts`.
 
-`test/solve.test.ts` checks that every sample can be completed only by following hints.
+`test/solve.test.ts` checks that every sample can be completed only by following hints. `test/native.test.ts` checks on the samples that the compiled search counts the steps of each assumption as following it with the techniques here does, which the hint relies on.
 
 ### Collecting techniques
 

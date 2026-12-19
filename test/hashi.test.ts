@@ -7,18 +7,16 @@ import type { Change, InputAction, InputContext, Problem, PuzzleDefinition } fro
 import { findHint } from "../src/core/engine.ts";
 import { hintLevels, hintSteps, presentHint } from "../src/core/hint-presenter.ts";
 import { hintsOf, labelCountProblems, loadBoard, plainText } from "./hint-views.ts";
+import { searchedHere } from "./search-here.ts";
 
 /** The puzzle without crossing out a link that closes off islands, which comes before counting apart on some of these boards. */
 function withoutIsolating<P extends Problem>(def: PuzzleDefinition<P>): PuzzleDefinition<P> {
   return { ...def, techniques: def.techniques.filter((t) => t.id !== "hashi.isolating") };
 }
 
-/**
- * The puzzle without the techniques given, searched here rather than in the compiled engine, which
- * has them all: for the tests of how an assumption is told on boards those techniques decide.
- */
+/** The puzzle without the techniques given, for the tests of how an assumption is told on boards those techniques decide. */
 function without<P extends Problem>(def: PuzzleDefinition<P>, ...ids: string[]): PuzzleDefinition<P> {
-  return { ...def, techniques: def.techniques.filter((t) => !ids.includes(t.id)), native: undefined };
+  return searchedHere({ ...def, techniques: def.techniques.filter((t) => !ids.includes(t.id)) });
 }
 
 /** The techniques that decide what the boards of the tests of assumptions below were assumed on. */

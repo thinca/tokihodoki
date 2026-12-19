@@ -284,11 +284,8 @@ export interface PuzzleDefinition<P extends Problem = Problem> {
    * Null when nothing particular can be said.
    */
   describeAssumption?(problem: P, state: BoardState, assumption: Change): { message: string; highlights: Highlight[] } | null;
-  /**
-   * The search done by the compiled engine (wasm/) for a puzzle moved there, which tries out
-   * assumptions far faster; it must choose as the techniques here would.
-   */
-  native?: NativeSearch<P>;
+  /** The search done by the compiled engine (wasm/), whose techniques must deduce as the ones here. */
+  native: NativeSearch<P>;
   /** Changes that follow from the given ones and are made along with them (e.g. notes ruled out by a placed digit). */
   impliedChanges?(problem: P, state: BoardState, changes: Change[]): Change[];
   /**
