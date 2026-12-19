@@ -1,4 +1,5 @@
 import type { Problem } from "../../core/types.ts";
+import { MasyuEngine } from "../../native/tokihodoki_engine.js";
 
 export { CROSS, DIRECTION_NAMES, DOWN, LEFT, LINE, OPPOSITE, RIGHT, UNKNOWN, UP, isLink, linkAt, linkSegment, pathsOf, stepFrom, type Paths } from "../center-lines.ts";
 
@@ -30,3 +31,14 @@ export function encodeCircles(pearls: number[]): string {
   return body;
 }
 
+const engines = new WeakMap<MasyuProblem, MasyuEngine>();
+
+/** The compiled engine for the problem, made once. */
+export function engineOf(problem: MasyuProblem): MasyuEngine {
+  let engine = engines.get(problem);
+  if (!engine) {
+    engine = new MasyuEngine(problem.grid.cols, problem.grid.rows, Int32Array.from(problem.pearls));
+    engines.set(problem, engine);
+  }
+  return engine;
+}

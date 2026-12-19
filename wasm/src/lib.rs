@@ -1,11 +1,13 @@
 //! The hint engine's search and the techniques' findings, for the TypeScript side to call: see
 //! `src/core/native.ts`. Each puzzle is a class taking its problem, whose methods take the board.
 
+mod center_lines;
 mod engine;
 mod grid;
 mod hashi;
 mod heyawake;
 mod lightup;
+mod masyu;
 mod nurikabe;
 mod shikaku;
 mod slither;
@@ -248,3 +250,27 @@ impl HashiEngine {
 }
 
 puzzle_engine!(HashiEngine, hashi::TECHNIQUE_IDS);
+
+#[wasm_bindgen]
+pub struct MasyuEngine(masyu::Masyu);
+
+#[wasm_bindgen]
+impl MasyuEngine {
+    /// `pearls` gives per cell 0 for none, 1 for a white pearl and 2 for a black one.
+    #[wasm_bindgen(constructor)]
+    pub fn new(cols: usize, rows: usize, pearls: Vec<i32>) -> MasyuEngine {
+        MasyuEngine(masyu::Masyu::new(cols, rows, pearls))
+    }
+
+    /// The rule the board breaks and the cells or links where, laid out as `Masyu::broken_by`
+    /// tells, or nothing.
+    #[wasm_bindgen(js_name = brokenBy)]
+    pub fn broken_by(&self, edges: &[u8]) -> Vec<i32> {
+        match self.0.broken_by(edges) {
+            Some((rule, at)) => std::iter::once(rule).chain(at.into_iter().map(|x| x as i32)).collect(),
+            None => vec![],
+        }
+    }
+}
+
+puzzle_engine!(MasyuEngine, masyu::TECHNIQUE_IDS);

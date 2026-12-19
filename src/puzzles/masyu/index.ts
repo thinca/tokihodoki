@@ -1,31 +1,37 @@
 import { Grid } from "../../core/grid.ts";
-import type { AssumptionCandidate, BoardState, CheckResult, PuzzleDefinition } from "../../core/types.ts";
-import { answerClass, createEdgeInput, drawGridLines } from "../common.ts";
-import { BLACK, CROSS, LINE, UNKNOWN, WHITE, decodeCircles, isLink, linkSegment, pathsOf, type MasyuProblem } from "./model.ts";
-import { brokenRule, finishedErrors } from "./rules.ts";
+import { nativeSearch } from "../../core/native.ts";
+import type { BoardState, CheckResult, Contradiction, Highlight, PuzzleDefinition } from "../../core/types.ts";
+import { answerClass, cellHighlights, createEdgeInput, drawGridLines } from "../common.ts";
+import { BLACK, CROSS, LINE, UNKNOWN, WHITE, decodeCircles, engineOf, isLink, linkSegment, type MasyuProblem } from "./model.ts";
+import { finishedErrors } from "./rules.ts";
 import { solveMasyu } from "./solver.ts";
 import { masyuTechniques } from "./techniques.ts";
+
+const CONTRADICTION_MESSAGES = [
+  "線が枝分かれしています。",
+  "線が行き止まりになっています。",
+  "丸を線が通れません。",
+  "白丸を、前後のどちらかで曲がるようにまっすぐ通れません。",
+  "黒丸で曲がり、その先 2 マスまっすぐ進むことができません。",
+  "輪っかが閉じていますが、ほかにも線や丸が残っています。",
+];
+
+/** The rule closing the loop too early, which tells the links of the loop rather than cells. */
+const CLOSED_EARLY = 5;
+
+function findContradiction(problem: MasyuProblem, state: BoardState): Contradiction | null {
+  const [rule, ...at] = engineOf(problem).brokenBy(Uint8Array.from(state.edges));
+  if (rule === undefined) return null;
+  const highlights = rule === CLOSED_EARLY ? at.map((index): Highlight => ({ kind: "edge", index, role: "error" })) : cellHighlights(at, "error");
+  return { message: CONTRADICTION_MESSAGES[rule], highlights };
+}
 
 function check(problem: MasyuProblem, state: BoardState): CheckResult {
   const errors = finishedErrors(problem, state);
   return { solved: errors.length === 0, errors };
 }
 
-/** The links at the ends of lines first, as the line has few ways on there, then those at pearls. */
-function assumptionCandidates(problem: MasyuProblem, state: BoardState): AssumptionCandidate[] {
-  const { grid, pearls } = problem;
-  const { degree } = pathsOf(grid, state);
-  const rank = (e: number) => {
-    const [a, b] = grid.edgeCells[e];
-    if (degree[a] === 1 || degree[b] === 1) return 0;
-    if (pearls[a] !== 0 || pearls[b] !== 0) return 1;
-    return 2;
-  };
-  return Array.from({ length: grid.edgeCount }, (_, e) => e)
-    .filter((e) => isLink(grid, e) && state.edges[e] === UNKNOWN)
-    .sort((a, b) => rank(a) - rank(b) || a - b)
-    .map((index) => ({ layer: "edges", index, values: [LINE, CROSS] }));
-}
+const search = nativeSearch<MasyuProblem>(engineOf, () => [LINE, CROSS]);
 
 export const masyu: PuzzleDefinition<MasyuProblem> = {
   id: "masyu",
@@ -58,9 +64,10 @@ export const masyu: PuzzleDefinition<MasyuProblem> = {
 
   techniques: masyuTechniques,
   isKeyChange: (change) => change.layer === "edges" && change.value === LINE,
-  findContradiction: brokenRule,
+  findContradiction,
   check,
-  assumptionCandidates,
+  assumptionCandidates: search.candidates,
+  native: search,
   solveAnswer: solveMasyu,
   completeSolution(_problem, state) {
     return { cells: state.cells.slice(), edges: state.edges.map((v) => (v === UNKNOWN ? CROSS : v)), notes: state.notes.slice() };

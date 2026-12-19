@@ -1,72 +1,12 @@
-import type { BoardState, Contradiction, Highlight } from "../../core/types.ts";
+import type { BoardState, Contradiction } from "../../core/types.ts";
 import { cellHighlights } from "../common.ts";
-import { BLACK, CROSS, DOWN, LEFT, LINE, OPPOSITE, RIGHT, UP, WHITE, linkAt, pathsOf, stepFrom, type MasyuProblem } from "./model.ts";
+import { CROSS, DOWN, LEFT, LINE, OPPOSITE, RIGHT, UP, WHITE, linkAt, pathsOf, stepFrom, type MasyuProblem } from "./model.ts";
 
 /** The value of the link through the side, CROSS for the border. */
-export function sideValue(problem: MasyuProblem, state: BoardState, cell: number, side: number): number {
+function sideValue(problem: MasyuProblem, state: BoardState, cell: number, side: number): number {
   if (cell < 0) return CROSS;
   const e = linkAt(problem.grid, cell, side);
   return e < 0 ? CROSS : state.edges[e];
-}
-
-/** Whether a line may still run straight through the cell along the axis of the side. */
-export function straightPossible(problem: MasyuProblem, state: BoardState, cell: number, side: number): boolean {
-  const across = side === UP || side === DOWN ? [LEFT, RIGHT] : [UP, DOWN];
-  return (
-    sideValue(problem, state, cell, side) !== CROSS &&
-    sideValue(problem, state, cell, OPPOSITE[side]) !== CROSS &&
-    across.every((s) => sideValue(problem, state, cell, s) !== LINE)
-  );
-}
-
-/**
- * Whether a white pearl may still be passed along the axis of the side: straight through it, with
- * the line turning in at least one of the cells before and after it.
- */
-export function whiteAxisPossible(problem: MasyuProblem, state: BoardState, cell: number, side: number): boolean {
-  if (!straightPossible(problem, state, cell, side)) return false;
-  const { grid } = problem;
-  const before = stepFrom(grid, cell, side);
-  const after = stepFrom(grid, cell, OPPOSITE[side]);
-  const goesOn = (c: number, s: number) => sideValue(problem, state, c, s) === LINE;
-  return !(goesOn(before, side) && goesOn(after, OPPOSITE[side]));
-}
-
-/**
- * Whether the line may still leave a black pearl through the side: not through the opposite side
- * too, and on straight through the next cell.
- */
-export function blackLegPossible(problem: MasyuProblem, state: BoardState, cell: number, side: number): boolean {
-  if (sideValue(problem, state, cell, side) === CROSS || sideValue(problem, state, cell, OPPOSITE[side]) === LINE) return false;
-  const next = stepFrom(problem.grid, cell, side);
-  return straightPossible(problem, state, next, side);
-}
-
-/** A rule the board surely breaks, with where. */
-export function brokenRule(problem: MasyuProblem, state: BoardState): Contradiction | null {
-  const { grid, pearls } = problem;
-  const { degree, paths } = pathsOf(grid, state);
-  const at = (cells: number[]): Highlight[] => cellHighlights(cells, "error");
-  const open = (c: number) => [UP, DOWN, LEFT, RIGHT].filter((s) => sideValue(problem, state, c, s) !== CROSS).length;
-  for (let c = 0; c < grid.cellCount; c++) {
-    if (degree[c] > 2) return { message: "線が枝分かれしています。", highlights: at([c]) };
-    if (degree[c] === 1 && open(c) < 2) return { message: "線が行き止まりになっています。", highlights: at([c]) };
-    if (pearls[c] !== 0 && open(c) < 2) return { message: "丸を線が通れません。", highlights: at([c]) };
-    if (pearls[c] === WHITE && !whiteAxisPossible(problem, state, c, UP) && !whiteAxisPossible(problem, state, c, LEFT)) {
-      return { message: "白丸を、前後のどちらかで曲がるようにまっすぐ通れません。", highlights: at([c]) };
-    }
-    if (pearls[c] === BLACK) {
-      const vertical = blackLegPossible(problem, state, c, UP) || blackLegPossible(problem, state, c, DOWN);
-      const horizontal = blackLegPossible(problem, state, c, LEFT) || blackLegPossible(problem, state, c, RIGHT);
-      const leftAway = [UP, DOWN, LEFT, RIGHT].some((s) => sideValue(problem, state, c, s) === LINE && !blackLegPossible(problem, state, c, s));
-      if (!vertical || !horizontal || leftAway) return { message: "黒丸で曲がり、その先 2 マスまっすぐ進むことができません。", highlights: at([c]) };
-    }
-  }
-  const loop = paths.find((p) => p.ends.length === 0);
-  if (loop && (paths.length > 1 || pearls.some((p, c) => p !== 0 && degree[c] === 0))) {
-    return { message: "輪っかが閉じていますが、ほかにも線や丸が残っています。", highlights: [...loop.links.map((index) => ({ kind: "edge" as const, index, role: "error" as const }))] };
-  }
-  return null;
 }
 
 /** What the finished board breaks, taking the links left undecided as having no line. */

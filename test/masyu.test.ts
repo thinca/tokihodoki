@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { masyu } from "../src/puzzles/masyu/index.ts";
 import { BLACK, LINE, WHITE, decodeCircles, encodeCircles } from "../src/puzzles/masyu/model.ts";
-import { brokenRule } from "../src/puzzles/masyu/rules.ts";
 import { solveMasyu } from "../src/puzzles/masyu/solver.ts";
 import { masyuExample, masyuTechniques } from "../src/puzzles/masyu/techniques.ts";
 
@@ -49,12 +48,12 @@ describe("masyu rules", () => {
 
   it("finds a loop closed while a pearl is left outside it", () => {
     const { problem, state } = masyuExample(["...", "...", "..*"], loop(0, 0, 1, 1), []);
-    expect(brokenRule(problem, state)?.message).toBe("輪っかが閉じていますが、ほかにも線や丸が残っています。");
+    expect(masyu.findContradiction(problem, state)?.message).toBe("輪っかが閉じていますが、ほかにも線や丸が残っています。");
   });
 
   it("finds a black pearl next to the border on two sides, where no leg goes two cells", () => {
     const { problem, state } = masyuExample(["...", ".*.", "..."], [], []);
-    expect(brokenRule(problem, state)?.message).toBe("黒丸で曲がり、その先 2 マスまっすぐ進むことができません。");
+    expect(masyu.findContradiction(problem, state)?.message).toBe("黒丸で曲がり、その先 2 マスまっすぐ進むことができません。");
   });
 });
 
