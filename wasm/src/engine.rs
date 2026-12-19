@@ -124,10 +124,10 @@ fn after_step(found: Vec<Raw>, last: Option<&Vec<Change>>) -> Vec<Raw> {
 pub fn propagate<P: Puzzle>(p: &P, initial: &State, max_steps: i64, max_difficulty: u32) -> Propagation {
     let mut state = initial.clone();
     let mut steps: Vec<Vec<Change>> = Vec::new();
+    if p.broken(&state) {
+        return Propagation { state, steps, contradiction: true };
+    }
     loop {
-        if p.broken(&state) {
-            return Propagation { state, steps, contradiction: true };
-        }
         if steps.len() as i64 >= max_steps {
             return Propagation { state, steps, contradiction: false };
         }

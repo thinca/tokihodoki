@@ -83,9 +83,9 @@ export function propagate<P extends Problem>(
   const state = cloneState(initial);
   const steps: Deduction[] = [];
 
+  const contradiction = def.findContradiction(problem, state);
+  if (contradiction) return { state, steps, contradiction };
   for (;;) {
-    const contradiction = def.findContradiction(problem, state);
-    if (contradiction) return { state, steps, contradiction };
     if (steps.length >= maxSteps) return { state, steps, contradiction: null };
 
     let progressed = false;
