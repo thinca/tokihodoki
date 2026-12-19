@@ -530,18 +530,32 @@ impl Heyawake {
 
     /// `longRun`.
     fn long_run(&self, s: &[u8]) -> Option<Vec<usize>> {
-        for c in 0..self.grid.cell_count {
-            if s[c] != WHITE {
-                continue;
-            }
-            for horizontal in [true, false] {
-                let (cells, borders) = self.white_run(s, c, horizontal);
-                if borders >= 2 {
-                    return Some(cells);
+        let n = self.grid.cell_count;
+        let mut long = [vec![false; n], vec![false; n]];
+        for (index, line) in self.lines.iter().enumerate() {
+            let along = &mut long[usize::from(index >= self.grid.rows)];
+            let mut from = 0;
+            while from < line.cells.len() {
+                if s[line.cells[from]] != WHITE {
+                    from += 1;
+                    continue;
                 }
+                let mut to = from;
+                let mut borders = 0;
+                while to + 1 < line.cells.len() && s[line.cells[to + 1]] == WHITE {
+                    borders += usize::from(line.bordered[to]);
+                    to += 1;
+                }
+                if borders >= 2 {
+                    for &c in &line.cells[from..=to] {
+                        along[c] = true;
+                    }
+                }
+                from = to + 1;
             }
         }
-        None
+        let c = (0..n).find(|&c| long[0][c] || long[1][c])?;
+        Some(self.white_run(s, c, long[0][c]).0)
     }
 
     fn with_placement(&self, s: &[u8], room: usize, blacks: &[usize]) -> Vec<u8> {
@@ -2259,6 +2273,7 @@ fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
         }
     }
     let component = links.components();
+    let unpaired: Vec<Vec<usize>> = vec![vec![]; n];
     let mut members: Vec<Vec<usize>> = vec![vec![]; 2 * n];
     for (literal, &k) in component.iter().enumerate() {
         if s[literal / 2] == UNKNOWN {
@@ -2308,16 +2323,35 @@ fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
         // The ways to place the rest of the black cells of each room the cells lie in, keeping
         // the rules and leaving the rooms around a way each, per way; None for a room with too many
         // to go through.
+        let simply: Vec<i32> = ways
+            .iter()
+            .map(|w| {
+                if h.adjacent_blacks(w).is_some() {
+                    1
+                } else if !h.whites_connected(w) {
+                    2
+                } else if h.long_run(w).is_some() {
+                    3
+                } else {
+                    0
+                }
+            })
+            .collect();
+        if simply.iter().all(|&b| b > 0) {
+            continue;
+        }
         let mut leaving = [false; 2];
         let checked: Vec<Vec<Option<Vec<CheckedWay>>>> = ways
             .iter()
             .zip(leaving.iter_mut())
-            .map(|(w, leaving)| {
+            .zip(&simply)
+            .map(|((w, leaving), &breaks)| {
                 let reach = OnceCell::new();
                 rooms
                     .iter()
                     .map(|&r| {
-                        if h.rooms[r].clue < 0 {
+                        // A way breaking a rule by itself is ruled out whatever its rooms take.
+                        if breaks > 0 || h.rooms[r].clue < 0 {
                             return None;
                         }
                         if h.need(w, r) < 0 {
@@ -2356,22 +2390,10 @@ fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
         // cells through three rooms, 4 a room left without a way to place its black cells, told after
         // the cells as the cells of the room, then by the rule its one way breaks when it has none
         // left to place.
-        let broken: Vec<i32> = ways
+        let broken: Vec<i32> = simply
             .iter()
             .zip(&placements)
-            .map(|(w, p)| {
-                if h.adjacent_blacks(w).is_some() {
-                    1
-                } else if !h.whites_connected(w) {
-                    2
-                } else if h.long_run(w).is_some() {
-                    3
-                } else if p.iter().any(|q| q.as_ref().is_some_and(|q| q.is_empty())) {
-                    4
-                } else {
-                    0
-                }
-            })
+            .map(|(&breaks, p)| if breaks > 0 { breaks } else { 4 * i32::from(p.iter().any(|q| q.as_ref().is_some_and(|q| q.is_empty()))) })
             .collect();
         if broken.iter().all(|&b| b > 0) {
             continue;
@@ -2473,17 +2495,19 @@ fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
         let mut decided = Vec::new();
         let mut cutting: [Vec<usize>; 2] = [vec![], vec![]];
         let mut flags = [[false; 2]; 2];
+        // A cell cuts the white cells apart only between two pieces of wall around it, which
+        // tells most cells apart without walking through the board.
+        let cuts: [OnceCell<Vec<usize>>; 2] = [OnceCell::new(), OnceCell::new()];
         for x in 0..n {
             if s[x] != UNKNOWN || chain.contains(&x) || !chain.iter().any(|&c| h.within(c, x, 2)) {
                 continue;
             }
             let broken: Vec<[bool; 2]> = ways
                 .iter()
-                .map(|w| {
+                .zip(&cuts)
+                .map(|(w, cut)| {
                     let beside = h.neighbors(x).iter().any(|&m| w[m] == BLACK);
-                    let mut tried = w.clone();
-                    tried[x] = BLACK;
-                    [beside, !beside && !h.whites_connected(&tried)]
+                    [beside, !beside && h.wall_pieces(w, &unpaired, x) >= 2 && cut.get_or_init(|| h.cutting_cells(w)).contains(&x)]
                 })
                 .collect();
             if broken.iter().all(|b| b[0] || b[1]) {
