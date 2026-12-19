@@ -1,28 +1,39 @@
 import { Grid } from "../../core/grid.ts";
 import { decodeNumber16 } from "../../core/pzpr-url.ts";
-import type { AssumptionCandidate, BoardState, CheckResult, PuzzleDefinition } from "../../core/types.ts";
-import { CROSS, LINE, UNKNOWN, isLink, linkSegment, pathsOf } from "../center-lines.ts";
-import { answerClass, createEdgeInput, drawGridLines } from "../common.ts";
-import type { NumberlinkProblem } from "./model.ts";
-import { brokenRule, finishedErrors } from "./rules.ts";
+import { nativeSearch } from "../../core/native.ts";
+import type { BoardState, CheckResult, Contradiction, Highlight, PuzzleDefinition } from "../../core/types.ts";
+import { CROSS, LINE, UNKNOWN, isLink, linkSegment } from "../center-lines.ts";
+import { answerClass, cellHighlights, createEdgeInput, drawGridLines } from "../common.ts";
+import { engineOf, type NumberlinkProblem } from "./model.ts";
+import { finishedErrors } from "./rules.ts";
 import { solveNumberlink } from "./solver.ts";
 import { numberlinkTechniques } from "./techniques.ts";
+
+const CONTRADICTION_MESSAGES = [
+  "線が枝分かれしています。",
+  "数字のマスから線が 2 本以上出ています。",
+  "数字につながらない輪っかができています。",
+  "違う数字が線でつながっています。",
+  "線が行き止まりになっています。",
+  "同じ数字まで線を延ばせません。",
+];
+
+/** The rule of a loop, which tells its links rather than cells. */
+const LOOP = 2;
+
+function findContradiction(problem: NumberlinkProblem, state: BoardState): Contradiction | null {
+  const [rule, ...at] = engineOf(problem).brokenBy(Uint8Array.from(state.edges));
+  if (rule === undefined) return null;
+  const highlights = rule === LOOP ? at.map((index): Highlight => ({ kind: "edge", index, role: "error" })) : cellHighlights(at, "error");
+  return { message: CONTRADICTION_MESSAGES[rule], highlights };
+}
 
 function check(problem: NumberlinkProblem, state: BoardState): CheckResult {
   const errors = finishedErrors(problem, state);
   return { solved: errors.length === 0, errors };
 }
 
-/** The links at the ends of lines and at numbers without a line first, as they have few ways on. */
-function assumptionCandidates(problem: NumberlinkProblem, state: BoardState): AssumptionCandidate[] {
-  const { grid, numbers } = problem;
-  const { degree } = pathsOf(grid, state);
-  const rank = (e: number) => (grid.edgeCells[e].some((c) => (numbers[c] === -1 ? degree[c] === 1 : degree[c] === 0)) ? 0 : 1);
-  return Array.from({ length: grid.edgeCount }, (_, e) => e)
-    .filter((e) => isLink(grid, e) && state.edges[e] === UNKNOWN)
-    .sort((a, b) => rank(a) - rank(b) || a - b)
-    .map((index) => ({ layer: "edges", index, values: [LINE, CROSS] }));
-}
+const search = nativeSearch<NumberlinkProblem>(engineOf, () => [LINE, CROSS]);
 
 export const numberlink: PuzzleDefinition<NumberlinkProblem> = {
   id: "numberlink",
@@ -54,9 +65,10 @@ export const numberlink: PuzzleDefinition<NumberlinkProblem> = {
 
   techniques: numberlinkTechniques,
   isKeyChange: (change) => change.layer === "edges" && change.value === LINE,
-  findContradiction: brokenRule,
+  findContradiction,
   check,
-  assumptionCandidates,
+  assumptionCandidates: search.candidates,
+  native: search,
   solveAnswer: solveNumberlink,
   completeSolution(_problem, state) {
     return { cells: state.cells.slice(), edges: state.edges.map((v) => (v === UNKNOWN ? CROSS : v)), notes: state.notes.slice() };

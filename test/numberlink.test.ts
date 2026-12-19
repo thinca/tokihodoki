@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { numberlink } from "../src/puzzles/numberlink/index.ts";
-import { brokenRule } from "../src/puzzles/numberlink/rules.ts";
 import { solveNumberlink } from "../src/puzzles/numberlink/solver.ts";
 import { numberlinkExample, numberlinkTechniques } from "../src/puzzles/numberlink/techniques.ts";
 
@@ -34,12 +33,12 @@ describe("numberlink rules", () => {
 
   it("finds two different numbers joined", () => {
     const { problem, state } = numberlinkExample([row("1 2 ."), row(". . ."), row("1 . 2")], [], [[[0, 0], [0, 1]]]);
-    expect(brokenRule(problem, state)?.message).toBe("違う数字が線でつながっています。");
+    expect(numberlink.findContradiction(problem, state)?.message).toBe("違う数字が線でつながっています。");
   });
 
   it("finds a number cut off from its pair", () => {
     const { problem, state } = numberlinkExample([row("1 2 ."), row("2 . ."), row(". . 1")], []);
-    expect(brokenRule(problem, state)?.message).toBe("同じ数字まで線を延ばせません。");
+    expect(numberlink.findContradiction(problem, state)?.message).toBe("同じ数字まで線を延ばせません。");
   });
 });
 

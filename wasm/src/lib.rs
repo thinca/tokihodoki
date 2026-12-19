@@ -8,6 +8,7 @@ mod hashi;
 mod heyawake;
 mod lightup;
 mod masyu;
+mod numberlink;
 mod nurikabe;
 mod shikaku;
 mod slither;
@@ -300,3 +301,27 @@ impl YajilinEngine {
 }
 
 puzzle_engine!(YajilinEngine, yajilin::TECHNIQUE_IDS);
+
+#[wasm_bindgen]
+pub struct NumberlinkEngine(numberlink::Numberlink);
+
+#[wasm_bindgen]
+impl NumberlinkEngine {
+    /// `numbers` gives per cell its number, -2 for "?", or -1 for none.
+    #[wasm_bindgen(constructor)]
+    pub fn new(cols: usize, rows: usize, numbers: Vec<i32>) -> NumberlinkEngine {
+        NumberlinkEngine(numberlink::Numberlink::new(cols, rows, numbers))
+    }
+
+    /// The rule the board breaks and the cells or links where, laid out as
+    /// `Numberlink::broken_by` tells, or nothing.
+    #[wasm_bindgen(js_name = brokenBy)]
+    pub fn broken_by(&self, edges: &[u8]) -> Vec<i32> {
+        match self.0.broken_by(edges) {
+            Some((rule, at)) => std::iter::once(rule).chain(at.into_iter().map(|x| x as i32)).collect(),
+            None => vec![],
+        }
+    }
+}
+
+puzzle_engine!(NumberlinkEngine, numberlink::TECHNIQUE_IDS);

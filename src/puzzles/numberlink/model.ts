@@ -1,7 +1,6 @@
 import type { BoardState, Problem } from "../../core/types.ts";
-import { CROSS, DOWN, LEFT, RIGHT, UP, linkAt, pathsOf, stepFrom } from "../center-lines.ts";
-
-export const SIDES = [UP, DOWN, LEFT, RIGHT];
+import { NumberlinkEngine } from "../../native/tokihodoki_engine.js";
+import { pathsOf } from "../center-lines.ts";
 
 export interface NumberlinkProblem extends Problem {
   /** Per cell: its number, -2 for "?", or -1 for none. */
@@ -47,15 +46,14 @@ export function numberOf(problem: NumberlinkProblem, strand: Strand): number | n
   return values[0] ?? -1;
 }
 
-/**
- * Whether the line may still go from the cell through the side: the link is open, and beyond it
- * a cell with no line yet, or an open end of another strand.
- */
-export function openSide(problem: NumberlinkProblem, state: BoardState, cell: number, side: number, strands = strandsOf(problem, state)): boolean {
-  const e = linkAt(problem.grid, cell, side);
-  if (e < 0 || state.edges[e] === CROSS || state.edges[e] === 1) return false;
-  const next = stepFrom(problem.grid, cell, side);
-  const { strandOf, degree } = strands;
-  if (problem.numbers[next] !== -1) return degree[next] === 0;
-  return degree[next] === 0 || (degree[next] === 1 && strandOf[next] !== strandOf[cell]);
+const engines = new WeakMap<NumberlinkProblem, NumberlinkEngine>();
+
+/** The compiled engine for the problem, made once. */
+export function engineOf(problem: NumberlinkProblem): NumberlinkEngine {
+  let engine = engines.get(problem);
+  if (!engine) {
+    engine = new NumberlinkEngine(problem.grid.cols, problem.grid.rows, Int32Array.from(problem.numbers));
+    engines.set(problem, engine);
+  }
+  return engine;
 }
