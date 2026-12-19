@@ -155,6 +155,7 @@ const unreachable: EvolminoTechnique = {
 
 const onlyAnchor: EvolminoTechnique = {
   id: "evolmino.only-anchor",
+  principles: ["evolmino.fitting-anchor"],
   name: "届く矢印のマスが 1 つ",
   kind: "rule",
   lookFor: "まだ矢印のマスを含まないブロックで、届く矢印のマスが 1 つしかないものを探してみましょう。",
@@ -890,6 +891,106 @@ const partner: EvolminoTechnique = {
   },
 };
 
+const fittingAnchor: EvolminoTechnique = {
+  id: "evolmino.fitting-anchor",
+  name: "ブロックをつなげる矢印のマス",
+  kind: "rule",
+  lookFor: "まだ矢印のマスを含まないブロックについて、届く矢印のマスのうち、つないでも大きさや形が合うものがどれか調べてみましょう。",
+  description:
+    "矢印のマスを含まないブロックは、いずれ矢印のマスを 1 つ含むまで広がります。届く矢印のマスがいくつかあっても、そこまで広げたブロックの大きさや形が、同じ矢印の上のほかのブロックと合わなくなるなら、その矢印のマスにはつなげません。" +
+    "つなげる矢印のマスが限られていれば、どれにつなぐにも必ず通るマスに ■ を置きます。" +
+    "また、■ を置くと、つなげる矢印のマスがどれも使えなくなるマスには、■ を置けません。矢印のマスに ■ を置いてできるブロックが、つなげる矢印のマスのどれとも並べられない場合や、ブロックの隣に ■ を置くと大きくなりすぎる場合です。" +
+    "大きさや形を比べるまでもなく、届く矢印のマスが 1 つしかない場合が「届く矢印のマスが 1 つ」です。",
+  difficulty: 5,
+  *find(problem, state) {
+    const { grid, arrowOf } = problem;
+    const analysis = analyze(problem, state);
+    const { blocks, blockOf } = analysis;
+    const decided = new Set<number>();
+    for (const piece of analysis.pieces) {
+      const [first] = piece.cells;
+      const fitting: Candidate[] = [];
+      const ruled: Candidate[] = [];
+      let told = true;
+      for (const x of analysis.reaching(piece)) {
+        const arrow = analysis.of(x);
+        if (arrow.takes(x, piece.cells)) fitting.push(x);
+        else if (arrow.unfitWith(x, piece.cells)) ruled.push(x);
+        else told = false;
+      }
+      if (!told || fitting.length === 0 || fitting.length > FEW_WAYS) continue;
+      const cellsOf = (candidates: Candidate[]) => candidates.flatMap((x) => (x.placed ? x.core : [x.cell]));
+      const one = fitting.length === 1 ? fitting[0] : null;
+      const names = one && !one.placed ? { fitting: "", ruled: "B" } : { fitting: "B", ruled: "C" };
+      const reasons = [
+        ...labeled("A", cellHighlights(piece.cells, "reason")),
+        ...(names.fitting ? labeled(names.fitting, cellHighlights(cellsOf(fitting), "reason")) : []),
+        ...labeled(names.ruled, cellHighlights(cellsOf(ruled), "reason")),
+      ];
+      const pointers = pointTo(this.lookFor, cellHighlights(piece.cells, "focus"), "枠で囲んだブロックが届く矢印のマスそれぞれについて、そこまで広げたブロックの大きさと形を考えてみましょう。");
+      const grows = "A はまだ矢印のマスを含まないので、矢印のマスまで広げます。";
+      const misfit = ruled.length > 0 ? `${names.ruled} までつなぐと、できるブロックの大きさや形が、同じ矢印の上のほかのブロックと合わなくなります。` : "";
+      const others = ruled.length > 0 ? "ほかに届く矢印のマス" : "届く矢印のマス";
+      const allPlaced = fitting.every((z) => z.placed);
+      const only = allPlaced ? "B のブロックのものだけ" : "B だけ";
+      const any = fitting.length === 2 ? "どちら" : "どれ";
+      const reached = [names.fitting, ruled.length > 0 ? names.ruled : ""].filter((n) => n).join(" や ");
+      const checking = `まだ矢印のマスを含まないブロック A を ${reached} までつないだとき、できるブロックの大きさや形が同じ矢印の上のほかのブロックと合うか確かめて、? がどうなるか考えてみましょう`;
+      const deduction = (changes: Change[], message: string): Deduction => ({ techniqueId: this.id, pointers, reasons, changes, guide: checking, message: `${grows}${misfit}${message}` });
+
+      const needed = fitting.map((x) => new Set([...(x.placed ? [] : [x.cell]), ...analysis.of(x).needed(x, x.hull, 0, [first])]));
+      const through = [...needed[0]].filter((c) => undecided(state, c) && !decided.has(c) && needed.every((cells) => cells.has(c)));
+      if (through.length > 0 && (ruled.length > 0 || fitting.length > 1)) {
+        for (const c of through) decided.add(c);
+        yield deduction(
+          setAll(through, SQUARE),
+          one
+            ? one.placed
+              ? `${others}は ${only}で、A を B につなぐには ? を通るしかありません`
+              : through.length === 1
+                ? `${others}は ? だけです`
+                : `${others}は ? の中の 1 マスだけで、A をそのマスまでつなぐには ? をすべて通るしかありません`
+            : `${others}は ${only}で、${any}につなぐにも ? を通るしかありません`,
+        );
+      }
+      if (!names.fitting) continue;
+
+      const blocking = analysis.chains.flat().filter((x) => {
+        if (x.placed || !undecided(state, x.cell) || decided.has(x.cell) || fitting.includes(x) || x.core.includes(first)) return false;
+        return fitting.every((z) => !analysis.of(z).allows(z, piece.cells, x));
+      });
+      // Those beside every arrow cell the piece may be joined to are told apart, as they take no comparing.
+      const beside = (x: Candidate) => fitting.every((z) => !z.placed && analysis.of(z).given(z, x) === null);
+      for (const [cells, message] of [
+        [blocking.filter(beside), `${others}は ${only}です。? に ■ を置くと、B には ■ を置けなくなります`],
+        [blocking.filter((x) => !beside(x)), `${others}は ${only}です。? に ■ を置くと、${allPlaced ? "" : "B に ■ を置けなくなるか、"}A を B までつないだブロックの大きさや形が、? のブロックと合わなくなります`],
+      ] as const) {
+        if (cells.length === 0) continue;
+        for (const x of cells) decided.add(x.cell);
+        yield deduction(
+          setAll(
+            cells.map((x) => x.cell),
+            EMPTY,
+          ),
+          message,
+        );
+      }
+
+      const next = around(problem, piece.cells).filter((m) => undecided(state, m) && !decided.has(m) && arrowOf[m] < 0);
+      const growing = next.filter((m) => {
+        const joined = [...new Set(grid.cellNeighbors[m].map((n) => blockOf[n]).filter((b) => b >= 0))].map((b) => blocks[b]);
+        if (joined.some((block) => block.anchors.length > 0)) return false;
+        const cells = [...joined.flatMap((block) => block.cells), m];
+        return fitting.every((z) => !analysis.of(z).takes(z, cells));
+      });
+      if (growing.length > 0) {
+        for (const m of growing) decided.add(m);
+        yield deduction(setAll(growing, EMPTY), `${others}は ${only}です。? に ■ を置くと A とつながり、それを B までつないだブロックの大きさや形が、同じ矢印の上のほかのブロックと合わなくなります`);
+      }
+    }
+  },
+};
+
 const found = new WeakMap<Analysis, Map<string, Deduction[]>>();
 
 /**
@@ -922,4 +1023,5 @@ export const evolminoTechniques: EvolminoTechnique[] = [
   once(sizeMisfit),
   once(shapeMisfit),
   once(partner),
+  once(fittingAnchor),
 ];

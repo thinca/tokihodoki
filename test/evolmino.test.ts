@@ -204,4 +204,16 @@ describe("evolmino techniques", () => {
   it("puts squares on the only two cells of an arrow holding blocks that go together", () => {
     expect(deduce("evolmino.partner", [".xox.", "xxox.", ".x.x.", "x.x.x", "....."], ROW)).toEqual([".xox.", "xxox.", "ox.xo", "x.x.x", "....."]);
   });
+
+  it("joins a block off the arrows to the only arrow cell whose block stays in step with its arrow", () => {
+    expect(deduce("evolmino.fitting-anchor", ["....o", "x....", "ox.x.", "x.x.x", "....."], ROW)).toEqual(["....o", "x...o", "ox.xo", "x.x.x", "....."]);
+  });
+
+  it("leaves empty an arrow cell whose block would not go with the block that squares off the arrows have to join", () => {
+    expect(deduce("evolmino.fitting-anchor", ["oxxx.", ".xxx.", "ox.x.", "xx.x.", "xxxx."], ROW)).toEqual(["oxxx.", ".xxx.", "oxxx.", "xx.x.", "xxxx."]);
+  });
+
+  it("leaves empty a cell beside squares off the arrows that would outgrow the block they have to join", () => {
+    expect(deduce("evolmino.fitting-anchor", ["o.xx.", ".xxx.", "oxxx.", "xxxx.", "xxxxx"], ROW)).toEqual(["oxxx.", ".xxx.", "oxxx.", "xxxx.", "xxxxx"]);
+  });
 });
