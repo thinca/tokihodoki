@@ -196,4 +196,12 @@ describe("evolmino techniques", () => {
   it("places the block after a closed one where every way holds the same cells", () => {
     expect(deduce("evolmino.closed-next", ["x....", "ox.x.", "oxxo.", "x....", "....."], ROW)).toEqual(["x....", "ox.x.", "oxxox", "x..o.", "....."]);
   });
+
+  it("puts a square on the only arrow cell holding a block that goes with one placed", () => {
+    expect(deduce("evolmino.partner", [".....", "x.x..", "ox.x.", "x.x..", "....."], ROW)).toEqual([".....", "x.x..", "ox.xo", "x.x..", "....."]);
+  });
+
+  it("puts squares on the only two cells of an arrow holding blocks that go together", () => {
+    expect(deduce("evolmino.partner", [".xox.", "xxox.", ".x.x.", "x.x.x", "....."], ROW)).toEqual([".xox.", "xxox.", "ox.xo", "x.x.x", "....."]);
+  });
 });

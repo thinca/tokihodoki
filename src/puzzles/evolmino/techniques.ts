@@ -222,6 +222,7 @@ function squaresAt(problem: EvolminoProblem, state: BoardState, cells: readonly 
 
 const twoOnArrow: EvolminoTechnique = {
   id: "evolmino.two-on-arrow",
+  principles: ["evolmino.partner"],
   name: "矢印にはブロックが 2 つ以上",
   kind: "rule",
   lookFor: "■ を置けるマスが少なくなった矢印を探してみましょう。",
@@ -829,6 +830,66 @@ const shapeMisfit: EvolminoTechnique = {
   },
 };
 
+const partner: EvolminoTechnique = {
+  id: "evolmino.partner",
+  name: "合うブロックを置ける矢印のマス",
+  kind: "rule",
+  lookFor: "矢印の上で、大きさと形の合うブロックを置けるマスが限られているものを探してみましょう。",
+  description:
+    "どの矢印の上にもブロックが 2 つ以上あり、続くブロックは、前のブロックをそのままずらして ■ を 1 つ加えた形です。そのため、どのブロックにも、すぐ前かすぐ後に、大きさが 1 マスだけ違って形の合うブロックがあります。" +
+    "矢印の上のブロックについて、そのようなブロックを置けるマスが 1 つしかなければ、そのマスに ■ を置きます。" +
+    "まだブロックのない矢印でも、隣り合わず、できるブロックの大きさと形が合うように 2 つのマスを選ぶ方法が限られていれば、どう選んでも入るマスに ■ を置きます。" +
+    "大きさや形を比べるまでもなく、別々のブロックになるマスの選び方だけで決まる場合が「矢印にはブロックが 2 つ以上」です。",
+  difficulty: 5,
+  *find(problem, state) {
+    for (const arrow of analyze(problem, state).arrows) {
+      const { chain } = arrow;
+      const cells = problem.arrows[arrow.arrow];
+      const placed = chain.filter((c) => c.placed);
+      const decided = new Set<number>();
+      for (const block of placed) {
+        const partners = arrow.partners(block);
+        if (partners?.length !== 1 || partners[0].placed || !undecided(state, partners[0].cell) || decided.has(partners[0].cell)) continue;
+        decided.add(partners[0].cell);
+        yield {
+          techniqueId: this.id,
+          pointers: pointTo(this.lookFor, cellHighlights(block.core, "focus"), "枠で囲んだブロックのすぐ前かすぐ後に、大きさと形の合うブロックを置けるマスを探してみましょう。"),
+          reasons: labeled("A", cellHighlights(block.core, "reason")),
+          changes: setAll([partners[0].cell], SQUARE),
+          guide: "ブロック A のすぐ前かすぐ後に、大きさが 1 マスだけ違って形の合うブロックを置ける矢印のマスを探して、? がどうなるか考えてみましょう",
+          message: "矢印の上にはブロックが 2 つ以上あるので、ブロック A のすぐ前に 1 マス小さいブロックか、すぐ後に 1 マス大きいブロックがあり、片方をそのままずらすともう片方に重なります。矢印の上のマスのうち、■ を置いてそのようなブロックにできるのは ? だけです",
+        };
+      }
+      if (placed.length > 0) continue;
+      const fitting: [Candidate, Candidate][] = [];
+      let told = true;
+      for (let i = 0; i < chain.length && told; i++) {
+        for (let j = i + 1; j < chain.length && told; j++) {
+          const reason = arrow.mismatch(chain[i], chain[j]);
+          if (reason === null) told = false;
+          else if (reason === "ok") fitting.push([chain[i], chain[j]]);
+        }
+      }
+      if (!told || fitting.length === 0) continue;
+      const always = chain.filter((c) => undecided(state, c.cell) && fitting.every((pair) => pair.includes(c)));
+      if (always.length === 0) continue;
+      yield {
+        techniqueId: this.id,
+        pointers: pointTo(this.lookFor, cellHighlights(cells, "focus"), "枠で囲んだ矢印のマスそれぞれについて、■ を置いてできるブロックの大きさと形を考えてみましょう。"),
+        reasons: labeled("A", cellHighlights(cells, "reason")),
+        changes: setAll(
+          always.map((c) => c.cell),
+          SQUARE,
+        ),
+        guide: "A の矢印の上で、隣り合わず、できるブロックの大きさと形が合うように 2 つのマスを選ぶ方法を探して、? がどうなるか考えてみましょう",
+        message:
+          "A の矢印の上にはブロックが 2 つ以上あり、続くブロックは、前のブロックをそのままずらして ■ を足した形になります。" +
+          (fitting.length === 1 ? "隣り合わず、できるブロックの大きさと形が合うように 2 つのマスを選ぶ方法は、? を選ぶ 1 通りだけです" : "隣り合わず、できるブロックの大きさと形が合うように 2 つのマスを選ぶと、どう選んでも ? が入ります"),
+      };
+    }
+  },
+};
+
 const found = new WeakMap<Analysis, Map<string, Deduction[]>>();
 
 /**
@@ -860,4 +921,5 @@ export const evolminoTechniques: EvolminoTechnique[] = [
   once(outOfReach),
   once(sizeMisfit),
   once(shapeMisfit),
+  once(partner),
 ];
