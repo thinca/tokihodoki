@@ -1376,3 +1376,10 @@ svg.hypothetical .answer {
     transform: rotate(360deg);
   }
 }
+
+/* The figures of advancing by hints, for debugging. */
+.notice-details {
+  margin: 0.4em 0 0;
+  padding-left: 1.2em;
+  font-size: 0.85rem;
+}

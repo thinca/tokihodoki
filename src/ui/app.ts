@@ -1,5 +1,6 @@
 import { decodeSharedBoard, encodeBoard, type SharedHint } from "../core/board-code.ts";
 import { findMistakes, highlightsOfChanges, type Hint, type SolveResult } from "../core/engine.ts";
+import { HintStats } from "../core/hint-stats.ts";
 import { hintLevels, hintSteps, presentHint, type HintText, type HintView } from "../core/hint-presenter.ts";
 import { PlayHistory, type Move, type PlayRecord, type SavedProgress } from "../core/play-history.ts";
 import { TIME_PRECISIONS, decodeRecord, encodeRecord, replay, type TimePrecision } from "../core/play-record.ts";
@@ -241,7 +242,7 @@ export class App {
   private replayUrlTimeout: number | null = null;
   private boardResizeObserver: ResizeObserver | null = null;
   /** `board` replaces the player's board while the notice is shown. */
-  private notice: { message: string; highlights: Highlight[]; success?: boolean; board?: BoardState } | null = null;
+  private notice: { message: string; highlights: Highlight[]; success?: boolean; board?: BoardState; details?: string[] } | null = null;
   private gestureStarted = false;
   /** Whether the last hint was just applied, to offer the next one in the same place. */
   private hintApplied = false;
@@ -1131,9 +1132,10 @@ export class App {
     this.advancing = session;
     this.hint = null;
     let count = 0;
+    const stats = HintStats.of(session.def);
     const finish = (message: string) => {
       this.stopAdvancing();
-      this.notice = { message: `ヒントで ${count} 回進めました。${message}`, highlights: [] };
+      this.notice = { message: `ヒントで ${count} 回進めました。${message}`, highlights: [], details: stats.lines() };
       this.render();
     };
     const step = async () => {
@@ -1141,6 +1143,7 @@ export class App {
       const startedAt = performance.now();
       const hint = await this.searchHint(session);
       if (!hint || this.advancing !== session) return;
+      stats.add(hint, performance.now() - startedAt);
       const changes = hint.type === "deduction" ? hint.deduction.changes : hint.type === "hypothesis" ? hint.hypothesis.conclusion : null;
       if (!changes) {
         const timedOut = performance.now() - startedAt >= HYPOTHESIS_TIME_LIMIT_MS;
@@ -1157,7 +1160,7 @@ export class App {
       }
       this.withGesture(() => this.applyChanges(changes));
       count++;
-      this.notice = { message: `ヒントで進めています（${count} 回）。`, highlights: [] };
+      this.notice = { message: `ヒントで進めています（${count} 回）。`, highlights: [], details: stats.lines() };
       this.render();
       void step();
     };
@@ -1780,7 +1783,8 @@ export class App {
       return;
     }
     if (!view) {
-      panel.replaceChildren(...(this.notice ? [el("div", { class: this.notice.success ? "notice success" : "notice" }, this.notice.message)] : []));
+      const details = this.notice?.details ? [el("ul", { class: "notice-details" }, ...this.notice.details.map((line) => el("li", {}, line)))] : [];
+      panel.replaceChildren(...(this.notice ? [el("div", { class: this.notice.success ? "notice success" : "notice" }, this.notice.message, ...details)] : []));
       panel.classList.toggle("visible", this.notice !== null);
       panel.classList.remove("showing-hint");
       return;
