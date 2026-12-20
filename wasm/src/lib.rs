@@ -348,6 +348,13 @@ impl EvolminoEngine {
             None => vec![],
         }
     }
+
+    /// Why no arrow cell takes the block off the arrows that holds the cell, laid out as
+    /// `Evolmino::no_fit_why` tells.
+    #[wasm_bindgen(js_name = noFitWhy)]
+    pub fn no_fit_why(&self, cells: &[u8], edges: &[u8], cell: usize) -> JsValue {
+        to_js(&self.0.no_fit_why(&state(cells, edges), cell))
+    }
 }
 
 puzzle_engine!(EvolminoEngine, evolmino::TECHNIQUE_IDS);

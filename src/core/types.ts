@@ -37,6 +37,10 @@ export type HighlightRole =
   | "derived"
   /** Cells in a straight line along which a reason rules something out, from `index` to `to`. */
   | "sweep"
+  /** Cells of a shape a deduction compares with the room it would have to lie in, filled to tell the two apart. */
+  | "shape"
+  /** Cells of that room. */
+  | "room"
   | "error";
 
 export interface Highlight {

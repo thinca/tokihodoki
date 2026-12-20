@@ -5,7 +5,7 @@ import { answerClass, cellHighlights, createCellToggleInput, drawGridLines } fro
 import { EMPTY, SQUARE, UNKNOWN, decodeEvolmino, engineOf, type EvolminoProblem } from "./model.ts";
 import { finishedErrors } from "./rules.ts";
 import { solveEvolmino } from "./solver.ts";
-import { evolminoTechniques } from "./techniques.ts";
+import { evolminoTechniques, tellNoFit } from "./techniques.ts";
 
 /** The rules the board may break at once, in the order the compiled engine numbers them. */
 const BROKEN_MESSAGES = [
@@ -20,9 +20,14 @@ const BROKEN_MESSAGES = [
   "どの矢印のマスまで広げても、矢印の上のほかのブロックと大きさや形が合わなくなるブロックがあります。",
 ];
 
+/** The place of the last of them, which is told by why no arrow cell takes the block where one reason each tells it. */
+const NO_FIT = BROKEN_MESSAGES.length - 1;
+
 function findContradiction(problem: EvolminoProblem, state: BoardState): Contradiction | null {
   const [rule, ...cells] = engineOf(problem).brokenBy(...boardOf(state));
-  return rule === undefined ? null : { message: BROKEN_MESSAGES[rule], highlights: cellHighlights(cells, "error") };
+  if (rule === undefined) return null;
+  const told = rule === NO_FIT ? tellNoFit(cells, engineOf(problem).noFitWhy(...boardOf(state), cells[0])) : null;
+  return told ?? { message: BROKEN_MESSAGES[rule], highlights: cellHighlights(cells, "error") };
 }
 
 function check(problem: EvolminoProblem, state: BoardState): CheckResult {

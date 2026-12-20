@@ -20,6 +20,11 @@ const MAY_SQUARE: u8 = 2;
 /// The block sizes and placements tried when the ways a block can be completed are counted.
 const MOST_TRIED_SIZE: usize = 7;
 const MOST_TRIED: usize = 400;
+/// The largest room of a later block that the ways a block may join cells are tried against, as a
+/// player sees what fits only in a small one.
+const LARGEST_ROOM_TRIED: usize = 12;
+/// The sets of cells tried when the ways a block may join cells in one piece are gone through.
+const MOST_WAYS_TRIED: usize = 40;
 /// The most ways two blocks may lie over each other that are looked into.
 const MOST_OFFSETS: usize = 12;
 /// As `FEW_WAYS` of `src/puzzles/common.ts`.
@@ -385,6 +390,161 @@ enum Unfit {
     Alone { others: Vec<Partner> },
 }
 
+/// Why a candidate's block cannot take further cells, as the facts tell it: how it is told, its
+/// numbers, the other block it is told by, and for `NO_ROOM` the cells the later of the two may
+/// spread over.
+/// - `TOO_LARGE`: the fewest cells of the block taking them, the most cells the block may have.
+/// - `OUTGROWN`: whether the other block comes after, the blocks placed between them, the fewest
+///   cells of the earlier and the most of the later, each keeping off the other.
+/// - `NO_ROOM`: whether the other block comes after, whether the block was tried in every way it
+///   may hold the cells in one piece, then the measure by which the room of the later does not
+///   hold the earlier, counted from 1, with its numbers, as `Yardstick`, or 0 when none tells it.
+/// - `NOT_NEXT_SIZE`: whether the other block, right beside it on the arrow, comes after, the
+///   fewest and the most cells of the block, and of the other.
+/// - `NOT_NEXT_SHAPE`: whether the other block, right beside it on the arrow, comes after.
+/// - `NO_PARTNER`: no cell of the arrow holds a block going right before or right after it.
+/// - `UNTOLD`: no one reason tells it.
+#[derive(Clone)]
+struct Refusal {
+    kind: i32,
+    numbers: [i64; 5],
+    other: Vec<usize>,
+    room: Vec<usize>,
+}
+
+const TOO_LARGE: i32 = 0;
+const OUTGROWN: i32 = 1;
+const NO_ROOM: i32 = 2;
+const NOT_NEXT_SIZE: i32 = 3;
+const NOT_NEXT_SHAPE: i32 = 4;
+const NO_PARTNER: i32 = 5;
+const UNTOLD: i32 = 6;
+
+impl Refusal {
+    /// As a row of the facts: how it is told, its five numbers, how many cells the other block
+    /// has, those cells, then the cells of the room.
+    fn row(&self) -> Vec<i32> {
+        let cells = self.other.iter().chain(&self.room).map(|&c| c as i32);
+        std::iter::once(self.kind).chain(self.numbers.iter().map(|&n| n as i32)).chain([self.other.len() as i32]).chain(cells).collect()
+    }
+
+    fn same(&self, other: &Refusal) -> bool {
+        self.kind == other.kind && self.numbers == other.numbers && self.other == other.other
+    }
+}
+
+/// What of the cells of a block a room does not hold, by a measure a player checks at a glance,
+/// as the facts tell it: the measure, then its numbers.
+/// - `ROWS`, `COLUMNS`: how many rows or columns the cells span, and the room.
+/// - `ROW_RUN`, `COLUMN_RUN`: how many of the cells lie in a row or column on end, and the most of the room.
+/// - `APART`: how many rows and columns apart two of the cells lie, as no two cells of the room do.
+/// - `ROW_RUN_PLACED`, `COLUMN_RUN_PLACED`: how many of the cells lie on end, and in how few
+///   places the room holds as many, none of which holds the rest.
+/// - `ROW_RUN_BESIDE`, `COLUMN_RUN_BESIDE`: how many of the cells lie on end, and how many rows
+///   below or columns right of them (above or left when negative) another of the cells lies,
+///   where the room has no cell beside any of its stretches that long.
+type Yardstick = [i64; 3];
+
+const ROWS: i64 = 0;
+const COLUMNS: i64 = 1;
+const ROW_RUN: i64 = 2;
+const COLUMN_RUN: i64 = 3;
+const APART: i64 = 4;
+const ROW_RUN_PLACED: i64 = 5;
+const COLUMN_RUN_PLACED: i64 = 6;
+const ROW_RUN_BESIDE: i64 = 7;
+const COLUMN_RUN_BESIDE: i64 = 8;
+
+/// The cells as rows and columns.
+fn positions(grid: &Grid, cells: &[usize]) -> Vec<(i64, i64)> {
+    cells.iter().map(|&c| grid.position(c)).map(|(r, c)| (r as i64, c as i64)).collect()
+}
+
+/// How many rows and columns the cells span.
+fn spans(at: &[(i64, i64)]) -> (i64, i64) {
+    let span = |values: Vec<i64>| values.iter().max().unwrap() - values.iter().min().unwrap() + 1;
+    (span(at.iter().map(|p| p.0).collect()), span(at.iter().map(|p| p.1).collect()))
+}
+
+/// The longest run of the cells on end along a row, or along a column, and where each run of that length starts.
+fn longest_run(at: &[(i64, i64)], along_row: bool) -> (i64, Vec<(i64, i64)>) {
+    let step = if along_row { (0, 1) } else { (1, 0) };
+    let mut longest = 0;
+    let mut starts = Vec::new();
+    for &(r, c) in at {
+        if at.contains(&(r - step.0, c - step.1)) {
+            continue;
+        }
+        let mut length = 1;
+        while at.contains(&(r + step.0 * length, c + step.1 * length)) {
+            length += 1;
+        }
+        if length > longest {
+            longest = length;
+            starts.clear();
+        }
+        if length == longest {
+            starts.push((r, c));
+        }
+    }
+    (longest, starts)
+}
+
+/// The first measure by which the room does not hold the cells of a block moved, or none.
+fn yardstick(grid: &Grid, cells: &[usize], room: &[usize]) -> Option<Yardstick> {
+    let (block, space) = (positions(grid, cells), positions(grid, room));
+    let ((rows, columns), (room_rows, room_columns)) = (spans(&block), spans(&space));
+    if rows > room_rows {
+        return Some([ROWS, rows, room_rows]);
+    }
+    if columns > room_columns {
+        return Some([COLUMNS, columns, room_columns]);
+    }
+    let runs = [(ROW_RUN, ROW_RUN_PLACED, true), (COLUMN_RUN, COLUMN_RUN_PLACED, false)].map(|(short, placed, along_row)| {
+        let (length, _) = longest_run(&block, along_row);
+        // Each stretch of the room that long, counted by where the run may start in it.
+        let step = if along_row { (0, 1) } else { (1, 0) };
+        let places = space.iter().filter(|&&(r, c)| (0..length).all(|k| space.contains(&(r + step.0 * k, c + step.1 * k)))).count();
+        (short, placed, length, longest_run(&space, along_row).0, places)
+    });
+    for (short, _, length, most, _) in runs {
+        if length > most {
+            return Some([short, length, most]);
+        }
+    }
+    for (i, &(r, c)) in block.iter().enumerate() {
+        for &(r2, c2) in &block[i + 1..] {
+            let (dr, dc) = (r2 - r, c2 - c);
+            if !space.iter().any(|&(x, y)| space.contains(&(x + dr, y + dc))) {
+                return Some([APART, dr.abs(), dc.abs()]);
+            }
+        }
+    }
+    for (measure, along_row) in [(ROW_RUN_BESIDE, true), (COLUMN_RUN_BESIDE, false)] {
+        let line = |p: &(i64, i64)| if along_row { p.0 } else { p.1 };
+        let (length, starts) = longest_run(&block, along_row);
+        let step = if along_row { (0, 1) } else { (1, 0) };
+        // The rows, or columns, of the room with a stretch that long.
+        let lines: Vec<i64> = space.iter().filter(|&&(r, c)| (0..length).all(|k| space.contains(&(r + step.0 * k, c + step.1 * k)))).map(line).collect();
+        for start in &starts {
+            for cell in &block {
+                let beside = line(cell) - line(start);
+                if length >= 2 && beside != 0 && lines.iter().all(|at| !space.iter().any(|p| line(p) == at + beside)) {
+                    return Some([measure, length, beside]);
+                }
+            }
+        }
+    }
+    let fits = |dr: i64, dc: i64| block.iter().all(|&(r, c)| space.contains(&(r + dr, c + dc)));
+    for (_, placed, length, _, places) in runs {
+        let anywhere = space.iter().any(|&(r, c)| fits(r - block[0].0, c - block[0].1));
+        if length >= 3 && places <= FEW_WAYS && !anywhere {
+            return Some([placed, length, places as i64]);
+        }
+    }
+    None
+}
+
 struct Partner {
     candidate: Rc<Cand>,
     /// Whether it comes after the candidate it is told of.
@@ -419,6 +579,8 @@ struct ArrowAnalysis {
     supposed: Kept<(usize, Vec<usize>), Rc<Cand>>,
     owns: Kept<usize, Rc<Vec<u8>>>,
     links: Kept<(usize, usize), Option<Rc<Vec<u8>>>>,
+    refusals: Kept<(usize, Vec<usize>), Option<Refusal>>,
+    givens: Kept<(usize, usize, usize, usize), Option<Rc<Cand>>>,
     solved: OnceCell<ChainSizes>,
     next_id: Cell<usize>,
 }
@@ -439,6 +601,8 @@ impl ArrowAnalysis {
             supposed: RefCell::new(HashMap::new()),
             owns: RefCell::new(HashMap::new()),
             links: RefCell::new(HashMap::new()),
+            refusals: RefCell::new(HashMap::new()),
+            givens: RefCell::new(HashMap::new()),
             solved: OnceCell::new(),
             next_id: Cell::new(count),
         };
@@ -589,6 +753,16 @@ impl ArrowAnalysis {
         if y.placed && !y.supposed {
             return Some(x.clone());
         }
+        let key = (x.arrow, x.id, y.arrow, y.id);
+        if let Some(known) = self.givens.borrow().get(&key) {
+            return known.clone();
+        }
+        let found = self.find_given(x, y);
+        self.givens.borrow_mut().insert(key, found.clone());
+        found
+    }
+
+    fn find_given(&self, x: &Rc<Cand>, y: &Rc<Cand>) -> Option<Rc<Cand>> {
         let p = &self.problem;
         let mut blocked = CellSet::of(self.count(), y.core.iter().copied());
         for &c in &y.core {
@@ -979,13 +1153,135 @@ impl ArrowAnalysis {
         if any(self.feasible(x)) { None } else { self.why(x) }
     }
 
-    /// Why the candidate cannot take the squares of the piece, when one reason tells it.
-    fn unfit_with(&self, x: &Rc<Cand>, cells: &[usize]) -> Option<Unfit> {
-        if !cells.iter().all(|&c| x.hull.contains(c)) || !any(self.feasible(x)) || self.takes(x, cells) {
+    /// Why the candidate's block cannot take the cells too, when one reason tells it.
+    fn refusal(&self, x: &Rc<Cand>, cells: &[usize]) -> Option<Refusal> {
+        let key = (x.id, cells.to_vec());
+        if let Some(known) = self.refusals.borrow().get(&key) {
+            return known.clone();
+        }
+        let found = self.find_refusal(x, cells);
+        self.refusals.borrow_mut().insert(key, found.clone());
+        found
+    }
+
+    fn find_refusal(&self, x: &Rc<Cand>, cells: &[usize]) -> Option<Refusal> {
+        if self.takes(x, cells) {
             return None;
         }
+        let untold = |kind: i32| Refusal { kind, numbers: [0; 5], other: Vec::new(), room: Vec::new() };
+        if !cells.iter().all(|&c| x.hull.contains(c)) || !any(self.feasible(x)) {
+            return Some(untold(UNTOLD));
+        }
         let supposed = self.supposing(x, cells);
-        if any(&supposed.sizes) { self.why(&supposed) } else { None }
+        if !any(&supposed.sizes) {
+            let costs = self.costs(x);
+            let least = cells.iter().map(|&c| costs[c]).fold(supposed.core.len() as i64, i64::max);
+            let most = max_of(&x.sizes);
+            return Some(if least > most { Refusal { numbers: [least, most, 0, 0, 0], ..untold(TOO_LARGE) } } else { untold(UNTOLD) });
+        }
+        let told = match self.why(&supposed) {
+            Some(Unfit::Order { placed, after, reason, between, next }) => {
+                let (Some(xs), Some(ps)) = (self.given(&supposed, &placed), self.given(&placed, &supposed)) else { return Some(untold(UNTOLD)) };
+                let (first, second) = if after { (&xs, &ps) } else { (&ps, &xs) };
+                let (kind, numbers, room) = match (reason, next) {
+                    (SIZE, false) => (OUTGROWN, [after as i64, between as i64, min_of(&first.sizes), max_of(&second.sizes), 0], Vec::new()),
+                    (SIZE, true) => (NOT_NEXT_SIZE, [after as i64, min_of(&xs.sizes), max_of(&xs.sizes), min_of(&ps.sizes), max_of(&ps.sizes)], Vec::new()),
+                    (_, false) => {
+                        let [measure, a, b] = yardstick(&self.problem.grid, &first.core, &second.hull.list).map_or([0; 3], |[measure, a, b]| [measure + 1, a, b]);
+                        (NO_ROOM, [after as i64, 0, measure, a, b], second.hull.list.clone())
+                    }
+                    (_, true) => (NOT_NEXT_SHAPE, [after as i64, 0, 0, 0, 0], Vec::new()),
+                };
+                Refusal { kind, numbers, other: placed.core.clone(), room }
+            }
+            Some(Unfit::Alone { .. }) => untold(NO_PARTNER),
+            None => untold(UNTOLD),
+        };
+        if told.kind < NOT_NEXT_SHAPE {
+            return Some(told);
+        }
+        Some(self.no_room(x, &supposed).or_else(|| self.no_way_fits(x, &supposed, None)).unwrap_or(told))
+    }
+
+    /// The block placed on the arrow that, by a measure a player checks at a glance, has no room
+    /// for the shape of the supposed block, or for whose shape the supposed block has none.
+    fn no_room(&self, x: &Rc<Cand>, supposed: &Rc<Cand>) -> Option<Refusal> {
+        let index = self.index(x);
+        for (i, placed) in self.chain.iter().enumerate() {
+            if !placed.placed || i == index {
+                continue;
+            }
+            let (Some(xs), Some(ps)) = (self.given(supposed, placed), self.given(placed, supposed)) else { continue };
+            let after = i > index;
+            let (first, second) = if after { (&xs, &ps) } else { (&ps, &xs) };
+            if let Some([measure, a, b]) = yardstick(&self.problem.grid, &first.core, &second.hull.list) {
+                return Some(Refusal { kind: NO_ROOM, numbers: [after as i64, 0, measure + 1, a, b], other: placed.core.clone(), room: second.hull.list.clone() });
+            }
+        }
+        None
+    }
+
+    /// The block placed later on the arrow in whose room the candidate's block fits in no way it
+    /// may hold the supposed cells in one piece, leaving out the cell to avoid, when the ways are
+    /// few enough to try.
+    fn no_way_fits(&self, x: &Rc<Cand>, supposed: &Rc<Cand>, avoid: Option<usize>) -> Option<Refusal> {
+        let index = self.index(x);
+        for (i, later) in self.chain.iter().enumerate().skip(index + 1) {
+            if !later.placed {
+                continue;
+            }
+            let Some(room) = self.given(later, supposed) else { continue };
+            if room.hull.len() > LARGEST_ROOM_TRIED {
+                continue;
+            }
+            let most = max_of(&supposed.sizes).min(max_of(&room.sizes) - 1 - self.placed_between(index, i) as i64);
+            if self.joins_fitting(supposed, &room.hull, most, avoid) == Some(false) {
+                return Some(Refusal { kind: NO_ROOM, numbers: [1, 1, 0, 0, 0], other: later.core.clone(), room: room.hull.list.clone() });
+            }
+        }
+        None
+    }
+
+    /// Whether the supposed cells of a block can be joined in one piece, of at most `most` cells,
+    /// that fits in the room; none when there are too many ways to try. Cells are added one by one
+    /// beside those held, leaving a set once it no longer fits, as nothing holding it fits either.
+    fn joins_fitting(&self, supposed: &Cand, room: &CellSet, most: i64, avoid: Option<usize>) -> Option<bool> {
+        let (p, b) = (&*self.problem, &*self.board);
+        let mut start = supposed.core.clone();
+        start.sort_unstable();
+        let mut seen: std::collections::HashSet<Vec<usize>> = std::collections::HashSet::new();
+        let mut todo = vec![start];
+        while let Some(held) = todo.pop() {
+            if held.len() as i64 > most || !self.fits(&held, room, 0) || !seen.insert(held.clone()) {
+                continue;
+            }
+            if connected(p, &held) {
+                return Some(true);
+            }
+            if seen.len() > MOST_WAYS_TRIED {
+                return None;
+            }
+            for &c in &held {
+                for &m in p.neighbors(c) {
+                    if held.contains(&m) || !supposed.hull.contains(m) || avoid == Some(m) {
+                        continue;
+                    }
+                    let mut next = held.clone();
+                    next.push(m);
+                    let from: Vec<usize> = if b.square(m) { vec![m] } else { p.neighbors(m).to_vec() };
+                    for n in from {
+                        if let Some(block) = b.block(n).filter(|k| k.anchors.is_empty()) {
+                            for &y in &block.cells {
+                                push_once(&mut next, y);
+                            }
+                        }
+                    }
+                    next.sort_unstable();
+                    todo.push(next);
+                }
+            }
+        }
+        Some(false)
     }
 
     fn why(&self, x: &Rc<Cand>) -> Option<Unfit> {
@@ -1383,6 +1679,21 @@ impl Evolmino {
     pub fn broken_by(&self, s: &State) -> Option<(i32, Vec<usize>)> {
         let look = self.look(s);
         self.broken_rule(&look.analysis.board).or_else(|| self.broken_arrow(&look.analysis))
+    }
+
+    /// Why no arrow cell takes the block off the arrows that holds the cell: how many arrow cells
+    /// it reaches, then those, as `candidate_row`, and per such arrow cell why its block cannot take
+    /// the block, as `Refusal::row`. Nothing when some arrow cell takes it.
+    pub fn no_fit_why(&self, s: &State, cell: usize) -> Vec<Vec<i32>> {
+        let look = self.look(s);
+        let analysis = &look.analysis;
+        let Some(piece) = analysis.board.block(cell) else { return Vec::new() };
+        let reaching = analysis.reaching(piece);
+        let Some(why) = reaching.iter().map(|x| analysis.of(x).refusal(x, &piece.cells)).collect::<Option<Vec<Refusal>>>() else { return Vec::new() };
+        let mut rows = vec![vec![reaching.len() as i32]];
+        rows.extend(reaching.iter().map(|x| candidate_row(x)));
+        rows.extend(why.iter().map(|r| r.row()));
+        rows
     }
 
     /// A rule the board surely breaks, from what each cell may still be, as `brokenRule`.
@@ -2558,9 +2869,12 @@ fn partner(p: &Evolmino, s: &State, look: &Look) -> Vec<Raw> {
 }
 
 /// Facts: how it is told (0: the cells to pass; 1: arrow cells beside every one fitting; 2: other
-/// arrow cells; 3: cells beside the block), how many arrow cells fit and how many are ruled out;
+/// arrow cells; 3: cells beside the block; 4: the cells to pass, as the ways around them leave a
+/// later block no room), how many arrow cells fit and how many are ruled out;
 /// the block off the arrows (A); then per arrow cell fitting, and per arrow cell ruled out, as
-/// `candidate_row`.
+/// `candidate_row`; then per arrow cell ruled out why it cannot take the block, and for cells
+/// beside the block, per arrow cell fitting why it cannot take them with the block, and for cells
+/// to pass, why the block cannot be joined around them, as `Refusal::row`.
 fn fitting_anchor(p: &Evolmino, s: &State, look: &Look) -> Vec<Raw> {
     let analysis = &look.analysis;
     let b = &analysis.board;
@@ -2573,13 +2887,15 @@ fn fitting_anchor(p: &Evolmino, s: &State, look: &Look) -> Vec<Raw> {
         let first = piece.cells[0];
         let mut fitting: Vec<Rc<Cand>> = Vec::new();
         let mut ruled: Vec<Rc<Cand>> = Vec::new();
+        let mut refusals: Vec<Refusal> = Vec::new();
         let mut told = true;
         for x in analysis.reaching(piece) {
             let arrow = analysis.of(&x);
             if arrow.takes(&x, &piece.cells) {
                 fitting.push(x);
-            } else if arrow.unfit_with(&x, &piece.cells).is_some() {
+            } else if let Some(refusal) = arrow.refusal(&x, &piece.cells).filter(|r| r.kind != UNTOLD) {
                 ruled.push(x);
+                refusals.push(refusal);
             } else {
                 told = false;
             }
@@ -2593,10 +2909,14 @@ fn fitting_anchor(p: &Evolmino, s: &State, look: &Look) -> Vec<Raw> {
             reasons.extend(fitting.iter().flat_map(|x| cells_of(x)));
         }
         reasons.extend(ruled.iter().flat_map(|x| cells_of(x)));
-        let deduction = |kind: i32, changes: Vec<(usize, u8)>| {
+        let deduction = |kind: i32, changes: Vec<(usize, u8)>, growing: &[Refusal]| {
             let mut facts = vec![vec![kind, fitting.len() as i32, ruled.len() as i32], ints(&piece.cells)];
             facts.extend(fitting.iter().map(|x| candidate_row(x)));
             facts.extend(ruled.iter().map(|x| candidate_row(x)));
+            facts.extend(refusals.iter().map(|r| r.row()));
+            facts.extend(growing.iter().map(|r| r.row()));
+            let mut reasons = reasons.clone();
+            reasons.extend(refusals.iter().chain(growing).flat_map(|r| r.other.iter().copied()));
             raw(changes, &reasons, facts)
         };
         let needed: Vec<CellSet> = fitting
@@ -2617,7 +2937,27 @@ fn fitting_anchor(p: &Evolmino, s: &State, look: &Look) -> Vec<Raw> {
             for &c in &through {
                 decided[c] = true;
             }
-            found.push(deduction(0, set_all(&through, SQUARE)));
+            found.push(deduction(0, set_all(&through, SQUARE), &[]));
+        }
+        if let [only] = fitting.as_slice() {
+            let arrow = analysis.of(only);
+            let joined = arrow.supposing(only, &piece.cells);
+            // By the later block with no room for the ways around them: the cells, and that reason.
+            let mut passed: Vec<(Vec<usize>, Refusal)> = Vec::new();
+            for c in p.around(&joined.core) {
+                if !undecided(s, c) || decided[c] || pr.on_arrow(c) || !only.hull.contains(c) {
+                    continue;
+                }
+                let Some(why) = arrow.no_way_fits(only, &joined, Some(c)) else { continue };
+                decided[c] = true;
+                match passed.iter_mut().find(|(_, known)| known.same(&why)) {
+                    Some((cells, _)) => cells.push(c),
+                    None => passed.push((vec![c], why)),
+                }
+            }
+            for (cells, why) in passed {
+                found.push(deduction(4, set_all(&cells, SQUARE), &[why]));
+            }
         }
         if !named {
             continue;
@@ -2646,37 +2986,38 @@ fn fitting_anchor(p: &Evolmino, s: &State, look: &Look) -> Vec<Raw> {
             for &c in &cells {
                 decided[c] = true;
             }
-            found.push(deduction(kind, set_all(&cells, EMPTY)));
+            found.push(deduction(kind, set_all(&cells, EMPTY), &[]));
         }
-        let growing: Vec<usize> = p
-            .around(&piece.cells)
-            .into_iter()
-            .filter(|&m| undecided(s, m) && !decided[m] && !pr.on_arrow(m))
-            .filter(|&m| {
-                let mut blocks: Vec<usize> = Vec::new();
-                for &n in pr.neighbors(m) {
-                    if b.block_of[n] >= 0 {
-                        push_once(&mut blocks, b.block_of[n] as usize);
-                    }
-                }
-                if blocks.iter().any(|&j| !b.blocks[j].anchors.is_empty()) {
-                    return false;
-                }
-                let mut cells: Vec<usize> = blocks.iter().flat_map(|&j| b.blocks[j].cells.iter().copied()).collect();
-                cells.push(m);
-                fitting.iter().all(|z| !analysis.of(z).takes(z, &cells))
-            })
-            .collect();
-        if !growing.is_empty() {
-            for &m in &growing {
-                decided[m] = true;
+        // By why each arrow cell fitting cannot take them: the cells beside the block, and those reasons.
+        let mut growing: Vec<(Vec<usize>, Vec<Refusal>)> = Vec::new();
+        for m in p.around(&piece.cells) {
+            if !undecided(s, m) || decided[m] || pr.on_arrow(m) {
+                continue;
             }
-            found.push(deduction(3, set_all(&growing, EMPTY)));
+            let mut blocks: Vec<usize> = Vec::new();
+            for &n in pr.neighbors(m) {
+                if b.block_of[n] >= 0 {
+                    push_once(&mut blocks, b.block_of[n] as usize);
+                }
+            }
+            if blocks.iter().any(|&j| !b.blocks[j].anchors.is_empty()) {
+                continue;
+            }
+            let mut cells: Vec<usize> = blocks.iter().flat_map(|&j| b.blocks[j].cells.iter().copied()).collect();
+            cells.push(m);
+            let Some(why) = fitting.iter().map(|z| analysis.of(z).refusal(z, &cells)).collect::<Option<Vec<Refusal>>>() else { continue };
+            decided[m] = true;
+            match growing.iter_mut().find(|(_, known)| known.iter().zip(&why).all(|(x, y)| x.same(y))) {
+                Some((cells, _)) => cells.push(m),
+                None => growing.push((vec![m], why)),
+            }
+        }
+        for (cells, why) in growing {
+            found.push(deduction(3, set_all(&cells, EMPTY), &why));
         }
     }
     found
 }
-
 
 type Finder = fn(&Evolmino, &State, &Look) -> Vec<Raw>;
 

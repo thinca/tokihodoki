@@ -1,9 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { labelPlace } from "../src/ui/highlights.ts";
+import { Grid } from "../src/core/grid.ts";
+import { drawHighlights, labelPlace } from "../src/ui/highlights.ts";
+import type { SvgBuilder } from "../src/ui/svg.ts";
 import type { Highlight } from "../src/core/types.ts";
 import { boards, hintViews } from "./hint-views.ts";
 
 const cell = (index: number, label?: string): Highlight => ({ kind: "cell", index, role: "reason", label });
+
+describe("a shape compared with a room", () => {
+  it("is filled over the room, neither of them framed", () => {
+    const drawn: string[] = [];
+    const svg = {
+      group: (_name: string, draw: () => void) => draw(),
+      rect: (x: number, y: number, _w: number, _h: number, attrs: { class: string }) => drawn.push(`${attrs.class} ${y},${x}`),
+      line: (..._: unknown[]) => drawn.push("line"),
+      circle: () => drawn.push("circle"),
+      text: () => drawn.push("text"),
+    } as unknown as SvgBuilder;
+    const grid = new Grid(3, 2);
+    const fill = (index: number, role: "shape" | "room"): Highlight => ({ kind: "cell", index, role });
+    drawHighlights(svg, { grid, edgeSegment: (e) => grid.edgeSegment(e) }, [fill(0, "shape"), fill(1, "room"), fill(4, "room")]);
+    expect(drawn).toEqual(["hl-fill hl-room 0,1", "hl-fill hl-room 1,1", "hl-fill hl-shape 0,0"]);
+  });
+});
 
 describe("the label of a group of cells", () => {
   it("goes by the first cell no other label names", () => {

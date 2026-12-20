@@ -2,7 +2,7 @@ import { Grid } from "../../core/grid.ts";
 import { compiledTechnique, type RawDeduction } from "../../core/native.ts";
 import { EvolminoEngine } from "../../native/tokihodoki_engine.js";
 import type { BoardState, Deduction, Side, Technique, TechniqueExample } from "../../core/types.ts";
-import { cellHighlights, labeled, pointTo } from "../common.ts";
+import { FEW_WAYS, cellHighlights, labeled, pointTo } from "../common.ts";
 import { EMPTY, SQUARE, UNKNOWN, createEvolminoProblem, engineOf, type EvolminoProblem } from "./model.ts";
 
 type EvolminoTechnique = Technique<EvolminoProblem>;
@@ -543,6 +543,185 @@ const partner = compiled(
   },
 );
 
+/** Why a block cannot take further cells, numbered as `Refusal` of the compiled engine tells it. */
+const REFUSALS = ["too-large", "outgrown", "no-room", "not-next-size", "not-next-shape", "no-partner", "untold"] as const;
+
+/** By what measure a room does not hold a block, numbered as `Yardstick` of the compiled engine tells it. */
+const YARDSTICKS = ["rows", "columns", "row-run", "column-run", "apart", "row-run-placed", "column-run-placed", "row-run-beside", "column-run-beside"] as const;
+
+interface Refusal {
+  kind: (typeof REFUSALS)[number];
+  numbers: number[];
+  /** The other block it is told by. */
+  other: number[];
+  /** For "no-room", the cells the later of the two blocks may spread over. */
+  room: number[];
+}
+
+function refusalOf([kind, n0, n1, n2, n3, n4, others, ...cells]: number[]): Refusal {
+  return { kind: REFUSALS[kind], numbers: [n0, n1, n2, n3, n4], other: cells.slice(0, others), room: cells.slice(others) };
+}
+
+/** Letters for the places a hint names, one per place, in the order they are first named. */
+class Places {
+  private readonly named: { key: string; label: string; cells: number[] }[] = [];
+  private code: number;
+
+  constructor(first: string) {
+    this.code = first.charCodeAt(0);
+  }
+
+  name(cells: readonly number[]): string {
+    const key = [...cells].sort((a, b) => a - b).join(",");
+    const known = this.named.find((place) => place.key === key);
+    if (known) return known.label;
+    const label = String.fromCharCode(this.code++);
+    this.named.push({ key, label, cells: [...cells] });
+    return label;
+  }
+
+  highlights(): Deduction["reasons"] {
+    return this.named.flatMap(({ label, cells }) => labeled(label, cellHighlights(cells, "reason")));
+  }
+}
+
+/** Whether the reasons are few and each tells what a player can check on the board, so that the hint tells them one by one. */
+function concrete(refusals: Refusal[]): boolean {
+  return refusals.length <= FEW_WAYS && refusals.every(({ kind }) => kind !== "no-partner" && kind !== "untold");
+}
+
+/** The rooms a hint has lettered: per block the cells of its room, and all of their cells. */
+interface Rooms {
+  of: Map<string, string>;
+  cells: Set<number>;
+}
+
+/**
+ * The room of a refusal as the hint names it: the cells the later block may still take, lettered
+ * once per block, and only where no room lettered before lies, as letters over the same cells
+ * read as one place.
+ */
+function roomName(places: Places, rooms: Rooms, refusal: Refusal, later: string): string {
+  if (refusal.kind !== "no-room") return "";
+  const cells = refusal.room.filter((c) => !refusal.other.includes(c));
+  const key = cells.join(",");
+  if (cells.length === 0) return "";
+  if (rooms.of.get(later) !== key) {
+    if (rooms.of.has(later) || cells.some((c) => rooms.cells.has(c))) return "";
+    rooms.of.set(later, key);
+    for (const c of cells) rooms.cells.add(c);
+  }
+  return ` ${places.name(cells)} `;
+}
+
+/**
+ * Why the block made cannot be, in a sentence without its full stop. `block` tells the block made,
+ * `self` names the block on the arrow that it grows from, `other` the block it is compared with
+ * and `room`, when lettered, the cells the later of the two may spread over. `said` keeps what a
+ * hint telling several has said already, to say it once.
+ */
+function tellRefusal({ kind, numbers }: Refusal, block: string, self: string, other: string, room: string, said: Set<string>): string {
+  const [after] = numbers;
+  const once = (text: string) => (said.has(text) ? "" : (said.add(text), text));
+  switch (kind) {
+    case "too-large":
+      return `${block}は ${numbers[0]} マス以上になりますが、${self} が広がれるのは ${numbers[1]} マスまでです`;
+    case "outgrown": {
+      const [, between, least, most] = numbers;
+      const counted = between > 0 ? `間のブロック ${between} つの分も合わせて、` : "";
+      return after
+        ? `${block}は ${least} マス以上になるので、矢印でそれより後にあるブロック ${other} は、${counted}${least + 1 + between} マス以上になるはずです。しかし、${other} は広がっても ${most} マスまでです`
+        : `矢印でそれより前にあるブロック ${other} は ${least} マス以上あるので、${block}は、${counted}${least + 1 + between} マス以上になるはずです。しかし、広がっても ${most} マスまでです`;
+    }
+    case "no-room": {
+      const contains = once("矢印で後にあるブロックは、前にあるブロックの形をそのまま含みます。");
+      const [, , measure, a, b] = numbers;
+      const [shape, space] = after ? [block, `後にあるブロック ${other} が広がれるマス${room}`] : [`前にあるブロック ${other} `, `${block}が広がれるマス${room}`];
+      const [upDown, leftRight] = [`${Math.abs(b)} つ${b < 0 ? "上" : "下"}の行`, `${Math.abs(b)} つ${b < 0 ? "左" : "右"}の列`];
+      const placed = (along: string) => `${shape}は${along}に ${a} マス並びます。${space}で${along}に ${a} マス並ぶところは ${b} か所だけですが、${b === 1 ? "そこ" : b === 2 ? "どちら" : "どこ"}に重ねても、残りの □ がはみ出します`;
+      const told: Record<(typeof YARDSTICKS)[number], () => string> = {
+        rows: () => `${shape}は少なくとも縦に ${a} マス分の高さがありますが、${space}の高さは ${b} マス分しかありません`,
+        columns: () => `${shape}は少なくとも横に ${a} マス分の幅がありますが、${space}の幅は ${b} マス分しかありません`,
+        "row-run": () => `${shape}は横に ${a} マス並びますが、${space}で横に並ぶのは ${b} マスまでです`,
+        "column-run": () => `${shape}は縦に ${a} マス並びますが、${space}で縦に並ぶのは ${b} マスまでです`,
+        apart: () =>
+          `${shape}は、${a === 0 ? `同じ行で横に ${b} マス` : b === 0 ? `同じ列で縦に ${a} マス` : `縦に ${a} マス・横に ${b} マス`}ずれた 2 マスを含みますが、${space}には、同じ向きにそれだけずれた 2 マスがありません`,
+        "row-run-placed": () => placed("横"),
+        "column-run-placed": () => placed("縦"),
+        "row-run-beside": () => `${shape}は横に ${a} マス並び、その ${upDown}にも □ があります。しかし、${space}で横に ${a} マス並ぶ行の ${upDown}には、広がれるマスがありません`,
+        "column-run-beside": () => `${shape}は縦に ${a} マス並び、その ${leftRight}にも □ があります。しかし、${space}で縦に ${a} マス並ぶ列の ${leftRight}には、広がれるマスがありません`,
+      };
+      if (measure > 0) return `${contains}${told[YARDSTICKS[measure - 1]]()}`;
+      return after
+        ? `${contains}${block}の形は、${numbers[1] ? "どうつないでも、" : ""}後にあるブロック ${other} が広がれるマス${room}に収まりません`
+        : `${contains}${block}が広がれるマス${room}に、前にあるブロック ${other} の形は収まりません`;
+    }
+    case "not-next-size": {
+      const [, least, most, otherLeast, otherMost] = numbers;
+      const sized = (from: number, to: number) => (from === to ? `${from} マス` : `${from}〜${to} マス`);
+      return `${block}は ${other} のすぐ${after ? "前" : "次"}のブロックになり、${other} よりちょうど 1 マスだけ${after ? "小さく" : "大きく"}なるはずです。しかし、${block}は ${sized(least, most)}、${other} は ${sized(otherLeast, otherMost)}です`;
+    }
+    case "not-next-shape":
+      return after
+        ? `${block}は ${other} のすぐ前のブロックになりますが、そのままずらして □ を 1 つ足しても、${other} の形にできません`
+        : `${block}は ${other} のすぐ次のブロックになりますが、${other} をそのままずらして □ を 1 つ足した形にできません`;
+    default:
+      return `${block}の${MISFIT}`;
+  }
+}
+
+const MISFIT = "大きさや形が、同じ矢印の上のほかのブロックと合わなくなります";
+
+/** What a hint filling a shape and a room says of the fills. */
+const FILLS = "盤面では、比べるブロックの □ を黄色、広がれるマスを水色で塗っています";
+
+/**
+ * The fills for the first of the reasons telling that a shape has no room: the cells known of the
+ * earlier block, and the room of the later one. `made` gives per reason the cells known of the
+ * block made.
+ */
+function comparedFills(refusals: Refusal[], made: (i: number) => number[]): Deduction["reasons"] {
+  const first = refusals.findIndex(({ kind }) => kind === "no-room");
+  if (first < 0) return [];
+  const { numbers, other, room } = refusals[first];
+  return [...cellHighlights(room, "room"), ...cellHighlights(numbers[0] ? made(first) : other, "shape")];
+}
+
+/** The names in a row, as 「B、C と D」. */
+function listed(names: string[]): string {
+  return names.length > 1 ? `${names.slice(0, -1).join("、")} と ${names.at(-1)}` : names[0];
+}
+
+/** What a guide asks to compare the block made with: the places its reasons name beyond the blocks it may join. */
+function comparing(names: string[]): string {
+  return names.length > 0 ? `矢印の上のブロックやその広がれるマス（${names.join("、")}）と比べて` : "広がれるマスの数と比べて";
+}
+
+/**
+ * The contradiction of a block off the arrows that no arrow cell takes, told by why each arrow cell
+ * it reaches does not, from the rows `noFitWhy` of the compiled engine gives; null when they are
+ * too many or not told one by one.
+ */
+export function tellNoFit(piece: number[], [[count], ...rows]: number[][]): { message: string; highlights: Deduction["reasons"] } | null {
+  const reached = rows.slice(0, count).map(([placed, ...cells]) => ({ placed: placed === 1, cells }));
+  const refusals = rows.slice(count).map(refusalOf);
+  if (reached.length === 0 || !concrete(refusals)) return null;
+  const places = new Places("A");
+  const rooms: Rooms = { of: new Map(), cells: new Set() };
+  const said = new Set<string>();
+  const names = reached.map((x) => places.name(x.cells));
+  const why = refusals.map((refusal, i) => {
+    const other = refusal.other.length > 0 ? places.name(refusal.other) : "";
+    return tellRefusal(refusal, `${names[i]} とつないだブロック`, names[i], other, roomName(places, rooms, refusal, refusal.numbers[0] ? other : names[i]), said);
+  });
+  const kinds = reached.every((x) => x.placed) ? "矢印のマスを含むブロック" : reached.some((x) => x.placed) ? "矢印のマスや、それを含むブロック" : "矢印のマス";
+  const fills = comparedFills(refusals, (i) => [...piece, ...reached[i].cells]);
+  return {
+    message: `! のブロックは、矢印のマスを含むまで広がるので、${kinds} ${listed(names)} ${reached.length === 1 ? "" : reached.length === 2 ? "のどちらか" : "のどれか"}とつながります。${why.join("。")}。${fills.length > 0 ? `${FILLS}。` : ""}`,
+    highlights: [...fills, ...cellHighlights(piece, "error").map((h, i) => (i === 0 ? { ...h, label: "!" } : h)), ...places.highlights()],
+  };
+}
+
 const fittingAnchor = compiled(
   {
     id: "evolmino.fitting-anchor",
@@ -551,46 +730,77 @@ const fittingAnchor = compiled(
     lookFor: "まだ矢印のマスを含まないブロックについて、届く矢印のマスのうち、つないでも大きさや形が合うものがどれか調べてみましょう。",
     description:
       "矢印のマスを含まないブロックは、いずれ矢印のマスを 1 つ含むまで広がります。届く矢印のマスがいくつかあっても、そこまで広げたブロックの大きさや形が、同じ矢印の上のほかのブロックと合わなくなるなら、その矢印のマスにはつなげません。" +
+      "大きくなりすぎて後のブロックがそれより大きくなれない場合や、できる形が後のブロックの広がれるマスに収まらない場合です。" +
       "つなげる矢印のマスが限られていれば、どれにつなぐにも必ず通るマスに □ を置きます。" +
-      "また、□ を置くと、つなげる矢印のマスがどれも使えなくなるマスには、□ を置けません。矢印のマスに □ を置いてできるブロックが、つなげる矢印のマスのどれとも並べられない場合や、ブロックの隣に □ を置くと大きくなりすぎる場合です。" +
+      "また、□ を置くと、つなげる矢印のマスがどれも使えなくなるマスには、□ を置けません。矢印のマスに □ を置いてできるブロックが、つなげる矢印のマスのどれとも並べられない場合や、ブロックの隣に □ を置くと大きさや形が合わなくなる場合です。" +
       "大きさや形を比べるまでもなく、届く矢印のマスが 1 つしかない場合が「届く矢印のマスが 1 つ」です。",
     difficulty: 5,
   },
   (_problem, { facts: [[told, fittings, ruleds], piece, ...rows], changes }, lookFor) => {
-    const candidates = rows.map(([placed, ...cells]) => ({ placed: placed === 1, cells }));
+    const candidates = rows.slice(0, fittings + ruleds).map(([placed, ...cells]) => ({ placed: placed === 1, cells }));
+    const refusals = rows.slice(fittings + ruleds).map(refusalOf);
     const fitting = candidates.slice(0, fittings);
-    const ruled = candidates.slice(fittings, fittings + ruleds);
-    const cellsOf = (list: typeof candidates) => list.flatMap((x) => x.cells);
+    const ruled = candidates.slice(fittings);
     const one = fitting.length === 1 ? fitting[0] : null;
-    const names = one && !one.placed ? { fitting: "", ruled: "B" } : { fitting: "B", ruled: "C" };
-    const reasons = [
-      ...labeled("A", cellHighlights(piece, "reason")),
-      ...(names.fitting ? labeled(names.fitting, cellHighlights(cellsOf(fitting), "reason")) : []),
-      ...labeled(names.ruled, cellHighlights(cellsOf(ruled), "reason")),
-    ];
+    const places = new Places("A");
+    const rooms: Rooms = { of: new Map(), cells: new Set() };
+    const said = new Set<string>();
+    places.name(piece);
+    const fittingNames = one && !one.placed ? [] : fitting.map((x) => places.name(x.cells));
+    const ruledNames = ruled.map((x) => places.name(x.cells));
+    const joinedTo = (x: { placed: boolean }, name: string) => `${name} ${x.placed ? "につないだ" : "までつないだ"}ブロック`;
+    const tell = (refusal: Refusal, block: string, self: string) => {
+      const other = refusal.other.length > 0 ? places.name(refusal.other) : "";
+      return tellRefusal(refusal, block, self, other, roomName(places, rooms, refusal, refusal.numbers[0] ? other : self), said);
+    };
+    const [ruledWhy, grownWhy] = [refusals.slice(0, ruleds), refusals.slice(ruleds)];
+    const misfits = concrete(ruledWhy)
+      ? ruled.map((x, i) => `${tell(ruledWhy[i], `A を ${joinedTo(x, ruledNames[i])}`, ruledNames[i])}。`).join("")
+      : `${listed(ruledNames)} までつなぐと、できるブロックの${MISFIT}。`;
+    const grown =
+      told !== 3
+        ? ""
+        : concrete(grownWhy)
+          ? fitting.map((x, i) => tell(grownWhy[i], `それを ${joinedTo(x, fittingNames[i])}`, fittingNames[i])).join("。")
+          : `それを ${listed(fittingNames)} までつないだブロックの${MISFIT}`;
     const pointers = pointTo(lookFor, cellHighlights(piece, "focus"), "枠で囲んだブロックが届く矢印のマスそれぞれについて、そこまで広げたブロックの大きさと形を考えてみましょう。");
     const grows = "A はまだ矢印のマスを含まないので、矢印のマスまで広げます。";
-    const misfit = ruled.length > 0 ? `${names.ruled} までつなぐと、できるブロックの大きさや形が、同じ矢印の上のほかのブロックと合わなくなります。` : "";
     const others = ruled.length > 0 ? "ほかに届く矢印のマス" : "届く矢印のマス";
     const allPlaced = fitting.every((z) => z.placed);
-    const only = allPlaced ? "B のブロックのものだけ" : "B だけ";
+    const names = listed(fittingNames);
+    const only = allPlaced ? `${names} のブロックのものだけ` : `${names} だけ`;
     const any = fitting.length === 2 ? "どちら" : "どれ";
-    const reached = [names.fitting, ruled.length > 0 ? names.ruled : ""].filter((n) => n).join(" や ");
-    const checking = `まだ矢印のマスを含まないブロック A を ${reached} までつないだとき、できるブロックの大きさや形が同じ矢印の上のほかのブロックと合うか確かめて、? がどうなるか考えてみましょう`;
     const messages = [
       () =>
         one
           ? one.placed
-            ? `${others}は ${only}で、A を B につなぐには ? を通るしかありません`
+            ? `${others}は ${only}で、A を ${names} につなぐには ? を通るしかありません`
             : changes.length === 1
               ? `${others}は ? だけです`
               : `${others}は ? の中の 1 マスだけで、A をそのマスまでつなぐには ? をすべて通るしかありません`
           : `${others}は ${only}で、${any}につなぐにも ? を通るしかありません`,
-      () => `${others}は ${only}です。? に □ を置くと、B には □ を置けなくなります`,
-      () => `${others}は ${only}です。? に □ を置くと、${allPlaced ? "" : "B に □ を置けなくなるか、"}A を B までつないだブロックの大きさや形が、? のブロックと合わなくなります`,
-      () => `${others}は ${only}です。? に □ を置くと A とつながり、それを B までつないだブロックの大きさや形が、同じ矢印の上のほかのブロックと合わなくなります`,
+      () => `${others}は ${only}です。? に □ を置くと、${names} には □ を置けなくなります`,
+      () => `${others}は ${only}です。? に □ を置くと、${allPlaced ? "" : `${names} に □ を置けなくなるか、`}A を ${names} までつないだブロックの大きさや形が、? のブロックと合わなくなります`,
+      () => `${others}は ${only}です。? に □ を置くと A とつながります。${grown}`,
+      () => `${others}は ${only}です。${tell(grownWhy[0], `? を通らずに A を ${joinedTo(fitting[0], names)}`, names)}`,
     ];
-    return { pointers, reasons, guide: checking, message: `${grows}${misfit}${messages[told]()}` };
+    const concreteRuled = concrete(ruledWhy) ? ruledWhy : [];
+    const targets = changes.length === 1 ? [changes[0].index] : [];
+    const fills =
+      comparedFills(concreteRuled, (i) => [...piece, ...ruled[i].cells]).length > 0
+        ? comparedFills(concreteRuled, (i) => [...piece, ...ruled[i].cells])
+        : told >= 3 && concrete(grownWhy)
+          ? comparedFills(grownWhy, (i) => [...piece, ...(told === 3 ? targets : []), ...fitting[i].cells])
+          : [];
+    const message = `${grows}${misfits}${messages[told]()}${fills.length > 0 ? `。${FILLS}` : ""}`;
+    const reasons = [...fills, ...places.highlights()];
+    const labels = [...new Set(places.highlights().map((h) => h.label!))];
+    const reached = listed(labels.slice(1, 1 + fittingNames.length + ruledNames.length));
+    const compared = labels.slice(1 + fittingNames.length + ruledNames.length);
+    const guide =
+      `まだ矢印のマスを含まないブロック A を${reached ? ` ${reached} ` : "矢印のマス"}までつないだとき、できるブロックの大きさや形が同じ矢印の上のほかのブロックと合うか` +
+      `${compared.length > 0 ? `、${comparing(compared)}` : ""}確かめて、? がどうなるか考えてみましょう`;
+    return { pointers, reasons, guide, message };
   },
 );
 

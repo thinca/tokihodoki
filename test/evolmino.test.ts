@@ -78,7 +78,25 @@ describe("evolmino rules", () => {
 
   it("finds squares off the arrows that no arrow cell can take in step with its arrow", () => {
     const { problem, state } = evolminoExample(["....o", "x....", "ox.xx", "x.x.x", "....."], ROW, []);
-    expect(evolmino.findContradiction(problem, state)?.message).toBe("どの矢印のマスまで広げても、矢印の上のほかのブロックと大きさや形が合わなくなるブロックがあります。");
+    expect(evolmino.findContradiction(problem, state)?.message).toBe(
+      "! のブロックは、矢印のマスを含むまで広がるので、矢印のマス A とつながります。" +
+        "A とつないだブロックは B のすぐ次のブロックになり、B よりちょうど 1 マスだけ大きくなるはずです。しかし、A とつないだブロックは 5〜10 マス、B は 1 マスです。",
+    );
+  });
+});
+
+describe("evolmino room for a shape", () => {
+  const contradiction = (rows: string[]) => {
+    const { problem, state } = evolminoExample(rows, [rows[2].split("").map((_, c): [number, number] => [2, c])], []);
+    return evolmino.findContradiction(problem, state)?.message;
+  };
+
+  it("is told by the rows a block spans against the height of a later block's room", () => {
+    expect(contradiction(["oxxxx", ".xxxx", "oxoxx", "x....", "xxxxx"])).toContain("A とつないだブロックは少なくとも縦に 3 マス分の高さがありますが、後にあるブロック B が広がれるマス C の高さは 2 マス分しかありません。");
+  });
+
+  it("is told by the columns a block spans against the width of a later block's room", () => {
+    expect(contradiction(["xxxx.xx", "..ox.xx", "oxxxoxx", "xxxx..x", "xxxx.xx"])).toContain("A とつないだブロックは少なくとも横に 3 マス分の幅がありますが、後にあるブロック B が広がれるマス C の幅は 2 マス分しかありません。");
   });
 });
 
@@ -219,4 +237,5 @@ describe("evolmino techniques", () => {
   it("copies the squares of two blocks one after the other onto each other where only one move lays them together", () => {
     expect(deduce("evolmino.overlay", ["####.##", "oo.#..#", ".o.#.o#", ".oxxxo."], [[[3, 1], [3, 2], [3, 3], [3, 4], [3, 5]]])).toEqual(["####.##", "oox#oo#", ".ox#.o#", "xoxxxo."]);
   });
+
 });

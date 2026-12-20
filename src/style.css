@@ -1316,6 +1316,19 @@ svg.hypothetical .answer {
   stroke-linecap: square;
 }
 
+.hl-fill {
+  stroke: none;
+  pointer-events: none;
+}
+
+.hl-shape {
+  fill: rgba(250, 204, 21, 0.5);
+}
+
+.hl-room {
+  fill: rgba(14, 165, 233, 0.22);
+}
+
 .hl-sweep {
   stroke: var(--hint);
   stroke-width: 18;

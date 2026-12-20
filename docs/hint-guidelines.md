@@ -42,6 +42,10 @@ The reason a hint gives must be true as stated, not just lead to the right concl
   - Name each pair with a label, say why it is a pair, and say what follows from it, step by step.
 - Do not jump to a conclusion the player cannot reproduce.
   Bad: 「4 手目: ここが白マスになります」 with no visible reason.
+- Tell a reason so that the player can check it on the board: which places are compared, and by how many cells or which shape they fail.
+  Bad: 「つないだブロックの大きさや形が、ほかのブロックと合わなくなります」, which names neither the other block nor whether its size or its shape is at odds.
+  Instead: 「A を C につないだブロックは 5 マス以上になるので、後にあるブロック D は 6 マス以上になるはずです。しかし、D は広がっても 5 マスまでです」.
+  That a shape has no room somewhere is told by a measure seen at a glance, not as a bare 「収まりません」, which asks the player to try every place: 「少なくとも縦に 3 マス分の高さがありますが、D が広がれるマス E の高さは 2 マス分しかありません」.
 
 ### Name a technique only where it applies
 
@@ -173,6 +177,8 @@ The reason a hint gives must be true as stated, not just lead to the right concl
 - Mark the board with frames and labels, not colors.
   The board already uses colors for its own states (shaded, decided, trial).
   A hint must not change colors elsewhere while it highlights.
+- Where a hint compares a shape with the room it would have to lie in, fill the two in colors of their own, used for nothing else, and say which is which.
+  Frames around both run into each other, while two fills show at a glance that the shape goes nowhere in the room.
 - A light band along a row or column may lead the eye from a reason to what it rules out, where the rule is "the same in a line", as in sudoku.
   Keep it lighter than the frames, so that it does not read as a place to look at.
 - Show what a hint decides lightly before it is applied, keeping the board's own colors.

@@ -4,13 +4,17 @@ import type { SvgBuilder } from "./svg.ts";
 
 /**
  * Hints mark the board with frames and labels rather than fills, so that they do not mix with
- * the colors of the board itself (shaded, decided or trial cells). Errors keep their fill.
+ * the colors of the board itself (shaded, decided or trial cells). Errors keep their fill, and a
+ * shape compared with a room is told from it by fills of their own, as frames around both run
+ * into each other.
  */
 export function drawHighlights(svg: SvgBuilder, geometry: BoardGeometry, highlights: Highlight[]): void {
   const { grid } = geometry;
   const errors = highlights.filter((h) => h.role === "error");
   const focus = highlights.filter((h) => h.role === "focus");
-  const marks = highlights.filter((h) => h.role !== "error" && h.role !== "focus" && h.role !== "derived" && h.role !== "sweep");
+  const fills = highlights.filter((h) => h.role === "shape" || h.role === "room");
+  const marks = highlights.filter((h) => h.role !== "error" && h.role !== "focus" && h.role !== "derived" && h.role !== "sweep" && !fills.includes(h));
+  drawFills(svg, grid, fills);
   drawSweeps(svg, grid, highlights.filter((h) => h.role === "sweep"));
   drawErrors(svg, geometry, errors);
   if (focus.length > 0) drawFocusFrame(svg, geometry, focus);
@@ -44,6 +48,19 @@ export function drawHighlights(svg: SvgBuilder, geometry: BoardGeometry, highlig
       placed.push(free);
       svg.circle(free[0], free[1], 0.2, { class: "hl-label" });
       svg.text(free[0], free[1], label, { class: "hl-label-text" });
+    }
+  });
+}
+
+/** The room first, so that a shape lying in it shows over it. */
+function drawFills(svg: SvgBuilder, grid: Grid, highlights: Highlight[]): void {
+  svg.group("highlight-fills", () => {
+    for (const role of ["room", "shape"] as const) {
+      for (const h of highlights) {
+        if (h.role !== role || h.kind !== "cell") continue;
+        const { r, c } = grid.cellPosition(h.index);
+        svg.rect(c, r, 1, 1, { class: `hl-fill hl-${role}` });
+      }
     }
   });
 }
