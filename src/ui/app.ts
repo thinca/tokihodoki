@@ -995,6 +995,7 @@ export class App {
   private applyChanges(changes: Change[]): void {
     const session = this.session!;
     const { def, problem, history } = session;
+    if (this.locked) return;
     const editable = changes.filter((ch) => def.isEditable(problem, ch.layer, ch.index));
     const implied = def.impliedChanges?.(problem, history.state, editable) ?? [];
     if (!history.apply(editable, !this.gestureStarted, implied)) return;
@@ -1033,17 +1034,24 @@ export class App {
   }
 
   private undo(): void {
+    if (this.locked) return;
     if (this.session?.history.undo()) this.onHistoryMoved();
   }
 
   private redo(): void {
+    if (this.locked) return;
     if (this.session?.history.redo()) this.onHistoryMoved();
   }
 
   private trialAction(action: (history: PlayHistory) => void): void {
-    if (!this.session) return;
+    if (!this.session || this.locked) return;
     action(this.session.history);
     this.onHistoryMoved();
+  }
+
+  /** A solved board stays as it was solved, so that its record ends there; 最初から starts over. */
+  private get locked(): boolean {
+    return !!this.session?.solved && this.session.history.trialDepth === 0;
   }
 
   private onHistoryMoved(): void {
@@ -1074,11 +1082,7 @@ export class App {
   }
 
   private solvedNotice(): { message: string; highlights: Highlight[]; success: boolean } {
-    const time = formatDuration(this.session!.timer.elapsedMs(performance.now()));
-    const message =
-      this.session!.history.trialDepth > 0
-        ? `正解です！仮置きを確定すると完成です。（${time}）`
-        : `正解です！おめでとうございます。クリアタイムは ${time} です。`;
+    const message = this.session!.history.trialDepth > 0 ? "正解です！仮置きを確定すると完成です。" : "正解です！";
     return { message, highlights: [], success: true };
   }
 
@@ -1339,7 +1343,7 @@ export class App {
     const cell = session?.cursor ?? null;
     if (!session?.def.input.panel || cell === null || this.replaying) return;
     if (this.inputMode === "cycle" && !this.inputContext().notes) return;
-    if (!session.def.isEditable(session.problem, "cells", cell)) return;
+    if (this.locked || !session.def.isEditable(session.problem, "cells", cell)) return;
     this.cellPanel = cell;
     this.renderCellPanel();
   }
@@ -1580,8 +1584,9 @@ export class App {
     document.body.classList.toggle("solved", session.solved);
     if (panelOpen && !this.notice?.success && !panelWasOpen && NARROW_SCREEN.matches && !document.body.classList.contains("board-fits")) $("board").scrollIntoView({ block: "start", behavior: "smooth" });
     const { history } = session;
-    ($("btn-undo") as HTMLButtonElement).disabled = !history.canUndo;
-    ($("btn-redo") as HTMLButtonElement).disabled = !history.canRedo;
+    ($("btn-undo") as HTMLButtonElement).disabled = this.locked || !history.canUndo;
+    ($("btn-redo") as HTMLButtonElement).disabled = this.locked || !history.canRedo;
+    ($("btn-trial") as HTMLButtonElement).disabled = this.locked;
     ($("btn-reset") as HTMLButtonElement).disabled = history.trialDepth > 0;
     this.renderTrialControls(history);
     const action = this.hintAction(view);
