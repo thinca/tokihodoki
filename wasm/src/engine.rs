@@ -265,12 +265,16 @@ fn nested_max_difficulty<P: Puzzle>(p: &P) -> u32 {
     difficulties[(difficulties.len() - 1) / 2]
 }
 
-/// `nestedStep` of the engine: the conclusion of the shortest assumption inside another.
+/// `nestedStep` of the engine: the conclusion of the shortest assumption inside another, the
+/// first of them in the order of the candidates.
 pub fn nested_step<P: Puzzle>(p: &P, s: &State) -> Option<Assessment> {
     let max_difficulty = nested_max_difficulty(p);
     let mut best: Option<Assessment> = None;
     for candidate in p.candidates(s) {
         let max = best.as_ref().map_or(NESTED_MAX_STEPS, |b| b.steps - 1);
+        if max < 0 {
+            break;
+        }
         if let Some(inner) = try_assumption(p, s, &candidate, max, false, max_difficulty) {
             best = Some(inner);
         }

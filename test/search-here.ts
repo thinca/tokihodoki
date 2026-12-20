@@ -20,6 +20,7 @@ export function searchedHere<P extends Problem>(def: PuzzleDefinition<P>): Puzzl
         const maxDifficulty = difficulties[Math.floor((difficulties.length - 1) / 2)];
         let best: Assessment | null = null;
         for (const candidate of here.assumptionCandidates(problem, state)) {
+          if (best?.steps === 0) break;
           best = tryAssumption(here, problem, state, candidate, best ? best.steps - 1 : NESTED_MAX_STEPS, false, maxDifficulty) ?? best;
         }
         return best;

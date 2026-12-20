@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { assessAssumption, followAssessment } from "../src/core/engine.ts";
-import type { BoardState, Deduction, Problem, PuzzleDefinition } from "../src/core/types.ts";
+import { type BoardState, type Deduction, type Problem, type PuzzleDefinition } from "../src/core/types.ts";
 import { searchedHere } from "./search-here.ts";
 
 it("follows an assumption that ends at a deduction against an element decided already", () => {
