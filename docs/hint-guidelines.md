@@ -46,6 +46,8 @@ The reason a hint gives must be true as stated, not just lead to the right concl
   Bad: 「つないだブロックの大きさや形が、ほかのブロックと合わなくなります」, which names neither the other block nor whether its size or its shape is at odds.
   Instead: 「A を C につないだブロックは 5 マス以上になるので、後にあるブロック D は 6 マス以上になるはずです。しかし、D は広がっても 5 マスまでです」.
   That a shape has no room somewhere is told by a measure seen at a glance, not as a bare 「収まりません」, which asks the player to try every place: 「少なくとも縦に 3 マス分の高さがありますが、D が広がれるマス E の高さは 2 マス分しかありません」.
+- A step concluded from assuming further inside an assumption tells the rule that further assumption breaks, and where.
+  Bad: 「A をさらに「□」と仮定すると、すぐに矛盾が見つかるので、…」 with no word of the contradiction.
 
 ### Name a technique only where it applies
 

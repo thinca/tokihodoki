@@ -97,6 +97,11 @@ export interface Deduction {
    */
   assumed?: Change;
   /**
+   * For such a step, how that other value breaks: the techniques of the deductions followed from
+   * it, in order, and the contradiction they reach, so that the hint tells why it is ruled out.
+   */
+  refuted?: { techniqueIds: string[]; contradiction: Contradiction };
+  /**
    * For a deduction ruling out a value by that value breaking a rule, the value. Where easier
    * techniques lead from it to the contradiction, the hint assumes it and follows them instead, as
    * a player follows steps on the board more easily than a sentence telling why it breaks.

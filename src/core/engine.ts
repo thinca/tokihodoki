@@ -353,7 +353,7 @@ const NESTED_MAX_STEPS = 30;
  */
 function nestedStep<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState): Deduction | null {
   const found = def.native.nestedStep(problem, state);
-  return found && stepOfNested(def, found);
+  return found && stepOfNested(def, problem, state, found);
 }
 
 /** The hardest techniques an assumption inside another follows: the easier half, as a player reads them quickly. */
@@ -362,7 +362,7 @@ function nestedMaxDifficulty<P extends Problem>(def: PuzzleDefinition<P>): numbe
   return difficulties[Math.floor((difficulties.length - 1) / 2)];
 }
 
-function stepOfNested<P extends Problem>(def: PuzzleDefinition<P>, inner: Assessment): Deduction {
+function stepOfNested<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, inner: Assessment): Deduction {
   const { assumption, conclusion } = inner;
   const value = (ch: Change) => `「${def.describeValue(ch.layer, ch.value)}」`;
   const counted = inner.steps > 0 ? `${inner.steps} 手で` : "すぐに";
@@ -371,9 +371,23 @@ function stepOfNested<P extends Problem>(def: PuzzleDefinition<P>, inner: Assess
     reasons: [],
     changes: conclusion,
     assumed: assumption,
+    refuted: refutationOf(def, problem, state, inner),
     guide: `? をさらに${value(assumption)}と仮定して、矛盾が見つかるか考えてみましょう`,
     message: `? をさらに${value(assumption)}と仮定すると、${counted}矛盾が見つかるので、? は${value(conclusion[0])}に決まります`,
   };
+}
+
+/**
+ * How the value assumed inside an assumption breaks, following it again with its deductions told.
+ * None for a deduction against an element decided already, which is told by that deduction's own
+ * places rather than by a rule the board breaks.
+ */
+function refutationOf<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, inner: Assessment): Deduction["refuted"] {
+  const assumed = cloneState(state);
+  assumed[inner.assumption.layer][inner.assumption.index] = inner.assumption.value;
+  const result = propagate(def, problem, assumed, { maxSteps: inner.steps + 1, maxDifficulty: nestedMaxDifficulty(def) });
+  const contradiction = result.steps.length === inner.steps ? def.findContradiction(problem, result.state) : null;
+  return contradiction ? { techniqueIds: result.steps.map((step) => step.techniqueId), contradiction } : undefined;
 }
 
 /** The id of the steps concluded from an assumption inside another, which no technique finds. */
@@ -499,7 +513,7 @@ function rederive<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state
   if (step.assumed) {
     const { layer, index, value } = step.assumed;
     const inner = assessAssumption(def, problem, state, { layer, index, values: [value, pending[0].value] }, NESTED_MAX_STEPS, false, nestedMaxDifficulty(def));
-    return inner && inner.conclusion[0].value === pending[0].value ? stepOfNested(def, inner) : null;
+    return inner && inner.conclusion[0].value === pending[0].value ? stepOfNested(def, problem, state, inner) : null;
   }
   const key = (ch: Change) => `${ch.layer}:${ch.index}:${ch.value}`;
   const own = def.techniques.find((t) => t.id === step.techniqueId);
@@ -604,7 +618,7 @@ function withObviousSteps<P extends Problem>(def: PuzzleDefinition<P>, problem: 
     const last = kept.at(-1);
     // Found again on fewer steps before it, a step may tell all of what the next one puts, as a
     // bridge it put one of where it was found that now has to take two.
-    if (last && last.techniqueId === again.techniqueId && last.message === again.message) kept[kept.length - 1] = { ...last, changes: [...last.changes, ...again.changes] };
+    if (last && !again.assumed && last.techniqueId === again.techniqueId && last.message === again.message) kept[kept.length - 1] = { ...last, changes: [...last.changes, ...again.changes] };
     else kept.push(again);
     broken = def.findContradiction(problem, board);
     follow(again.changes);

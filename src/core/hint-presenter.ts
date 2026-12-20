@@ -139,6 +139,37 @@ function placeOf(h: Highlight): string {
   return `${h.kind}:${h.index}`;
 }
 
+/**
+ * How the value a step assumes further breaks, told after the step: the techniques followed from
+ * it and the contradiction they reach. Its places are shown as reasons of the step, lettered apart
+ * from what the step shows, as `!` marks the contradiction the whole assumption ends in.
+ */
+function tellRefuted(def: PuzzleDefinition<Problem>, step: Deduction, letter: string, shownWith: Highlight[]): { text: (string | TechniqueRef)[]; highlights: Highlight[] } | null {
+  if (!step.refuted || !step.assumed) return null;
+  const { techniqueIds } = step.refuted;
+  const contradiction = relabelApart(step.refuted.contradiction, shownWith);
+  const labelAt = new Map(shownWith.flatMap((h): [string, string][] => (h.label ? [[placeOf(h), h.label]] : [])));
+  const taken = new Set([...shownWith, ...contradiction.highlights].flatMap((h) => (h.label ? [h.label] : [])));
+  let code = "A".charCodeAt(0);
+  while (taken.has(String.fromCharCode(code))) code++;
+  const free = String.fromCharCode(code);
+  const marksItself = contradiction.highlights.some((h) => h.label === CONTRADICTION_LABEL);
+  const errors = contradiction.highlights.some((h) => h.label) ? [] : contradiction.highlights.filter((h) => h.role === "error");
+  const marked = errors.find((h) => !labelAt.has(placeOf(h)));
+  // A contradiction lying only where the step is already labeled is pointed at by that label.
+  const mark = marksItself || marked ? free : errors.map((h) => labelAt.get(placeOf(h))).find((l) => l === letter);
+  const message = replaceLabel(contradiction.message, CONTRADICTION_LABEL, () => free);
+  const pointed = mark && message === contradiction.message ? `（盤面の ${mark}）` : "";
+  const techniques = [...new Set(techniqueIds)].flatMap((id) => def.techniques.find((t) => t.id === id) ?? []);
+  return {
+    text: [
+      ...(techniques.length > 0 ? [`矛盾までの ${techniqueIds.length} 手は、`, ...techniques.flatMap((t, i) => [...(i > 0 ? ["、"] : []), ...named(t)]), "で進めます。"] : []),
+      `${letter} が${describe(def, step.assumed.layer, step.assumed.value)}のときの矛盾${pointed}: ${message}`,
+    ],
+    highlights: contradiction.highlights.map((h) => ({ ...h, role: "reason" as const, ...(h === marked || h.label === CONTRADICTION_LABEL ? { label: free } : {}) })),
+  };
+}
+
 function replaceLabel(message: string, label: string, by: (label: string) => string, once = false): string {
   return message.replace(new RegExp(`(?<![A-Za-z])${label.replace(/[?!]/, "\\$&")}(?![A-Za-z])`, once ? "" : "g"), by);
 }
@@ -413,9 +444,10 @@ export function presentHint(
       const finished = shown === total;
       const paragraphs: HintText[] = [`${ASSUMPTION_LABEL} を${describe(def, assumption.layer, assumption.value)}と仮定した場合の盤面です。`];
       const lastStep = last && nameAssumed({ message: last.message, highlights: last.reasons }, assumed);
-      const lastReasons = lastStep?.highlights ?? [];
       const lettered = last && lastStep && letterTargets(def, last, lastStep);
       let lastTargets = lettered?.targets ?? [];
+      const refuted = last && lettered ? tellRefuted(def, last, lettered.letter, [...lastTargets, ...assumed]) : null;
+      const lastReasons = [...(lastStep?.highlights ?? []), ...(refuted?.highlights ?? [])];
       const contradiction = relabelApart(nameAssumed(hypothesis.contradiction, assumed), [...lastReasons, ...lastTargets]);
       let lastMessage = lettered?.message ?? "";
       // A place the step decides that the contradiction names by a letter of its own is told by
@@ -430,7 +462,7 @@ export function presentHint(
         }
       }
       const lastTechnique = last && techniqueOf(def, last);
-      if (last) paragraphs.push([`${played} 手目`, ...(lastTechnique ? ["（", ...named(lastTechnique), "）"] : []), `: ${lastMessage}。`]);
+      if (last) paragraphs.push([`${played} 手目`, ...(lastTechnique ? ["（", ...named(lastTechnique), "）"] : []), `: ${lastMessage}。`, ...(refuted?.text ?? [])]);
       const marked = marksError(contradiction.highlights);
       if (reached && (cases.length === 0 || shownCase)) paragraphs.push(`矛盾${marked && !shownCase ? `（盤面の ${CONTRADICTION_LABEL}）` : ""}: ${contradiction.message}`);
       // Ways of placing something are numbered, while cases that each tell their own value are not.
@@ -448,7 +480,7 @@ export function presentHint(
         highlights: [...lastReasons, ...lastTargets, ...assumed, ...contradictionHighlights],
         hypotheticalState: board,
         applicable: finished ? conclusion : undefined,
-        techniqueIds: [...new Set(steps.slice(0, played).map((s) => s.techniqueId))],
+        techniqueIds: [...new Set(steps.slice(0, played).flatMap((s) => [s.techniqueId, ...(s.refuted?.techniqueIds ?? [])]))],
         steps: { current: shown, total },
         stepLabel: shown < steps.length ? "次の手" : ways ? "次の置き方" : "次の場合",
       };
