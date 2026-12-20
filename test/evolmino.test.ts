@@ -247,3 +247,38 @@ describe("evolmino techniques", () => {
     expect(deduce("evolmino.no-fit", ["xxxx..x", "xxxx.xx", "ox.xoxx", "o.xxxxx", "..xxxxx"], arrow)).toEqual(["xxxx..x", "xxxx.xx", "ox.xoxx", "oxxxxxx", "..xxxxx"]);
   });
 });
+
+describe("evolmino hints", () => {
+  it("tell a case by the room the block it supposes leaves the later block, too small to outgrow it", () => {
+    const { problem, state } = evolminoExample(["......", ".#....", "o#oxo#", "######"], [[[2, 2], [2, 3], [2, 4]]], []);
+    const at = (r: number, c: number) => problem.grid.cell(r, c);
+    const contradiction = evolmino.findContradiction(problem, state)!;
+    expect(contradiction.message).toContain("A とつないだブロックは、ケース 1 で確かめたとおり、どうつないでも、後にあるブロック B が必要な大きさまで広がれません。");
+    const [first] = contradiction.reasonCases!;
+    // The block has to go around by the top row, which cuts the later block off from the cells left of it.
+    expect(first.message).toBe(
+      "! のブロックを A とつなぐとき、ひとつながりのブロックにするには、盤面に □ を置いたマスをすべて通るしかありません。" +
+        "そうしてできるブロックは黄色の 7 マスを含むので、矢印でそれより後にあるブロック B は 8 マス以上になるはずですが、" +
+        "B は、そうしてできるブロックの □ の隣のマスを通れないので、広がれるのは水色で塗ったマスだけで、広がっても 5 マスまでです",
+    );
+    const filled = (role: string) => first.highlights.filter((h) => h.role === role).map((h) => h.index).sort((a, b) => a - b);
+    expect(filled("room")).toEqual([at(0, 4), at(0, 5), at(1, 4), at(1, 5), at(2, 4)]);
+    expect(filled("shape")).toEqual([at(0, 0), at(0, 1), at(0, 2), at(1, 0), at(1, 2), at(2, 0), at(2, 2)]);
+  });
+
+  it("tell a case by a measure of the room the block it supposes leaves the later block, where that is large enough", () => {
+    const { problem, state } = evolminoExample(["........", ".#......", "o#oxo###", "########"], [[[2, 2], [2, 3], [2, 4]]], []);
+    const at = (r: number, c: number) => problem.grid.cell(r, c);
+    const technique = evolminoTechniques.find((t) => t.id === "evolmino.fitting-anchor")!;
+    const [deduction] = technique.find(problem, state);
+    expect(deduction.message).toContain("A を C につないだブロックの形は、ケース 1 で確かめたとおり、どうつないでも、後にあるブロック B が広がれるマス D に収まりません。");
+    const [only] = deduction.reasonCases!;
+    expect(only.message).toContain(
+      "後にあるブロック B は、そうしてできるブロックの □ の隣のマスを通れないので、広がれるのは D のうち水色で塗ったマスだけです。" +
+        "そうしてできるブロックは少なくとも縦に 3 マス分の高さがあり、水色のマスの高さもちょうど 3 マス分なので、上下にずらして重ねることはできません。" +
+        "そのまま重ねると、いちばん下の行に □ が 2 つ以上入りますが、水色のマスのいちばん下の行には 1 マスしかありません",
+    );
+    const room = only.highlights.filter((h) => h.role === "room").map((h) => h.index).sort((a, b) => a - b);
+    expect(room).toEqual([at(0, 4), at(0, 5), at(0, 6), at(0, 7), at(1, 4), at(1, 5), at(1, 6), at(1, 7), at(2, 4)]);
+  });
+});

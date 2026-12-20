@@ -46,6 +46,23 @@ The reason a hint gives must be true as stated, not just lead to the right concl
   Bad: 「つないだブロックの大きさや形が、ほかのブロックと合わなくなります」, which names neither the other block nor whether its size or its shape is at odds.
   Instead: 「A を C につないだブロックは 5 マス以上になるので、後にあるブロック D は 6 マス以上になるはずです。しかし、D は広がっても 5 マスまでです」.
   That a shape has no room somewhere is told by a measure seen at a glance, not as a bare 「収まりません」, which asks the player to try every place: 「少なくとも縦に 3 マス分の高さがありますが、D が広がれるマス E の高さは 2 マス分しかありません」.
+- A reason that holds whichever way something goes is told by a few cases that cover every way, each with a measure of its own (`reasonCases`).
+  Bad: 「A を C につないだブロックの形は、どうつないでも、後にあるブロック D が広がれるマス E に収まりません」, which leaves the player to try every way to join them.
+  Split the ways by a cell beside the block that it takes or leaves out, put each case on the board with the cells it then has to pass, and tell the measure that case fails by: 「点線で囲んだマスを通らない場合を考えます。その場合、ひとつながりのブロックにするには、盤面に □ を置いたマスをすべて通るしかありません。…いちばん下の行に □ が 2 つ以上入りますが、… E のいちばん下の行には 1 マスしかありません」. Call the cells a case is about by the dotted frame around them, as the labeled cells of the same view are framed too.
+  The hint shows the cases one after another before the reason, as a step of an assumption too, and the reason then refers to them: 「ケース 1〜2 で確かめたとおり、…」.
+  A case takes into account what it supposes: the cells its block passes are of that block, so that another block spreads neither over them nor beside them, nor past them.
+  Bad: a case of a block going up from C, measured against all the cells D might spread over, most of which that very block has cut off.
+  Instead, fill only the cells still left to the other block and tell by them: 「D は、そうしてできるブロックの □ の隣のマスを通れないので、広がれるのは E のうち水色で塗ったマスだけで、広がっても 4 マスまでです」.
+- A count of cells is told by the cells it counts, shown on the board.
+  Bad: 「そうしてできるブロックは 9 マス以上になる」 on a board that fills 3 cells of the block.
+  Instead, fill a shortest way joining them in a lighter color and count it: 「黄色の 3 マスをつなぐのに、薄い黄色で示したように最短でもあと 6 マスが必要なので、9 マス以上になります」.
+  What follows from the count goes in a sentence of its own: 「すると、矢印でそれより後にあるブロック C は 10 マス以上になるはずですが、…広がっても 4 マスまでです」.
+- Among the reasons that hold, tell the one checked most easily: a count of cells before a shape, and of shapes a height or a width, then cells on end, then how many cells lie in a row or a column, then two cells apart, then a run of cells laid over each place of the room that holds one.
+  Bad: 「あるマスと、そこから上に 1 マス・右に 4 マスずれたマスを含みますが、…」 where the other block is simply too small: 「D は広がっても 4 マスまでです」.
+- Name the cells a reason speaks of.
+  Bad: 「あるマスと、そこから上に 2 マス・右に 4 マスずれたマスを含みます」, which leaves the player to find the two cells.
+  Instead: 「G と C を含みます。C は G から上に 2 マス・右に 4 マスずれたマスです」.
+  Where no few cases cover every way, the bare claim stays, without fills.
 - A step concluded from assuming further inside an assumption tells the rule that further assumption breaks, and where.
   Bad: 「A をさらに「□」と仮定すると、すぐに矛盾が見つかるので、…」 with no word of the contradiction.
 
@@ -181,6 +198,7 @@ The reason a hint gives must be true as stated, not just lead to the right concl
   The board already uses colors for its own states (shaded, decided, trial).
   A hint must not change colors elsewhere while it highlights.
 - Where a hint compares a shape with the room it would have to lie in, fill the two in colors of their own, used for nothing else, and say which is which.
+  Cells counted with the shape that are only one way of several to join it are filled lighter than the shape.
   Frames around both run into each other, while two fills show at a glance that the shape goes nowhere in the room.
 - A light band along a row or column may lead the eye from a reason to what it rules out, where the rule is "the same in a line", as in sudoku.
   Keep it lighter than the frames, so that it does not read as a place to look at.

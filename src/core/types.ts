@@ -41,6 +41,8 @@ export type HighlightRole =
   | "shape"
   /** Cells of that room. */
   | "room"
+  /** Cells of a shortest way joining the cells of such a shape, one of several alike, filled lighter than the shape. */
+  | "way"
   | "error";
 
 export interface Highlight {

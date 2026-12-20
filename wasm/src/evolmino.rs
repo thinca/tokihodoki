@@ -392,25 +392,56 @@ enum Unfit {
 
 /// Why a candidate's block cannot take further cells, as the facts tell it: how it is told, its
 /// numbers, the other block it is told by, and for `NO_ROOM` the cells the later of the two may
-/// spread over.
+/// spread over, with the cells its measure speaks of. A refusal a hint tells (`told`) has the cases
+/// telling it too, where it holds whichever way the block holds the cells in one piece.
 /// - `TOO_LARGE`: the fewest cells of the block taking them, the most cells the block may have.
 /// - `OUTGROWN`: whether the other block comes after, the blocks placed between them, the fewest
 ///   cells of the earlier and the most of the later, each keeping off the other.
 /// - `NO_ROOM`: whether the other block comes after, whether the block was tried in every way it
 ///   may hold the cells in one piece, then the measure by which the room of the later does not
 ///   hold the earlier, counted from 1, with its numbers, as `Yardstick`, or 0 when none tells it.
+///   Tried in every way, it is told by the measures of its cases.
 /// - `NOT_NEXT_SIZE`: whether the other block, right beside it on the arrow, comes after, the
 ///   fewest and the most cells of the block, and of the other.
-/// - `NOT_NEXT_SHAPE`: whether the other block, right beside it on the arrow, comes after.
+/// - `NOT_NEXT_SHAPE`: whether the other block, right beside it on the arrow, comes after. Told
+///   by cases, their measures are of the room of the earlier of the two, given as the room.
 /// - `NO_PARTNER`: no cell of the arrow holds a block going right before or right after it.
 /// - `UNTOLD`: no one reason tells it.
 #[derive(Clone)]
 struct Refusal {
     kind: i32,
-    numbers: [i64; 5],
+    numbers: [i64; 7],
     other: Vec<usize>,
     room: Vec<usize>,
+    marks: Vec<usize>,
+    cases: Vec<Case>,
 }
+
+/// One of the cases that together cover every way a block may hold its supposed cells in one
+/// piece: the cells beside them it takes and those it leaves out, the cells it then surely holds,
+/// as it is in one piece no other way, how many of those it neither was supposed to hold nor
+/// takes, and what tells that it cannot be.
+#[derive(Clone)]
+struct Case {
+    taken: Vec<usize>,
+    left: Vec<usize>,
+    held: Vec<usize>,
+    forced: usize,
+    told: Told,
+}
+
+/// What tells that a block surely holding some cells cannot be: a measure, the room it is of when
+/// not that of the refusal, as the cells held leave the other block less of it, the cells
+/// the measure speaks of, and for a count of cells beyond those held, a shortest way that takes them.
+#[derive(Clone)]
+struct Told {
+    yardstick: Yardstick,
+    room: Vec<usize>,
+    marks: Vec<usize>,
+    way: Vec<usize>,
+}
+
+type Measure<'a> = &'a dyn Fn(&[usize], &[usize]) -> Option<Told>;
 
 const TOO_LARGE: i32 = 0;
 const OUTGROWN: i32 = 1;
@@ -421,11 +452,30 @@ const NO_PARTNER: i32 = 5;
 const UNTOLD: i32 = 6;
 
 impl Refusal {
-    /// As a row of the facts: how it is told, its five numbers, how many cells the other block
-    /// has, those cells, then the cells of the room.
+    /// As a row of the facts: how it is told, its seven numbers, how many cells the other block,
+    /// the room and the cells its measure speaks of have and how many cases there are, those
+    /// cells, then per case how many cells it takes, leaves out, holds and is forced to hold and
+    /// how many its own room, the cells its measure speaks of and its way have, its measure with
+    /// its four numbers, and those cells.
     fn row(&self) -> Vec<i32> {
-        let cells = self.other.iter().chain(&self.room).map(|&c| c as i32);
-        std::iter::once(self.kind).chain(self.numbers.iter().map(|&n| n as i32)).chain([self.other.len() as i32]).chain(cells).collect()
+        let mut row = vec![self.kind];
+        row.extend(self.numbers.iter().map(|&n| n as i32));
+        row.extend([self.other.len(), self.room.len(), self.marks.len(), self.cases.len()].map(|n| n as i32));
+        row.extend(ints(&self.other));
+        row.extend(ints(&self.room));
+        row.extend(ints(&self.marks));
+        for case in &self.cases {
+            let told = &case.told;
+            row.extend([case.taken.len(), case.left.len(), case.held.len(), case.forced, told.room.len(), told.marks.len(), told.way.len()].map(|n| n as i32));
+            row.extend(told.yardstick.iter().map(|&n| n as i32));
+            row.extend(ints(&case.taken));
+            row.extend(ints(&case.left));
+            row.extend(ints(&case.held));
+            row.extend(ints(&told.room));
+            row.extend(ints(&told.marks));
+            row.extend(ints(&told.way));
+        }
+        row
     }
 
     fn same(&self, other: &Refusal) -> bool {
@@ -437,13 +487,18 @@ impl Refusal {
 /// as the facts tell it: the measure, then its numbers.
 /// - `ROWS`, `COLUMNS`: how many rows or columns the cells span, and the room.
 /// - `ROW_RUN`, `COLUMN_RUN`: how many of the cells lie in a row or column on end, and the most of the room.
-/// - `APART`: how many rows and columns apart two of the cells lie, as no two cells of the room do.
+/// - `APART`: how many rows and columns apart two of the cells lie, as no two cells of the room
+///   do, and whether the one further right lies lower (1) or higher (-1) when they share no line.
+///   It speaks of those two cells, the one further left, or the upper of a column, first.
 /// - `ROW_RUN_PLACED`, `COLUMN_RUN_PLACED`: how many of the cells lie on end, and in how few
 ///   places the room holds as many, none of which holds the rest.
 /// - `ROW_RUN_BESIDE`, `COLUMN_RUN_BESIDE`: how many of the cells lie on end, and how many rows
 ///   below or columns right of them (above or left when negative) another of the cells lies,
 ///   where the room has no cell beside any of its stretches that long.
-type Yardstick = [i64; 3];
+/// - `ROW_COUNT`, `COLUMN_COUNT`: the cells span as many rows or columns as the room, so that they
+///   lie over it in those; then which of them from the top or the left, how many of the cells lie
+///   in it, how many cells of the room, and how many rows or columns both span.
+type Yardstick = [i64; 5];
 
 const ROWS: i64 = 0;
 const COLUMNS: i64 = 1;
@@ -454,6 +509,27 @@ const ROW_RUN_PLACED: i64 = 5;
 const COLUMN_RUN_PLACED: i64 = 6;
 const ROW_RUN_BESIDE: i64 = 7;
 const COLUMN_RUN_BESIDE: i64 = 8;
+const ROW_COUNT: i64 = 9;
+const COLUMN_COUNT: i64 = 10;
+
+/// What of the cells of the later of two blocks, one right after the other, the room of the
+/// earlier does not hold once a square is taken away, as the facts tell it after the measures of `Yardstick`.
+/// - `LESS_ONE_ROWS`, `LESS_ONE_COLUMNS`: how many rows or columns the cells span, how many they
+///   still span with any one of them taken away, and the room.
+/// - `LESS_ONE_TOP`, `LESS_ONE_BOTTOM`, `LESS_ONE_LEFT`, `LESS_ONE_RIGHT`: how many of the cells
+///   lie on that side of the room of the later block, past which it cannot spread, and how many
+///   cells the room of the earlier has on that side of it, where the earlier block has a square.
+const LESS_ONE_ROWS: i64 = 11;
+const LESS_ONE_COLUMNS: i64 = 12;
+const LESS_ONE_TOP: i64 = 13;
+const LESS_ONE_BOTTOM: i64 = 14;
+const LESS_ONE_LEFT: i64 = 15;
+const LESS_ONE_RIGHT: i64 = 16;
+
+/// Told of a case after those measures: the later of two blocks cannot outgrow the earlier, which
+/// has at least as many cells as the first number, with as many blocks placed between them as
+/// the second, while the later has at most as many as the third.
+const OUTSIZED: i64 = 17;
 
 /// The cells as rows and columns.
 fn positions(grid: &Grid, cells: &[usize]) -> Vec<(i64, i64)> {
@@ -490,15 +566,17 @@ fn longest_run(at: &[(i64, i64)], along_row: bool) -> (i64, Vec<(i64, i64)>) {
     (longest, starts)
 }
 
-/// The first measure by which the room does not hold the cells of a block moved, or none.
-fn yardstick(grid: &Grid, cells: &[usize], room: &[usize]) -> Option<Yardstick> {
+/// The first measure by which the room does not hold the cells of a block moved, with the cells
+/// it speaks of, or none. The measures come in the order a player checks them most easily:
+/// spans, runs, counts in a line, two cells apart, then stretches laid in the room.
+fn yardstick(grid: &Grid, cells: &[usize], room: &[usize]) -> Option<(Yardstick, Vec<usize>)> {
     let (block, space) = (positions(grid, cells), positions(grid, room));
     let ((rows, columns), (room_rows, room_columns)) = (spans(&block), spans(&space));
     if rows > room_rows {
-        return Some([ROWS, rows, room_rows]);
+        return Some(([ROWS, rows, room_rows, 0, 0], Vec::new()));
     }
     if columns > room_columns {
-        return Some([COLUMNS, columns, room_columns]);
+        return Some(([COLUMNS, columns, room_columns, 0, 0], Vec::new()));
     }
     let runs = [(ROW_RUN, ROW_RUN_PLACED, true), (COLUMN_RUN, COLUMN_RUN_PLACED, false)].map(|(short, placed, along_row)| {
         let (length, _) = longest_run(&block, along_row);
@@ -509,14 +587,28 @@ fn yardstick(grid: &Grid, cells: &[usize], room: &[usize]) -> Option<Yardstick> 
     });
     for (short, _, length, most, _) in runs {
         if length > most {
-            return Some([short, length, most]);
+            return Some(([short, length, most, 0, 0], Vec::new()));
+        }
+    }
+    for (measure, span, room_span, along_row) in [(ROW_COUNT, rows, room_rows, true), (COLUMN_COUNT, columns, room_columns, false)] {
+        if span != room_span || span < 2 {
+            continue;
+        }
+        let line = |p: &(i64, i64)| if along_row { p.0 } else { p.1 };
+        let (top, room_top) = (block.iter().map(line).min().unwrap(), space.iter().map(line).min().unwrap());
+        for k in 0..span {
+            let (held, room_held) = (block.iter().filter(|p| line(p) == top + k).count(), space.iter().filter(|p| line(p) == room_top + k).count());
+            if held > room_held {
+                return Some(([measure, k + 1, held as i64, room_held as i64, span], Vec::new()));
+            }
         }
     }
     for (i, &(r, c)) in block.iter().enumerate() {
-        for &(r2, c2) in &block[i + 1..] {
+        for (j, &(r2, c2)) in block.iter().enumerate().skip(i + 1) {
             let (dr, dc) = (r2 - r, c2 - c);
             if !space.iter().any(|&(x, y)| space.contains(&(x + dr, y + dc))) {
-                return Some([APART, dr.abs(), dc.abs()]);
+                let (from, to) = if (dc, dr) < (0, 0) { (j, i) } else { (i, j) };
+                return Some(([APART, dr.abs(), dc.abs(), (dr * dc).signum(), 0], vec![cells[from], cells[to]]));
             }
         }
     }
@@ -530,7 +622,7 @@ fn yardstick(grid: &Grid, cells: &[usize], room: &[usize]) -> Option<Yardstick> 
             for cell in &block {
                 let beside = line(cell) - line(start);
                 if length >= 2 && beside != 0 && lines.iter().all(|at| !space.iter().any(|p| line(p) == at + beside)) {
-                    return Some([measure, length, beside]);
+                    return Some(([measure, length, beside, 0, 0], Vec::new()));
                 }
             }
         }
@@ -539,7 +631,42 @@ fn yardstick(grid: &Grid, cells: &[usize], room: &[usize]) -> Option<Yardstick> 
     for (_, placed, length, _, places) in runs {
         let anywhere = space.iter().any(|&(r, c)| fits(r - block[0].0, c - block[0].1));
         if length >= 3 && places <= FEW_WAYS && !anywhere {
-            return Some([placed, length, places as i64]);
+            return Some(([placed, length, places as i64, 0, 0], Vec::new()));
+        }
+    }
+    None
+}
+
+/// The first measure by which the room of the earlier of two blocks, one right after the other,
+/// does not hold the cells of the later less one square, given the cells known of each and their rooms.
+fn less_one_yardstick(grid: &Grid, earlier: &[usize], earlier_room: &[usize], later: &[usize], later_room: &[usize]) -> Option<Yardstick> {
+    let (first, space, second, second_space) = (positions(grid, earlier), positions(grid, earlier_room), positions(grid, later), positions(grid, later_room));
+    if second.len() < 2 {
+        return None;
+    }
+    let (rows, columns) = spans(&second);
+    let (room_rows, room_columns) = spans(&space);
+    let without = |k: usize| second.iter().enumerate().filter(|&(i, _)| i != k).map(|(_, &p)| p).collect::<Vec<_>>();
+    let least_rows = (0..second.len()).map(|k| spans(&without(k)).0).min().unwrap();
+    let least_columns = (0..second.len()).map(|k| spans(&without(k)).1).min().unwrap();
+    if least_rows > room_rows {
+        return Some([LESS_ONE_ROWS, rows, least_rows, room_rows, 0]);
+    }
+    if least_columns > room_columns {
+        return Some([LESS_ONE_COLUMNS, columns, least_columns, room_columns, 0]);
+    }
+    // A side the later block cannot spread past, where the earlier one has a square on the side of its room.
+    for (measure, along_row, last) in [(LESS_ONE_TOP, true, false), (LESS_ONE_BOTTOM, true, true), (LESS_ONE_LEFT, false, false), (LESS_ONE_RIGHT, false, true)] {
+        let line = |p: &(i64, i64)| if along_row { p.0 } else { p.1 };
+        let edge = |at: &[(i64, i64)]| if last { at.iter().map(line).max().unwrap() } else { at.iter().map(line).min().unwrap() };
+        let on = |at: &[(i64, i64)], side: i64| at.iter().filter(|p| line(p) == side).count() as i64;
+        let (side, room_side) = (edge(&second), edge(&space));
+        if side != edge(&second_space) || on(&first, room_side) == 0 {
+            continue;
+        }
+        let (held, room_held) = (on(&second, side), on(&space, room_side));
+        if held - 1 > room_held {
+            return Some([measure, held, room_held, 0, 0]);
         }
     }
     None
@@ -1168,7 +1295,7 @@ impl ArrowAnalysis {
         if self.takes(x, cells) {
             return None;
         }
-        let untold = |kind: i32| Refusal { kind, numbers: [0; 5], other: Vec::new(), room: Vec::new() };
+        let untold = |kind: i32| Refusal { kind, numbers: [0; 7], other: Vec::new(), room: Vec::new(), marks: Vec::new(), cases: Vec::new() };
         if !cells.iter().all(|&c| x.hull.contains(c)) || !any(self.feasible(x)) {
             return Some(untold(UNTOLD));
         }
@@ -1177,22 +1304,23 @@ impl ArrowAnalysis {
             let costs = self.costs(x);
             let least = cells.iter().map(|&c| costs[c]).fold(supposed.core.len() as i64, i64::max);
             let most = max_of(&x.sizes);
-            return Some(if least > most { Refusal { numbers: [least, most, 0, 0, 0], ..untold(TOO_LARGE) } } else { untold(UNTOLD) });
+            return Some(if least > most { Refusal { numbers: [least, most, 0, 0, 0, 0, 0], ..untold(TOO_LARGE) } } else { untold(UNTOLD) });
         }
         let told = match self.why(&supposed) {
             Some(Unfit::Order { placed, after, reason, between, next }) => {
                 let (Some(xs), Some(ps)) = (self.given(&supposed, &placed), self.given(&placed, &supposed)) else { return Some(untold(UNTOLD)) };
                 let (first, second) = if after { (&xs, &ps) } else { (&ps, &xs) };
-                let (kind, numbers, room) = match (reason, next) {
-                    (SIZE, false) => (OUTGROWN, [after as i64, between as i64, min_of(&first.sizes), max_of(&second.sizes), 0], Vec::new()),
-                    (SIZE, true) => (NOT_NEXT_SIZE, [after as i64, min_of(&xs.sizes), max_of(&xs.sizes), min_of(&ps.sizes), max_of(&ps.sizes)], Vec::new()),
+                let (kind, numbers, room, marks) = match (reason, next) {
+                    (SIZE, false) => (OUTGROWN, [after as i64, between as i64, min_of(&first.sizes), max_of(&second.sizes), 0, 0, 0], Vec::new(), Vec::new()),
+                    (SIZE, true) => (NOT_NEXT_SIZE, [after as i64, min_of(&xs.sizes), max_of(&xs.sizes), min_of(&ps.sizes), max_of(&ps.sizes), 0, 0], Vec::new(), Vec::new()),
                     (_, false) => {
-                        let [measure, a, b] = yardstick(&self.problem.grid, &first.core, &second.hull.list).map_or([0; 3], |[measure, a, b]| [measure + 1, a, b]);
-                        (NO_ROOM, [after as i64, 0, measure, a, b], second.hull.list.clone())
+                        let ([measure, a, b, c, d], marks) =
+                            yardstick(&self.problem.grid, &first.core, &second.hull.list).map_or(([0; 5], Vec::new()), |([measure, a, b, c, d], marks)| ([measure + 1, a, b, c, d], marks));
+                        (NO_ROOM, [after as i64, 0, measure, a, b, c, d], second.hull.list.clone(), marks)
                     }
-                    (_, true) => (NOT_NEXT_SHAPE, [after as i64, 0, 0, 0, 0], Vec::new()),
+                    (_, true) => (NOT_NEXT_SHAPE, [after as i64, 0, 0, 0, 0, 0, 0], Vec::new(), Vec::new()),
                 };
-                Refusal { kind, numbers, other: placed.core.clone(), room }
+                Refusal { kind, numbers, other: placed.core.clone(), room, marks, cases: Vec::new() }
             }
             Some(Unfit::Alone { .. }) => untold(NO_PARTNER),
             None => untold(UNTOLD),
@@ -1214,8 +1342,8 @@ impl ArrowAnalysis {
             let (Some(xs), Some(ps)) = (self.given(supposed, placed), self.given(placed, supposed)) else { continue };
             let after = i > index;
             let (first, second) = if after { (&xs, &ps) } else { (&ps, &xs) };
-            if let Some([measure, a, b]) = yardstick(&self.problem.grid, &first.core, &second.hull.list) {
-                return Some(Refusal { kind: NO_ROOM, numbers: [after as i64, 0, measure + 1, a, b], other: placed.core.clone(), room: second.hull.list.clone() });
+            if let Some(([measure, a, b, c, d], marks)) = yardstick(&self.problem.grid, &first.core, &second.hull.list) {
+                return Some(Refusal { kind: NO_ROOM, numbers: [after as i64, 0, measure + 1, a, b, c, d], other: placed.core.clone(), room: second.hull.list.clone(), marks, cases: Vec::new() });
             }
         }
         None
@@ -1236,7 +1364,7 @@ impl ArrowAnalysis {
             }
             let most = max_of(&supposed.sizes).min(max_of(&room.sizes) - 1 - self.placed_between(index, i) as i64);
             if self.joins_fitting(supposed, &room.hull, most, avoid) == Some(false) {
-                return Some(Refusal { kind: NO_ROOM, numbers: [1, 1, 0, 0, 0], other: later.core.clone(), room: room.hull.list.clone() });
+                return Some(Refusal { kind: NO_ROOM, numbers: [1, 1, 0, 0, 0, 0, 0], other: later.core.clone(), room: room.hull.list.clone(), marks: Vec::new(), cases: Vec::new() });
             }
         }
         None
@@ -1282,6 +1410,204 @@ impl ArrowAnalysis {
             }
         }
         Some(false)
+    }
+
+    /// Why the candidate's block cannot take the cells too, leaving out the cell to avoid, with
+    /// the cases that tell it where it holds whichever way the block holds the cells in one
+    /// piece. They are worked out only for a refusal a hint tells, as going through the ways for
+    /// every refusal found made the search for assumptions several times slower.
+    fn told(&self, x: &Rc<Cand>, cells: &[usize], avoid: Option<usize>) -> Option<Refusal> {
+        let supposed = self.supposing(x, cells);
+        let found = match avoid {
+            Some(_) => self.no_way_fits(x, &supposed, avoid)?,
+            None => self.refusal(x, cells)?,
+        };
+        if found.kind == NOT_NEXT_SHAPE {
+            return Some(self.not_next(&supposed, &found).unwrap_or(found));
+        }
+        if found.kind != NO_ROOM || found.numbers[1] == 0 {
+            return Some(found);
+        }
+        let cases = self.chain.iter().find(|c| c.placed && c.core == found.other).and_then(|later| self.cases(&supposed, avoid, &|held, left| self.outdone(&supposed, later, held, left)));
+        Some(Refusal { cases: cases.unwrap_or_default(), ..found.clone() })
+    }
+
+    /// What tells that a block placed later on the arrow cannot go with the supposed block
+    /// surely holding the cells and keeping off those left out, by the room they leave it: it
+    /// spreads neither over them nor beside them, and not past them. That it cannot outgrow the
+    /// block is told before a measure of the room, as counting cells is checked most easily.
+    fn outdone(&self, supposed: &Rc<Cand>, later: &Rc<Cand>, held: &[usize], left: &[usize]) -> Option<Told> {
+        let holding = Rc::new(Cand { core: held.to_vec(), ..(**supposed).clone() });
+        let kept = self.find_given(later, &holding)?;
+        let room = if kept.hull.len() < self.given(later, supposed)?.hull.len() { kept.hull.list.clone() } else { Vec::new() };
+        let between = self.placed_between(self.index(supposed), self.index(later)) as i64;
+        let way = self.shortest_way(supposed, held, left);
+        let (least, most) = ((held.len() + way.len()) as i64, max_of(&kept.sizes));
+        if least + 1 + between > most {
+            return Some(Told { yardstick: [OUTSIZED, least, between, most, 0], room, marks: Vec::new(), way });
+        }
+        yardstick(&self.problem.grid, held, &kept.hull.list).map(|(yardstick, marks)| Told { yardstick, room, marks, way: Vec::new() })
+    }
+
+    /// The cells beyond those held on a shortest way, within the hull of the block and off the
+    /// cells left out, from one of the cells held to the one furthest from it: a block holding
+    /// them all in one piece has at least as many more cells.
+    fn shortest_way(&self, supposed: &Cand, held: &[usize], left: &[usize]) -> Vec<usize> {
+        let inside = self.inside(held);
+        let mut distance = vec![INF; self.count()];
+        let mut from = vec![usize::MAX; self.count()];
+        distance[held[0]] = 0;
+        let mut todo = std::collections::VecDeque::from([held[0]]);
+        while let Some(c) = todo.pop_front() {
+            for &m in self.problem.neighbors(c) {
+                if !supposed.hull.contains(m) || left.contains(&m) {
+                    continue;
+                }
+                let step = i64::from(!inside[m]);
+                if distance[c] + step >= distance[m] {
+                    continue;
+                }
+                distance[m] = distance[c] + step;
+                from[m] = c;
+                if step == 0 { todo.push_front(m) } else { todo.push_back(m) }
+            }
+        }
+        let mut way = Vec::new();
+        let mut at = held.iter().copied().max_by_key(|&c| distance[c]).unwrap_or(held[0]);
+        while from[at] != usize::MAX {
+            at = from[at];
+            if !inside[at] {
+                way.push(at);
+            }
+        }
+        way.reverse();
+        way
+    }
+
+    /// A block that cannot go right beside the placed one its refusal names, told by a few cases
+    /// of the ways it may hold its supposed cells in one piece: each by a measure of the room of
+    /// the later of the two for the earlier, or of the room of the earlier for the later less a square.
+    fn not_next(&self, supposed: &Rc<Cand>, told: &Refusal) -> Option<Refusal> {
+        if told.kind != NOT_NEXT_SHAPE {
+            return None;
+        }
+        let after = told.numbers[0] != 0;
+        let placed = self.chain.iter().find(|c| c.placed && c.core == told.other)?;
+        let (xs, ps) = (self.given(supposed, placed)?, self.given(placed, supposed)?);
+        let grid = &self.problem.grid;
+        if after {
+            if let Some(cases) = self.cases(supposed, None, &|held, left| self.outdone(supposed, placed, held, left)) {
+                return Some(Refusal { kind: NO_ROOM, numbers: [1, 1, 0, 0, 0, 0, 0], other: placed.core.clone(), room: ps.hull.list.clone(), marks: Vec::new(), cases });
+            }
+        }
+        let measure = |held: &[usize], _: &[usize]| {
+            if after {
+                return less_one_yardstick(grid, held, &xs.hull.list, &ps.core, &ps.hull.list).map(|yardstick| Told { yardstick, room: Vec::new(), marks: Vec::new(), way: Vec::new() });
+            }
+            // The placed block keeps off all the cells held, not only those supposed.
+            let holding = Rc::new(Cand { core: held.to_vec(), ..(**supposed).clone() });
+            let room = self.find_given(placed, &holding)?.hull.list.clone();
+            less_one_yardstick(grid, &ps.core, &room, held, &xs.hull.list).map(|yardstick| Told { yardstick, room, marks: Vec::new(), way: Vec::new() })
+        };
+        let cases = self.cases(supposed, None, &measure)?;
+        Some(Refusal { cases, room: if after { xs.hull.list.clone() } else { ps.hull.list.clone() }, ..told.clone() })
+    }
+
+    /// A few cases that cover every way the supposed cells of a block can be joined in one piece,
+    /// leaving out the cell to avoid, each told not to be by a measure of the cells the block
+    /// then surely holds; none when no few cases tell them all.
+    fn cases(&self, supposed: &Cand, avoid: Option<usize>, measure: Measure) -> Option<Vec<Case>> {
+        let (p, b) = (&*self.problem, &*self.board);
+        let mut exits = Vec::new();
+        for &c in &supposed.core {
+            for &m in p.neighbors(c) {
+                if supposed.hull.contains(m) && b.undecided(m) && avoid != Some(m) {
+                    push_once(&mut exits, m);
+                }
+            }
+        }
+        let left: Vec<usize> = avoid.into_iter().collect();
+        let mut cases = self.split(supposed, measure, &exits, &supposed.core, &[], &left, FEW_WAYS).filter(|cases| !cases.is_empty())?;
+        for case in &mut cases {
+            case.left.retain(|&c| avoid != Some(c));
+        }
+        Some(cases)
+    }
+
+    /// The cases of a block that holds the cells, of which it has taken some, and leaves out
+    /// others: the one case when the measure tells of the cells it then surely holds, or else
+    /// the cases of taking one more of the cells beside the supposed ones
+    /// and of leaving it out, when at most `most` tell them all. No case when the block cannot be
+    /// in one piece.
+    #[allow(clippy::too_many_arguments)]
+    fn split(&self, supposed: &Cand, measure: Measure, exits: &[usize], held: &[usize], taken: &[usize], left: &[usize], most: usize) -> Option<Vec<Case>> {
+        let Some(held) = self.surely_held(supposed, held, left) else { return Some(Vec::new()) };
+        if let Some(told) = measure(&held, left) {
+            let forced = held.iter().filter(|&c| self.board.undecided(*c) && !supposed.core.contains(c) && !taken.contains(c)).count();
+            return Some(vec![Case { taken: taken.to_vec(), left: left.to_vec(), held, forced, told }]);
+        }
+        let mut best: Option<Vec<Case>> = None;
+        for &exit in exits {
+            let fewest = best.as_ref().map_or(most, |cases| cases.len() - 1);
+            if fewest < 2 {
+                break;
+            }
+            if held.contains(&exit) || left.contains(&exit) {
+                continue;
+            }
+            let (with, taking, without) = (joined(&[&held, &[exit]]), joined(&[taken, &[exit]]), joined(&[left, &[exit]]));
+            let Some(mut cases) = self.split(supposed, measure, exits, &with, &taking, left, fewest - 1) else { continue };
+            let Some(rest) = self.split(supposed, measure, exits, &held, taken, &without, fewest - cases.len()) else { continue };
+            if rest.is_empty() {
+                continue;
+            }
+            cases.extend(rest);
+            best = Some(cases);
+        }
+        best
+    }
+
+    /// The cells a block surely holds when it holds the cells given in one piece within its hull
+    /// and keeps off the cells left out: those without which some of them are cut off from the
+    /// others, with the squares they join. None when the cells cannot be in one piece.
+    fn surely_held(&self, supposed: &Cand, cells: &[usize], left: &[usize]) -> Option<Vec<usize>> {
+        let (p, b) = (&*self.problem, &*self.board);
+        let mut region = supposed.hull.has.clone();
+        for &c in left {
+            region[c] = false;
+        }
+        let mut held = cells.to_vec();
+        loop {
+            let reached = Reached::new(p, &region, held[0]);
+            if held.iter().any(|&c| !reached.has(c)) {
+                return None;
+            }
+            let mut more: Vec<usize> = Vec::new();
+            for &c in &supposed.hull.list {
+                if region[c] && !held.contains(&c) && held.iter().any(|&t| reached.cuts_off(c, t as i64)) {
+                    more.push(c);
+                }
+            }
+            for &c in held.iter().chain(&more.clone()) {
+                let from: Vec<usize> = if b.square(c) { vec![c] } else { p.neighbors(c).to_vec() };
+                for n in from {
+                    if let Some(block) = b.block(n).filter(|k| k.anchors.is_empty()) {
+                        for &y in &block.cells {
+                            if !held.contains(&y) {
+                                push_once(&mut more, y);
+                            }
+                        }
+                    }
+                }
+            }
+            if more.is_empty() {
+                return Some(held);
+            }
+            if more.iter().any(|&c| !region[c]) {
+                return None;
+            }
+            held.extend(more);
+        }
     }
 
     fn why(&self, x: &Rc<Cand>) -> Option<Unfit> {
@@ -1694,6 +2020,29 @@ impl Evolmino {
         rows.extend(reaching.iter().map(|x| candidate_row(x)));
         rows.extend(why.iter().map(|r| r.row()));
         rows
+    }
+
+    /// Why the block of the arrow cell, or of the block on an arrow, that holds `anchor` cannot
+    /// take the cells given, with the squares off the arrows they join, leaving out the cell to
+    /// avoid: as `Refusal::row` with the cases telling it, or nothing when it can.
+    pub fn refusal_told(&self, s: &State, anchor: usize, cells: &[usize], avoid: Option<usize>) -> Vec<i32> {
+        let look = self.look(s);
+        let analysis = &look.analysis;
+        let b = &analysis.board;
+        let Some(x) = analysis.arrows.iter().flat_map(|a| a.chain.iter()).find(|x| x.cell == anchor || (x.placed && x.core.contains(&anchor))) else { return Vec::new() };
+        let mut taken: Vec<usize> = Vec::new();
+        for &c in cells {
+            let from: Vec<usize> = if b.square(c) { vec![c] } else { self.problem.neighbors(c).to_vec() };
+            for n in from {
+                if let Some(block) = b.block(n).filter(|k| k.anchors.is_empty()) {
+                    for &y in &block.cells {
+                        push_once(&mut taken, y);
+                    }
+                }
+            }
+            push_once(&mut taken, c);
+        }
+        analysis.of(x).told(x, &taken, avoid).map_or(Vec::new(), |r| r.row())
     }
 
     /// A rule the board surely breaks, from what each cell may still be, as `brokenRule`.

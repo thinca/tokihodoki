@@ -355,6 +355,13 @@ impl EvolminoEngine {
     pub fn no_fit_why(&self, cells: &[u8], edges: &[u8], cell: usize) -> JsValue {
         to_js(&self.0.no_fit_why(&state(cells, edges), cell))
     }
+
+    /// Why the block on an arrow holding `anchor` cannot take the cells `taken`, leaving out
+    /// `avoid` when not negative, laid out as `Evolmino::refusal_told` tells.
+    #[wasm_bindgen(js_name = refusalTold)]
+    pub fn refusal_told(&self, cells: &[u8], edges: &[u8], anchor: usize, taken: Vec<usize>, avoid: i32) -> Vec<i32> {
+        self.0.refusal_told(&state(cells, edges), anchor, &taken, usize::try_from(avoid).ok())
+    }
 }
 
 puzzle_engine!(EvolminoEngine, evolmino::TECHNIQUE_IDS);

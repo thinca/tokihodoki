@@ -85,7 +85,7 @@ function reasonCaseParagraph(c: ContradictionCase, index: number, count: number)
 }
 
 function withoutFills(highlights: Highlight[]): Highlight[] {
-  return highlights.filter((h) => h.role !== "shape" && h.role !== "room");
+  return highlights.filter((h) => h.role !== "shape" && h.role !== "room" && h.role !== "way");
 }
 
 /** The highlights without the labeled ones the text does not name, and without the fills, as a case shows its own. */

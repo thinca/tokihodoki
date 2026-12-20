@@ -26,7 +26,7 @@ const NO_FIT = BROKEN_MESSAGES.length - 1;
 function findContradiction(problem: EvolminoProblem, state: BoardState): Contradiction | null {
   const [rule, ...cells] = engineOf(problem).brokenBy(...boardOf(state));
   if (rule === undefined) return null;
-  const told = rule === NO_FIT ? tellNoFit(cells, engineOf(problem).noFitWhy(...boardOf(state), cells[0])) : null;
+  const told = rule === NO_FIT ? tellNoFit(problem, state, cells, engineOf(problem).noFitWhy(...boardOf(state), cells[0])) : null;
   return told ?? { message: BROKEN_MESSAGES[rule], highlights: cellHighlights(cells, "error") };
 }
 

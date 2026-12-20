@@ -12,7 +12,7 @@ export function drawHighlights(svg: SvgBuilder, geometry: BoardGeometry, highlig
   const { grid } = geometry;
   const errors = highlights.filter((h) => h.role === "error");
   const focus = highlights.filter((h) => h.role === "focus");
-  const fills = highlights.filter((h) => h.role === "shape" || h.role === "room");
+  const fills = highlights.filter((h) => h.role === "shape" || h.role === "room" || h.role === "way");
   const marks = highlights.filter((h) => h.role !== "error" && h.role !== "focus" && h.role !== "derived" && h.role !== "sweep" && !fills.includes(h));
   drawFills(svg, grid, fills);
   drawSweeps(svg, grid, highlights.filter((h) => h.role === "sweep"));
@@ -55,7 +55,7 @@ export function drawHighlights(svg: SvgBuilder, geometry: BoardGeometry, highlig
 /** The room first, so that a shape lying in it shows over it. */
 function drawFills(svg: SvgBuilder, grid: Grid, highlights: Highlight[]): void {
   svg.group("highlight-fills", () => {
-    for (const role of ["room", "shape"] as const) {
+    for (const role of ["room", "way", "shape"] as const) {
       for (const h of highlights) {
         if (h.role !== role || h.kind !== "cell") continue;
         const { r, c } = grid.cellPosition(h.index);

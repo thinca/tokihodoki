@@ -8,7 +8,7 @@ import { FOLLOWING_TIMEOUT, boards, hintViews } from "./hint-views.ts";
 const cell = (index: number, label?: string): Highlight => ({ kind: "cell", index, role: "reason", label });
 
 describe("a shape compared with a room", () => {
-  it("is filled over the room, neither of them framed", () => {
+  it("is filled over the room and over a way joining it, none of them framed", () => {
     const drawn: string[] = [];
     const svg = {
       group: (_name: string, draw: () => void) => draw(),
@@ -18,9 +18,9 @@ describe("a shape compared with a room", () => {
       text: () => drawn.push("text"),
     } as unknown as SvgBuilder;
     const grid = new Grid(3, 2);
-    const fill = (index: number, role: "shape" | "room"): Highlight => ({ kind: "cell", index, role });
-    drawHighlights(svg, { grid, edgeSegment: (e) => grid.edgeSegment(e) }, [fill(0, "shape"), fill(1, "room"), fill(4, "room")]);
-    expect(drawn).toEqual(["hl-fill hl-room 0,1", "hl-fill hl-room 1,1", "hl-fill hl-shape 0,0"]);
+    const fill = (index: number, role: "shape" | "room" | "way"): Highlight => ({ kind: "cell", index, role });
+    drawHighlights(svg, { grid, edgeSegment: (e) => grid.edgeSegment(e) }, [fill(0, "shape"), fill(3, "way"), fill(1, "room"), fill(4, "room")]);
+    expect(drawn).toEqual(["hl-fill hl-room 0,1", "hl-fill hl-room 1,1", "hl-fill hl-way 1,0", "hl-fill hl-shape 0,0"]);
   });
 });
 
