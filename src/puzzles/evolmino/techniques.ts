@@ -284,6 +284,7 @@ const sizes = compiled(
 const outOfReach = compiled(
   {
     id: "evolmino.out-of-reach",
+    principles: ["evolmino.no-fit"],
     name: "大きさが足りず届かないマス",
     kind: "rule",
     lookFor: "矢印の上のブロックがどこまで大きくなれるかを考えて、どのブロックも広がってこられないマスを探してみましょう。",
@@ -804,6 +805,55 @@ const fittingAnchor = compiled(
   },
 );
 
+const noFit = compiled(
+  {
+    id: "evolmino.no-fit",
+    name: "どの矢印にもつなげないマス",
+    kind: "rule",
+    lookFor: "□ を置くと、そのブロックをどの矢印のマスまで広げても、矢印の上のほかのブロックと大きさや形が合わなくなるマスを探してみましょう。",
+    description:
+      "□ を置いたマスは、矢印のマスをちょうど 1 つ含むブロックの一部になります。そのブロックは、同じ矢印の上のほかのブロックと、先へ進むごとに □ を 1 つ加えた形で並ばなければなりません。" +
+      "□ を置いてできるブロックを、届く矢印のマスのどれまで広げても、大きくなりすぎて後のブロックがそれより大きくなれなかったり、できる形が後のブロックの広がれるマスに収まらなかったりするなら、そのマスに □ は置けません。" +
+      "矢印のマスを含むブロックの隣のマスも、□ を置いてつながったブロックがそうなるなら同じです。" +
+      "ブロックの大きさの限度だけで分かる場合が「大きさが足りず届かないマス」です。",
+    difficulty: 6,
+  },
+  (_problem, { facts: [[beside, count], ...rows], changes }, lookFor) => {
+    const reached = rows.slice(0, count).map(([placed, ...cells]) => ({ placed: placed === 1, cells }));
+    const refusals = rows.slice(count).map(refusalOf);
+    const places = new Places("A");
+    const rooms: Rooms = { of: new Map(), cells: new Set() };
+    const said = new Set<string>();
+    const names = reached.map((x) => places.name(x.cells));
+    const tell = (i: number, block: string) => {
+      const other = refusals[i].other.length > 0 ? places.name(refusals[i].other) : "";
+      return tellRefusal(refusals[i], block, names[i], other, roomName(places, rooms, refusals[i], refusals[i].numbers[0] ? other : names[i]), said);
+    };
+    const cells = reached.flatMap((x) => x.cells);
+    const joins = beside
+      ? "? に □ を置くと、矢印のマスを含むブロック A とつながります"
+      : `? に □ を置くと、そのブロックは矢印のマスを含むまで広がるので、${reached.every((x) => x.placed) ? "矢印のマスを含むブロック" : reached.some((x) => x.placed) ? "矢印のマスや、それを含むブロック" : "矢印のマス"} ${listed(names)} ${reached.length === 1 ? "" : reached.length === 2 ? "のどちらか" : "のどれか"}とつながります`;
+    const why = concrete(refusals)
+      ? reached.map((_, i) => tell(i, beside ? "そうしてできるブロック" : `${names[i]} とつないだブロック`)).join("。")
+      : beside
+        ? `そうしてできるブロックは、${MISFIT}`
+        : `しかし、${reached.length === 1 ? `${names[0]} とつなぐと` : `${reached.length === 2 ? "どちら" : "どれ"}とつないでも`}、できるブロックの${MISFIT}`;
+    const fills = concrete(refusals) ? comparedFills(refusals, (i) => [...(changes.length === 1 ? [changes[0].index] : []), ...reached[i].cells]) : [];
+    const reasons = [...fills, ...places.highlights()];
+    const compared = [...new Set(places.highlights().map((h) => h.label!))].slice(names.length);
+    return {
+      pointers: pointTo(
+        lookFor,
+        cellHighlights(cells, "focus"),
+        beside ? "枠で囲んだブロックの隣のマスに □ を置いたとき、つながったブロックの大きさと形を考えてみましょう。" : "枠で囲んだところまでつながるように、まわりのマスに □ を置くと、できるブロックがどんな大きさや形になるか考えてみましょう。",
+      ),
+      reasons,
+      guide: `${joins}。そうしてできるブロックの大きさや形を、${comparing(compared)}、同じ矢印の上のほかのブロックと合うか考えてみましょう`,
+      message: `${joins}。${why}${fills.length > 0 ? `。${FILLS}` : ""}`,
+    };
+  },
+);
+
 export const evolminoTechniques: EvolminoTechnique[] = [
   oneAnchor,
   unreachable,
@@ -818,4 +868,5 @@ export const evolminoTechniques: EvolminoTechnique[] = [
   partner,
   fittingAnchor,
   overlay,
+  noFit,
 ];

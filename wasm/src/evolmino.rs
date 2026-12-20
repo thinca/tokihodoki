@@ -3019,10 +3019,81 @@ fn fitting_anchor(p: &Evolmino, s: &State, look: &Look) -> Vec<Raw> {
     found
 }
 
+/// Facts: whether the cells all lie beside the block on an arrow that a square there joins, how
+/// many arrow cells the block of a square there may spread to; then those, as `candidate_row`, and
+/// per such arrow cell why its block cannot take the square, as `Refusal::row`.
+fn no_fit(p: &Evolmino, s: &State, look: &Look) -> Vec<Raw> {
+    let analysis = &look.analysis;
+    let b = &analysis.board;
+    let pr = &*p.problem;
+    let mut left = p.decided_by_easier(s, TECHNIQUES[NO_FIT_TECHNIQUE].difficulty);
+    for d in p.once(s, OVERLAY_TECHNIQUE, overlay).iter() {
+        for c in &d.changes {
+            left[c.index as usize] = true;
+        }
+    }
+    struct Group {
+        reaching: Vec<Rc<Cand>>,
+        why: Vec<Refusal>,
+        cells: Vec<usize>,
+        /// The squares on no arrow that squares on the cells join.
+        joined: Vec<usize>,
+        beside: bool,
+    }
+    let mut groups: Vec<Group> = Vec::new();
+    for c in 0..p.count() {
+        if !undecided(s, c) || pr.on_arrow(c) || left[c] {
+            continue;
+        }
+        let mut cells = vec![c];
+        let mut beside = false;
+        for &n in pr.neighbors(c) {
+            let Some(block) = b.block(n) else { continue };
+            if block.anchors.is_empty() {
+                for &x in &block.cells {
+                    push_once(&mut cells, x);
+                }
+            } else {
+                beside = true;
+            }
+        }
+        let reaching: Vec<Rc<Cand>> = analysis.arrows.iter().flat_map(|a| a.chain.iter().filter(|x| x.hull.contains(c)).cloned()).collect();
+        if reaching.is_empty() {
+            continue;
+        }
+        let Some(why) = reaching.iter().map(|x| analysis.of(x).refusal(x, &cells)).collect::<Option<Vec<Refusal>>>() else { continue };
+        let same = |g: &Group| {
+            g.reaching.len() == reaching.len() && g.reaching.iter().zip(&reaching).all(|(x, y)| x.cell == y.cell) && g.why.iter().zip(&why).all(|(x, y)| x.same(y))
+        };
+        match groups.iter_mut().find(|g| same(g)) {
+            Some(group) => {
+                group.cells.push(c);
+                group.beside &= beside;
+                for &x in &cells[1..] {
+                    push_once(&mut group.joined, x);
+                }
+            }
+            None => groups.push(Group { reaching, why, cells: vec![c], joined: cells[1..].to_vec(), beside }),
+        }
+    }
+    groups
+        .into_iter()
+        .map(|g| {
+            let mut reasons: Vec<usize> = g.reaching.iter().flat_map(|x| cells_of(x)).collect();
+            reasons.extend(g.joined);
+            reasons.extend(g.why.iter().flat_map(|r| r.other.iter().copied()));
+            let mut facts = vec![vec![g.beside as i32, g.reaching.len() as i32]];
+            facts.extend(g.reaching.iter().map(|x| candidate_row(x)));
+            facts.extend(g.why.iter().map(|r| r.row()));
+            raw(set_all(&g.cells, EMPTY), &reasons, facts)
+        })
+        .collect()
+}
+
 type Finder = fn(&Evolmino, &State, &Look) -> Vec<Raw>;
 
 /// In the order of `evolminoTechniques`, which is by difficulty.
-pub const TECHNIQUE_IDS: [&str; 13] = [
+pub const TECHNIQUE_IDS: [&str; 14] = [
     "evolmino.one-anchor",
     "evolmino.unreachable",
     "evolmino.two-on-arrow",
@@ -3036,17 +3107,21 @@ pub const TECHNIQUE_IDS: [&str; 13] = [
     "evolmino.partner",
     "evolmino.fitting-anchor",
     "evolmino.overlay",
+    "evolmino.no-fit",
 ];
 
-const FINDERS: [Finder; 13] =
-    [one_anchor, unreachable, two_on_arrow, only_exit, only_anchor, sizes, closed_next, out_of_reach, size_misfit, shape_misfit, partner, fitting_anchor, overlay];
+const FINDERS: [Finder; 14] =
+    [one_anchor, unreachable, two_on_arrow, only_exit, only_anchor, sizes, closed_next, out_of_reach, size_misfit, shape_misfit, partner, fitting_anchor, overlay, no_fit];
+
+const OVERLAY_TECHNIQUE: usize = 12;
+const NO_FIT_TECHNIQUE: usize = 13;
 
 /// The technique of the place, found once per board.
 fn found<const T: usize>(p: &Evolmino, s: &State) -> Vec<Raw> {
     p.once(s, T, FINDERS[T]).iter().map(|r| Raw { changes: r.changes.clone(), reasons: r.reasons.clone(), facts: r.facts.clone() }).collect()
 }
 
-const TECHNIQUES: [Technique<Evolmino>; 13] = [
+const TECHNIQUES: [Technique<Evolmino>; 14] = [
     Technique { difficulty: 1, merges: true, find: found::<0> },
     Technique { difficulty: 2, merges: false, find: found::<1> },
     Technique { difficulty: 2, merges: false, find: found::<2> },
@@ -3060,6 +3135,7 @@ const TECHNIQUES: [Technique<Evolmino>; 13] = [
     Technique { difficulty: 5, merges: false, find: found::<10> },
     Technique { difficulty: 5, merges: false, find: found::<11> },
     Technique { difficulty: 6, merges: false, find: found::<12> },
+    Technique { difficulty: 6, merges: false, find: found::<13> },
 ];
 
 impl Puzzle for Evolmino {

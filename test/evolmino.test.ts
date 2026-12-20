@@ -238,4 +238,12 @@ describe("evolmino techniques", () => {
     expect(deduce("evolmino.overlay", ["####.##", "oo.#..#", ".o.#.o#", ".oxxxo."], [[[3, 1], [3, 2], [3, 3], [3, 4], [3, 5]]])).toEqual(["####.##", "oox#oo#", ".ox#.o#", "xoxxxo."]);
   });
 
+  it("leaves empty a cell whose square could only join a block that would no longer go with the next one", () => {
+    expect(deduce("evolmino.no-fit", ["xx..x", "xx.xx", "oxoxx", "..xxx", "..xxx"], ROW)).toEqual(["xx..x", "xx.xx", "oxoxx", ".xxxx", "..xxx"]);
+  });
+
+  it("leaves empty a cell beside a block on an arrow that would no longer go with the next one", () => {
+    const arrow: [number, number][][] = [[[2, 0], [2, 1], [2, 2], [2, 3], [2, 4], [2, 5], [2, 6]]];
+    expect(deduce("evolmino.no-fit", ["xxxx..x", "xxxx.xx", "ox.xoxx", "o.xxxxx", "..xxxxx"], arrow)).toEqual(["xxxx..x", "xxxx.xx", "ox.xoxx", "oxxxxxx", "..xxxxx"]);
+  });
 });
