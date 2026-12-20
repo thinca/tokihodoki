@@ -3,10 +3,11 @@ import { FEW_WAYS } from "../src/puzzles/common.ts";
 import { puzzles } from "../src/puzzles/registry.ts";
 import { explainDeduction } from "../src/core/hint-presenter.ts";
 import { needlessStep } from "../scripts/check-hints.ts";
-import { boards, hintViews, hintsOf, labelCountProblems, labelsIn, plainText, wordingProblems } from "./hint-views.ts";
+import { FOLLOWING_TIMEOUT, boards, hintViews, hintsOf, labelCountProblems, labelsIn, plainText, wordingProblems } from "./hint-views.ts";
 
-describe.each(boards())("hints on $name", (board) => {
-  const views = [...hintViews(board)];
+describe.each(boards())("hints on $name", { timeout: FOLLOWING_TIMEOUT }, (board) => {
+  const followed = [...hintsOf(board)];
+  const views = [...hintViews(board, followed)];
 
   it("name every label they draw, and draw every label they name", () => {
     const problems = views.flatMap(({ hint, level, step, view }) => {
@@ -34,7 +35,7 @@ describe.each(boards())("hints on $name", (board) => {
   });
 
   it("end an assumption at the first contradiction its steps reach", () => {
-    const problems = [...hintsOf(board)].flatMap(({ index, hint, state }) => {
+    const problems = followed.flatMap(({ index, hint, state }) => {
       if (hint.type !== "hypothesis") return [];
       const { assumption, steps } = hint.hypothesis;
       const assumed = { cells: state.cells.slice(), edges: state.edges.slice(), notes: state.notes.slice() };
@@ -51,7 +52,7 @@ describe.each(boards())("hints on $name", (board) => {
 
   it("tell only the steps an assumption needs, besides marks made at once", () => {
     const puzzle = { name: board.name, url: "", def: board.def, problem: board.problem };
-    const problems = [...hintsOf(board)].flatMap(({ index, hint, state }) => {
+    const problems = followed.flatMap(({ index, hint, state }) => {
       if (hint.type !== "hypothesis") return [];
       const step = needlessStep(puzzle, state, hint.hypothesis);
       return step === null ? [] : [`hint ${index}: step ${step} of ${hint.hypothesis.steps.length} is not needed`];

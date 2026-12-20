@@ -14,7 +14,7 @@
  */
 import { writeFileSync } from "node:fs";
 import "../src/core/native-node.ts";
-import { assessAssumption, findHint, followAssessment, hintFromHypothesis, sortedTechniques, type Hint, type Hypothesis } from "../src/core/engine.ts";
+import { assessAssumption, concludedByAssuming, findHint, followAssessment, hintFromHypothesis, sortedTechniques, type Hint, type Hypothesis } from "../src/core/engine.ts";
 import { encodeBoard } from "../src/core/board-code.ts";
 import { hintLevels } from "../src/core/hint-presenter.ts";
 import { parsePzprUrl } from "../src/core/pzpr-url.ts";
@@ -84,25 +84,23 @@ function conflicting(puzzle: Puzzle, state: BoardState): boolean {
 
 /**
  * The first step, other than one a player makes at once (`madeAtOnce`), that the contradiction
- * does not need: without it, the techniques still find each step after it, and the board still
- * ends breaking a rule.
+ * does not need: without it, the techniques still find each step after it, a step assuming
+ * further still concludes the same, and the board still ends breaking a rule.
  */
 export function needlessStep(puzzle: Puzzle, state: BoardState, hypothesis: Hypothesis): number | null {
   const { def } = puzzle;
   const { steps } = hypothesis;
   for (const [i, left] of steps.entries()) {
-    if (left.assumed || def.techniques.find((t) => t.id === left.techniqueId)?.madeAtOnce) continue;
+    if (def.techniques.find((t) => t.id === left.techniqueId)?.madeAtOnce) continue;
     let board = applied(state, [hypothesis.assumption]);
     let follows = true;
     for (const step of steps.filter((s) => s !== left)) {
       const pending = step.changes.filter((ch) => board[ch.layer][ch.index] !== ch.value);
       if (pending.length === 0) continue;
-      if (!step.assumed) {
-        const found = findable(puzzle, board);
-        if (!pending.every((ch) => found.has(changeKey(ch)))) {
-          follows = false;
-          break;
-        }
+      const found = step.assumed ? null : findable(puzzle, board);
+      if (found ? !pending.every((ch) => found.has(changeKey(ch))) : !concludedByAssuming(def, puzzle.problem, board, step)) {
+        follows = false;
+        break;
       }
       board = applied(board, pending);
     }

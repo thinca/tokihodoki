@@ -53,10 +53,16 @@ export function* hintsOf(board: Board, maxHints = 300): Generator<{ index: numbe
   }
 }
 
-/** Every level and step of every hint met while following the hints to the end. */
-export function* hintViews(board: Board, maxHints = 300): Generator<ShownView> {
+/**
+ * For a test following the hints of a board to the end: on a board taking many assumptions that
+ * is seconds, and several times as long while the other test files run beside it.
+ */
+export const FOLLOWING_TIMEOUT = 60_000;
+
+/** Every level and step of every hint met while following the hints to the end, or of the hints given. */
+export function* hintViews(board: Board, hints: Iterable<{ index: number; hint: Hint; state: BoardState }> = hintsOf(board)): Generator<ShownView> {
   const { def, problem } = board;
-  for (const { index, hint, state } of hintsOf(board, maxHints)) {
+  for (const { index, hint, state } of hints) {
     for (let level = 1; level <= hintLevels(hint); level++) {
       const steps = hintSteps(hint, level);
       for (let step = steps > 0 ? 0 : steps; step <= steps; step++) {

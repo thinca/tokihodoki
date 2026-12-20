@@ -83,6 +83,7 @@ The reason a hint gives must be true as stated, not just lead to the right concl
 
 - An assumption replays only the steps its contradiction needs.
   Leave out moves that do not lead to it.
+  - Bad: a step assuming further at a corner of the board, far from everything the contradiction rests on.
 - An assumption ends at the first step that leaves the board breaking a rule, and names that rule.
   - Bad: going on after an island group is cut off, to end at bridges crossing.
 - Prefer the assumption that reaches a contradiction in fewer steps, when a player can follow both alike.

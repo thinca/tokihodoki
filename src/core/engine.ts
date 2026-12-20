@@ -356,6 +356,12 @@ function nestedStep<P extends Problem>(def: PuzzleDefinition<P>, problem: P, sta
   return found && stepOfNested(def, found);
 }
 
+/** The hardest techniques an assumption inside another follows: the easier half, as a player reads them quickly. */
+function nestedMaxDifficulty<P extends Problem>(def: PuzzleDefinition<P>): number {
+  const difficulties = [...new Set(def.techniques.map((t) => t.difficulty))].sort((a, b) => a - b);
+  return difficulties[Math.floor((difficulties.length - 1) / 2)];
+}
+
 function stepOfNested<P extends Problem>(def: PuzzleDefinition<P>, inner: Assessment): Deduction {
   const { assumption, conclusion } = inner;
   const value = (ch: Change) => `「${def.describeValue(ch.layer, ch.value)}」`;
@@ -482,7 +488,9 @@ function detectContradiction<P extends Problem>(def: PuzzleDefinition<P>, proble
  * there tells them, as a player would see them the easier way once the steps left out are gone:
  * a cell the wall of pairs whitened may now just cut off a white cell. When its own technique no
  * longer finds the changes, another may, as a player would see them another way: a cell left
- * undecided may still be shaded by the rule against white runs through three rooms.
+ * undecided may still be shaded by the rule against white runs through three rooms. When nothing
+ * finds them all, the step is told with those of them its technique still decides at once, as the
+ * rest may not be needed either.
  */
 function rederive<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, step: Deduction): Deduction | null {
   const pending = step.changes.filter((ch) => state[ch.layer][ch.index] !== ch.value);
@@ -490,7 +498,7 @@ function rederive<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state
   if (pending.length === 0) return { ...step, changes: pending };
   if (step.assumed) {
     const { layer, index, value } = step.assumed;
-    const inner = assessAssumption(def, problem, state, { layer, index, values: [value, pending[0].value] }, NESTED_MAX_STEPS);
+    const inner = assessAssumption(def, problem, state, { layer, index, values: [value, pending[0].value] }, NESTED_MAX_STEPS, false, nestedMaxDifficulty(def));
     return inner && inner.conclusion[0].value === pending[0].value ? stepOfNested(def, inner) : null;
   }
   const key = (ch: Change) => `${ch.layer}:${ch.index}:${ch.value}`;
@@ -506,7 +514,19 @@ function rederive<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state
     }
     if (technique === own && pending.every((ch) => found.has(key(ch)))) return { ...step, changes: pending };
   }
-  return null;
+  return own ? mostOf(pending, [...own.find(problem, state)]) : null;
+}
+
+/** The deduction making the most of the changes, with those only, or null if none makes any. */
+function mostOf(changes: Change[], deductions: Deduction[]): Deduction | null {
+  const made = (deduction: Deduction) => changes.filter((ch) => deduction.changes.some((own) => own.layer === ch.layer && own.index === ch.index && own.value === ch.value));
+  const best = deductions.map((deduction) => ({ deduction, changes: made(deduction) })).reduce((a, b) => (b.changes.length > a.changes.length ? b : a), { deduction: null as Deduction | null, changes: [] as Change[] });
+  return best.deduction && { ...best.deduction, changes: best.changes };
+}
+
+/** Whether a step concluded from assuming its other value inside an assumption (`assumed`) is concluded so on the board too. */
+export function concludedByAssuming<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, step: Deduction): boolean {
+  return step.assumed !== undefined && rederive(def, problem, state, step) !== null;
 }
 
 const MAX_STEPS_TO_SIMPLIFY = 60;
