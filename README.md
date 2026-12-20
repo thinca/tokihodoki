@@ -41,6 +41,7 @@ Without them, a hint tells what to look for on the board without telling where, 
 The last of these steps mentions when the player's last move made it possible.
 
 A hint for an assumption has three levels: the area, with why it is worth assuming (`describeAssumption`, e.g. a room with few ways to place its black cells); the value to assume, with the first rule or pattern it enables; and the hypothetical board, which can be replayed step by step until the contradiction.
+A reason that holds whichever way something goes, as that a block joined to an arrow cell fits nowhere in the room of a later block in Evolmino, is checked by a few cases that cover every way (`reasonCases`): the hint puts each on the board and tells why it cannot be, one case at a time, before the deduction, at a level of its own or as steps before the step of an assumption, and after the last step for a contradiction told so. A case may name places of its own, which are lettered after those of the hint and shown with that case alone.
 Candidates for assumptions are tried in the order a player would consider them (`assumptionCandidates`, e.g. rooms with few placements or line ends with few ways to go on first), and the first one reaching a contradiction within a few steps is taken; otherwise, of those reaching it about as soon as the soonest, the one whose conclusion leads furthest.
 
 Hints mark the board with frames and labels rather than colors, which the board already uses for its own states (shaded, decided or trial values).

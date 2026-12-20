@@ -92,6 +92,13 @@ export interface Deduction {
    */
   assumingCases?: string;
   /**
+   * The cases a reason of the deduction is checked by, when it holds whichever way something
+   * goes: each puts its changes on the board and tells why that way cannot be, the message naming
+   * the places and `?` as the deduction's own does. The hint goes through them before the answer,
+   * as a step of an assumption too.
+   */
+  reasonCases?: ContradictionCase[];
+  /**
    * For a step inside an assumption that is itself concluded from assuming the other value, as
    * when one assumption alone does not lead to a contradiction: that other value.
    */
@@ -187,6 +194,12 @@ export interface Contradiction {
    * (「枠で囲んだ部屋に黒マスを隣り合わせずに置く」), so that a hint announcing them says what it counts.
    */
   casesAre?: string;
+  /**
+   * The cases the contradiction is checked by, when a player sees it only case by case though
+   * the board breaks the rule at once: each puts its changes on the board and tells why that way
+   * cannot be, the message naming the places as the contradiction's own does.
+   */
+  reasonCases?: ContradictionCase[];
 }
 
 export interface ContradictionCase {

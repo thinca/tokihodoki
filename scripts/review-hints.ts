@@ -20,7 +20,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import "../src/core/native-node.ts";
 import { decodeSharedBoard, encodeBoard } from "../src/core/board-code.ts";
 import { findHint, type Hint } from "../src/core/engine.ts";
-import { hintLevels, hintSteps, presentHint, type HintText } from "../src/core/hint-presenter.ts";
+import { hintLevels, hintSteps, presentHint, stepViews, type HintText } from "../src/core/hint-presenter.ts";
 import { parsePzprUrl } from "../src/core/pzpr-url.ts";
 import type { BoardState, Change, Highlight, Problem, PuzzleDefinition } from "../src/core/types.ts";
 import { findPuzzleByPzprId } from "../src/puzzles/registry.ts";
@@ -145,7 +145,8 @@ export function transcript(puzzle: Puzzle, index: number, state: BoardState, las
     `shared board: ?${query}#${encodeBoard(def, problem, state, lastMove, { level: hintLevels(hint) })}`,
     ...(reading ? ["board before the hint (? marks what the hint decides):", reading.draw(state, marks)] : []),
   ];
-  const placed = hint.type === "hypothesis" ? hint.hypothesis.steps.length : 0;
+  const stepsShown = hint.type === "hypothesis" ? stepViews(hint.hypothesis.steps) : [];
+  const placed = Math.max(stepsShown.length - 1, 0);
   // A case of the contradiction shows its own board, which no step of the hypothesis puts.
   const differences = (from: BoardState, to: BoardState) =>
     (["cells", "edges"] as const).flatMap((layer) => to[layer].flatMap((value, index) => (value === from[layer][index] ? [] : [{ layer, index, value }])));
@@ -163,7 +164,11 @@ export function transcript(puzzle: Puzzle, index: number, state: BoardState, las
         `[level ${level}${steps > 0 ? `, step ${step} of ${steps}` : ""}] ${plain(def, view.title)}`,
         ...view.paragraphs.map((p) => plain(def, p)),
         ...(labels.size ? [`labels: ${[...labels].map(([label, at]) => `${label}=${[...new Set(at)].join(" ")}`).join(", ")}`] : []),
-        ...(hint.type === "hypothesis" && steps > 0 && step > 0 && step <= placed ? [`the step puts on the board: ${told(hint.hypothesis.steps[step - 1].changes)}`] : []),
+        ...(hint.type === "hypothesis" && steps > 0 && step > 0 && step <= placed
+          ? stepsShown[step].reasonCase === undefined
+            ? [`the step puts on the board: ${told(hint.hypothesis.steps[stepsShown[step].played - 1].changes)}`]
+            : [`the case shows on the board: ${told(hint.hypothesis.steps[stepsShown[step].played].reasonCases![stepsShown[step].reasonCase!].changes)}`]
+          : []),
         ...(shown ? [`the case shows on the board: ${shown}`] : []),
       );
     }

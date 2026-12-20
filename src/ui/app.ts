@@ -1853,7 +1853,7 @@ export class App {
     back.disabled = hint.level === 1;
     back.addEventListener("click", () => this.previousHint());
     const controls = this.hintControls(levels > 1 ? `ヒント ${hint.level} / ${levels}` : "ヒント", back);
-    if (steps) controls.append(el("div", { class: "steps" }, el("span", {}, `${steps.current} / ${steps.total}`)));
+    if (steps) controls.append(el("div", { class: "steps" }, el("span", {}, steps.caption ?? `${steps.current} / ${steps.total}`)));
     const copied = performance.now() < this.hintCopiedUntil ? [el("p", { class: "notice" }, "盤面とこのヒントを開く URL をコピーしました。")] : [];
     panel.replaceChildren(controls, ...copied, ...this.hintText("h3", view.title), ...view.paragraphs.flatMap((p) => this.hintText("p", p)));
     panel.classList.add("visible", "showing-hint");

@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { NESTED_TECHNIQUE_ID, assessAssumption, followAssessment } from "../src/core/engine.ts";
 import { presentHint } from "../src/core/hint-presenter.ts";
 import { type BoardState, type Deduction, type Problem, type PuzzleDefinition } from "../src/core/types.ts";
+import { plainText } from "./hint-views.ts";
 import { searchedHere } from "./search-here.ts";
 
 it("follows an assumption that ends at a deduction against an element decided already", () => {
@@ -46,4 +47,29 @@ it("letters the place a contradiction of a value assumed further marks itself, a
     ["A", 1, "target"],
     ["仮", 0, "assume"],
   ]);
+});
+
+it("letters the places a case names on its own apart from those of its step, and calls the assumed place by its own label", () => {
+  const def = { techniques: [], describeValue: (_layer: string, value: number) => (value === 1 ? "黒マス" : "白マス") } as unknown as PuzzleDefinition<Problem>;
+  const state: BoardState = { cells: [0, 0, 0, 0, 0, 0], edges: [], notes: [] };
+  const step: Deduction = {
+    techniqueId: "t",
+    reasons: [{ kind: "cell", index: 1, role: "reason", label: "A" }],
+    changes: [{ layer: "cells", index: 2, value: 1 }],
+    guide: "",
+    message: "A を見ると、? は「黒マス」に決まります",
+    reasonCases: [
+      { changes: [], message: "A は B と並びます", highlights: [{ kind: "cell", index: 3, role: "reason", label: "B" }] },
+      { changes: [], message: "A は D と並びます", highlights: [{ kind: "cell", index: 0, role: "reason", label: "D" }] },
+    ],
+  };
+  const hypothesis = { assumption: { layer: "cells" as const, index: 0, value: 1 }, steps: [step], contradiction: { message: "", highlights: [] }, hypotheticalState: state, conclusion: [{ layer: "cells" as const, index: 0, value: 2 }] };
+  const shown = (at: number) => {
+    const { paragraphs, highlights } = presentHint(def, {} as Problem, state, { type: "hypothesis", hypothesis }, 3, at);
+    return { text: plainText(def, paragraphs[1]), labels: highlights.flatMap((h) => (h.label ? [`${h.label}${h.index}`] : [])) };
+  };
+  // What the step decides takes the letter after those of its cases.
+  expect(shown(1)).toEqual({ text: "1 手目 ケース 1/2: A は B と並びます。", labels: ["A1", "B3", "仮0"] });
+  expect(shown(2)).toEqual({ text: "1 手目 ケース 2/2: A は 仮 と並びます。", labels: ["A1", "仮0"] });
+  expect(shown(3)).toEqual({ text: "1 手目: A を見ると、C は「黒マス」に決まります。", labels: ["A1", "C2", "仮0"] });
 });

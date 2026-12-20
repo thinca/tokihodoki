@@ -21,8 +21,8 @@ export interface HintView {
   applicable?: Change[];
   /** Techniques the view is about, marked in the list of techniques. */
   techniqueIds: string[];
-  /** Step navigation for hypothesis replay. */
-  steps?: { current: number; total: number };
+  /** Step navigation for hypothesis replay, with how far it is told in the steps the hint announces. */
+  steps?: { current: number; total: number; caption?: string };
   /** What the next step shows, for the button going on. */
   stepLabel?: string;
 }
@@ -31,7 +31,7 @@ export interface HintView {
 export function hintLevels(hint: Hint): number {
   switch (hint.type) {
     case "deduction":
-      return pointersOf(hint.deduction, hint.technique.lookFor).length + (hint.deduction.cases?.length ? 3 : 2);
+      return pointersOf(hint.deduction, hint.technique.lookFor).length + (casesOf(hint.deduction).length > 0 ? 3 : 2);
     case "hypothesis":
       return 3;
     default:
@@ -39,13 +39,19 @@ export function hintLevels(hint: Hint): number {
   }
 }
 
+/** The cases a hint goes through one at a time: the ways ruled out, or the cases a reason is checked by. */
+function casesOf(told: Deduction | Contradiction): ContradictionCase[] {
+  return told.cases?.length ? told.cases : (told.reasonCases ?? []);
+}
+
 function contradictionFoundIn(steps: number, contradiction: Contradiction): string {
-  const cases = contradiction.cases?.length ?? 0;
+  const cases = casesOf(contradiction).length;
   if (cases > 0 && contradiction.casesAre) {
     const count = cases === 1 ? "1 通りだけ" : `${cases} 通り`;
     return `${steps > 0 ? `${steps} 手ほど進めると` : "そう仮定すると"}、${contradiction.casesAre}方法は ${count}になります。${cases === 1 ? "その置き方" : "それぞれ"}を確かめると矛盾が見つかるはずです。`;
   }
-  if (cases > 0) return `${steps > 0 ? `${steps} 手ほど進めて、` : ""}${cases === 1 ? "残る 1 通りの置き方を確かめる" : `${cases} 通りの場合を順に確かめる`}と矛盾が見つかるはずです。`;
+  if (cases > 0 && !contradiction.cases?.length) return `${steps > 0 ? `${steps} 手ほど進めて、` : ""}最後にケースに分けて確かめると矛盾が見つかるはずです。`;
+  if (cases > 0) return `${steps > 0 ? `${steps} 手ほど進めて、` : ""}${cases === 1 ? "残る 1 通りの置き方を確かめる" : `${cases} 通りのケースを順に確かめる`}と矛盾が見つかるはずです。`;
   return steps > 0 ? `${steps} 手ほど進めると矛盾が見つかるはずです。` : "すぐに矛盾が見つかるはずです。";
 }
 
@@ -57,12 +63,36 @@ function casesFrame(contradiction: Contradiction): Highlight[] {
 /** How many steps the level goes through, one at a time. */
 export function hintSteps(hint: Hint, level: number): number {
   if (hint.type === "hypothesis") {
-    return level === hintLevels(hint) ? hint.hypothesis.steps.length + (hint.hypothesis.contradiction.cases?.length ?? 0) : 0;
+    const { steps, contradiction } = hint.hypothesis;
+    return level === hintLevels(hint) ? stepViews(steps).length - 1 + casesOf(contradiction).length : 0;
   }
-  if (hint.type === "deduction" && hint.deduction.cases?.length) {
-    return level === hintLevels(hint) - 1 ? hint.deduction.cases.length : 0;
+  if (hint.type === "deduction" && casesOf(hint.deduction).length > 0) {
+    return level === hintLevels(hint) - 1 ? casesOf(hint.deduction).length : 0;
   }
   return 0;
+}
+
+/**
+ * What an assumption shows one at a time before its contradiction, from the board assumed: per
+ * step the cases its reason is checked by, on the board before it, then the step itself.
+ */
+export function stepViews(steps: Deduction[]): { played: number; reasonCase?: number }[] {
+  return [{ played: 0 }, ...steps.flatMap((step, k) => [...(step.reasonCases ?? []).map((_, i) => ({ played: k, reasonCase: i })), { played: k + 1 }])];
+}
+
+function reasonCaseParagraph(c: ContradictionCase, index: number, count: number): string {
+  return `ケース ${index + 1}/${count}: ${c.message}。`;
+}
+
+function withoutFills(highlights: Highlight[]): Highlight[] {
+  return highlights.filter((h) => h.role !== "shape" && h.role !== "room");
+}
+
+/** The highlights without the labeled ones the text does not name, and without the fills, as a case shows its own. */
+function shownWithCase(highlights: Highlight[], paragraphs: HintText[]): Highlight[] {
+  const text = paragraphs.map((p) => (typeof p === "string" ? p : p.filter((part) => typeof part === "string").join(""))).join("");
+  const named = (label: string) => new RegExp(`(?<![A-Za-z])${label.replace(/[?!]/, "\\$&")}(?![A-Za-z])`).test(text);
+  return withoutFills(highlights).filter((h) => !h.label || named(h.label));
 }
 
 /** Names the assumed element. Not a letter, which deductions use for their reasons. */
@@ -131,6 +161,7 @@ function relabelApart(contradiction: Contradiction, shownWith: Highlight[]): Con
     ...contradiction,
     message: retold(contradiction.message),
     cases: contradiction.cases?.map((c) => ({ ...c, message: retold(c.message) })),
+    reasonCases: contradiction.reasonCases?.map((c) => ({ ...c, message: retold(c.message) })),
     highlights: highlights.map((h) => (h.label ? { ...h, label: rename(h.label) } : h)),
   };
 }
@@ -184,14 +215,18 @@ function lettersOnlyAt(highlights: Highlight[], places: Set<string>): string[] {
 }
 
 /** Calls the assumed place by its own label where a letter would name it again, as one place carries one label. */
-function nameAssumed<T extends { message: string; highlights: Highlight[] }>(told: T, assumed: Highlight[]): T {
-  const letters = lettersOnlyAt(told.highlights, new Set(assumed.map(placeOf)));
-  if (letters.length === 0) return told;
-  return {
-    ...told,
-    message: letters.reduce((message, l) => replaceLabel(message, l, () => ASSUMPTION_LABEL), told.message),
-    highlights: told.highlights.filter((h) => !(h.label && letters.includes(h.label))),
-  };
+function nameAssumed<T extends { message: string; highlights: Highlight[]; reasonCases?: ContradictionCase[] }>(told: T, assumed: Highlight[]): T {
+  const places = new Set(assumed.map(placeOf));
+  const letters = lettersOnlyAt(told.highlights, places);
+  const retold = (message: string, named: string[]) => named.reduce((text, l) => replaceLabel(text, l, () => ASSUMPTION_LABEL), message);
+  const kept = (highlights: Highlight[], named: string[]) => highlights.filter((h) => !(h.label && named.includes(h.label)));
+  // A case names places of its own beside those of what it is a case of.
+  const reasonCases = told.reasonCases?.map((c) => {
+    const named = [...letters, ...lettersOnlyAt(c.highlights, places)];
+    return named.length > 0 ? { ...c, message: retold(c.message, named), highlights: kept(c.highlights, named) } : c;
+  });
+  if (letters.length === 0 && !reasonCases?.some((c, i) => c !== told.reasonCases![i])) return told;
+  return { ...told, message: retold(told.message, letters), highlights: kept(told.highlights, letters), ...(reasonCases ? { reasonCases } : {}) };
 }
 
 /**
@@ -284,11 +319,11 @@ function stepDecides(def: PuzzleDefinition<Problem>, step: Deduction): string[] 
 }
 
 /**
- * The step of an assumption with what it decides named by the first letter its reasons and words
+ * The step of an assumption with what it decides named by the first letter its reasons, cases and words
  * leave free rather than `?`. `?` asks what a place becomes before the answer is told, while the
  * step is told with its answer already on the board.
  */
-function letterTargets(def: PuzzleDefinition<Problem>, step: Deduction, told: { message: string; highlights: Highlight[] }): { message: string; targets: Highlight[]; letter: string } {
+function letterTargets(def: PuzzleDefinition<Problem>, step: Deduction, told: { message: string; highlights: Highlight[]; reasonCases?: ContradictionCase[] }): { message: string; targets: Highlight[]; letter: string } {
   const message = `${told.message}。${stepDecides(def, step).join("")}`.replace(/。$/, "");
   const targets = targetsOf(step);
   const asked = new Set(targets.filter((h) => h.label === TARGET_LABEL).map(placeOf));
@@ -299,7 +334,8 @@ function letterTargets(def: PuzzleDefinition<Problem>, step: Deduction, told: { 
     return places.size === asked.size && [...asked].every((p) => places.has(p));
   });
   let code = "A".charCodeAt(0);
-  const used = (l: string) => placesOf(l).size > 0 || replaceLabel(message, l, () => "") !== message;
+  const inCases = new Set((told.reasonCases ?? []).flatMap((c) => c.highlights.flatMap((h) => (h.label ? [h.label] : []))));
+  const used = (l: string) => placesOf(l).size > 0 || inCases.has(l) || replaceLabel(message, l, () => "") !== message;
   while (!same && used(String.fromCharCode(code))) code++;
   const letter = same ?? String.fromCharCode(code);
   return {
@@ -354,6 +390,23 @@ export function presentHint(
           paragraphs: [`${deduction.guide}。`],
           highlights: [...deduction.reasons, ...targets],
           techniqueIds: [technique.id],
+        };
+      }
+      const reasonCases = deduction.cases?.length ? [] : (deduction.reasonCases ?? []);
+      if (reasonCases.length > 0 && level === pointers.length + 2) {
+        const shown = Math.min(step ?? reasonCases.length, reasonCases.length);
+        const shownCase = shown > 0 ? reasonCases[shown - 1] : undefined;
+        const board = cloneState(state);
+        if (shownCase) for (const ch of shownCase.changes) board[ch.layer][ch.index] = ch.value;
+        const paragraphs = [shownCase ? reasonCaseParagraph(shownCase, shown - 1, reasonCases.length) : reasonCases.length === 1 ? "盤面に置いて確かめてみましょう。" : `${reasonCases.length} 通りのケースに分けて、順に盤面で確かめてみましょう。`];
+        return {
+          title: "ケースに分けて確かめる",
+          paragraphs,
+          highlights: shownCase ? [...shownWithCase([...deduction.reasons, ...targets], paragraphs), ...shownCase.highlights] : unlabelUnnamed(withoutFills([...deduction.reasons, ...targets]), paragraphs),
+          hypotheticalState: board,
+          techniqueIds: [technique.id],
+          steps: { current: shown, total: reasonCases.length },
+          stepLabel: "次のケース",
         };
       }
       const cases = deduction.cases ?? [];
@@ -429,22 +482,51 @@ export function presentHint(
       }
       // A contradiction that every way something can go breaks a rule is checked way by way, as
       // further steps after the deductions.
-      const cases = hypothesis.contradiction.cases ?? [];
-      const total = steps.length + cases.length;
+      const cases = casesOf(hypothesis.contradiction);
+      const views = stepViews(steps);
+      const total = views.length - 1 + cases.length;
       const shown = Math.min(step ?? total, total);
-      const played = Math.min(shown, steps.length);
+      const { played, reasonCase } = views[Math.min(shown, views.length - 1)];
       const board = cloneState(state);
       board[assumption.layer][assumption.index] = assumption.value;
       for (const s of steps.slice(0, played)) for (const ch of s.changes) board[ch.layer][ch.index] = ch.value;
-      const caseIndex = shown - steps.length - 1;
+      const caseIndex = shown - views.length;
       const shownCase = caseIndex >= 0 ? cases[caseIndex] : undefined;
       if (shownCase) for (const ch of shownCase.changes) board[ch.layer][ch.index] = ch.value;
-      const last = !shownCase && played > 0 ? steps[played - 1] : undefined;
-      const reached = played === steps.length;
+      const reached = shown >= views.length - 1;
       const finished = shown === total;
       const paragraphs: HintText[] = [`${ASSUMPTION_LABEL} を${describe(def, assumption.layer, assumption.value)}と仮定した場合の盤面です。`];
-      const lastStep = last && nameAssumed({ message: last.message, highlights: last.reasons }, assumed);
-      const lettered = last && lastStep && letterTargets(def, last, lastStep);
+      const ways = hypothesis.contradiction.casesAre !== undefined;
+      const stepLabel = shown < views.length - 1 ? (views[shown + 1].reasonCase !== undefined ? "次のケース" : "次の手") : ways ? "次の置き方" : "次のケース";
+      const caption = (hand: number, within?: string) => `${hand} / ${steps.length} 手${within ? `（${within}）` : ""}`;
+      const techniqueLed = (s: Deduction, number: number): (string | TechniqueRef)[] => {
+        const technique = techniqueOf(def, s);
+        return [`${number} 手目`, ...(technique ? ["（", ...named(technique), "）"] : [])];
+      };
+      const lettering = (s: Deduction) => {
+        const told = nameAssumed({ message: s.message, highlights: s.reasons, reasonCases: s.reasonCases }, assumed);
+        return { told, lettered: letterTargets(def, s, told) };
+      };
+      if (reasonCase !== undefined) {
+        const checked = steps[played];
+        const { told, lettered } = lettering(checked);
+        const reasonCases = told.reasonCases!;
+        const shownReason = reasonCases[reasonCase];
+        for (const ch of shownReason.changes) board[ch.layer][ch.index] = ch.value;
+        const message = replaceLabel(reasonCaseParagraph(shownReason, reasonCase, reasonCases.length), TARGET_LABEL, () => lettered.letter);
+        paragraphs.push([...techniqueLed(checked, played + 1), ` ${message}`]);
+        return {
+          title: "仮定から矛盾を導く",
+          paragraphs,
+          highlights: [...shownWithCase([...told.highlights, ...lettered.targets], paragraphs), ...shownReason.highlights, ...assumed],
+          hypotheticalState: board,
+          techniqueIds: [...new Set(steps.slice(0, played + 1).flatMap((s) => [s.techniqueId, ...(s.refuted?.techniqueIds ?? [])]))],
+          steps: { current: shown, total, caption: caption(played + 1, `ケース ${reasonCase + 1}/${reasonCases.length}`) },
+          stepLabel,
+        };
+      }
+      const last = !shownCase && played > 0 ? steps[played - 1] : undefined;
+      const { told: lastStep, lettered } = last ? lettering(last) : { told: undefined, lettered: undefined };
       let lastTargets = lettered?.targets ?? [];
       const refuted = last && lettered ? tellRefuted(def, last, lettered.letter, [...lastTargets, ...assumed]) : null;
       const lastReasons = [...(lastStep?.highlights ?? []), ...(refuted?.highlights ?? [])];
@@ -461,16 +543,16 @@ export function presentHint(
           lastMessage = replaceLabel(lastMessage, lettered.letter, () => names.join(" と "), true);
         }
       }
-      const lastTechnique = last && techniqueOf(def, last);
-      if (last) paragraphs.push([`${played} 手目`, ...(lastTechnique ? ["（", ...named(lastTechnique), "）"] : []), `: ${lastMessage}。`, ...(refuted?.text ?? [])]);
+      if (last) paragraphs.push([...techniqueLed(last, played), `: ${lastMessage}。`, ...(refuted?.text ?? [])]);
       const marked = marksError(contradiction.highlights);
       if (reached && (cases.length === 0 || shownCase)) paragraphs.push(`矛盾${marked && !shownCase ? `（盤面の ${CONTRADICTION_LABEL}）` : ""}: ${contradiction.message}`);
       // Ways of placing something are numbered, while cases that each tell their own value are not.
-      const ways = hypothesis.contradiction.casesAre !== undefined;
-      if (shownCase) paragraphs.push(caseParagraph(contradiction.cases![caseIndex], caseIndex, cases.length, ways));
+      if (shownCase) paragraphs.push(contradiction.cases?.length ? caseParagraph(contradiction.cases[caseIndex], caseIndex, cases.length, ways) : reasonCaseParagraph(contradiction.reasonCases![caseIndex], caseIndex, cases.length));
       if (finished) paragraphs.push(`したがって、${ASSUMPTION_LABEL} は${describe(def, conclusion[0].layer, conclusion[0].value)}に決まります。`);
       const contradictionHighlights = shownCase
-        ? [...contradiction.highlights.map((h) => ({ ...h, role: "focus" as const })), ...labelFirstError(shownCase.highlights)]
+        ? contradiction.cases?.length
+          ? [...contradiction.highlights.map((h) => ({ ...h, role: "focus" as const })), ...labelFirstError(shownCase.highlights)]
+          : [...shownWithCase(contradiction.highlights, paragraphs), ...shownCase.highlights]
         : reached && cases.length === 0
           ? labelFirstError(contradiction.highlights)
           : [];
@@ -481,8 +563,8 @@ export function presentHint(
         hypotheticalState: board,
         applicable: finished ? conclusion : undefined,
         techniqueIds: [...new Set(steps.slice(0, played).flatMap((s) => [s.techniqueId, ...(s.refuted?.techniqueIds ?? [])]))],
-        steps: { current: shown, total },
-        stepLabel: shown < steps.length ? "次の手" : ways ? "次の置き方" : "次の場合",
+        steps: { current: shown, total, caption: caption(played, shownCase ? `${ways ? "置き方" : "ケース"} ${caseIndex + 1}/${cases.length}` : undefined) },
+        stepLabel,
       };
     }
   }
