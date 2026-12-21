@@ -491,7 +491,7 @@ it("tells by the name the step gives it an island the contradiction counts among
   if (hint.type !== "hypothesis") throw new Error(hint.type);
   const view = presentHint(def, problem, state, hint, hintLevels(hint), hintSteps(hint, hintLevels(hint)));
   const text = view.paragraphs.map((p) => plainText(def, p)).join("");
-  expect(text).toContain("B と D と E の数字はすでに満たされていて、これ以上橋をかけられないため、! の島に数字の数だけ橋をかけられません");
+  expect(text).toContain("A と D と E の数字はすでに満たされていて、これ以上橋をかけられないため、! の島に数字の数だけ橋をかけられません");
   expect(labelCountProblems(text, view.highlights)).toEqual([]);
   const places = new Map<number, string[]>();
   for (const h of view.highlights) if (h.label && h.kind === "cell") places.set(h.index, [...(places.get(h.index) ?? []), h.label]);

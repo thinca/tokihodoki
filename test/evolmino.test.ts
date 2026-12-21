@@ -274,10 +274,10 @@ describe("evolmino hints", () => {
     const at = (r: number, c: number) => problem.grid.cell(r, c);
     const technique = evolminoTechniques.find((t) => t.id === "evolmino.fitting-anchor")!;
     const [deduction] = technique.find(problem, state);
-    expect(deduction.message).toContain("A を C につないだブロックの形は、ケース 1 で確かめたとおり、どうつないでも、後にあるブロック B が広がれるマス D に収まりません。");
+    expect(deduction.message).toContain("A を B につないだブロックの形は、ケース 1 で確かめたとおり、どうつないでも、後にあるブロック C が広がれるマス D に収まりません。");
     const [only] = deduction.reasonCases!;
     expect(only.message).toContain(
-      "後にあるブロック B は、そうしてできるブロックの □ の隣のマスを通れないので、広がれるのは D のうち水色で塗ったマスだけです。" +
+      "後にあるブロック C は、そうしてできるブロックの □ の隣のマスを通れないので、広がれるのは D のうち水色で塗ったマスだけです。" +
         "そうしてできるブロックは少なくとも縦に 3 マス分の高さがあり、水色のマスの高さもちょうど 3 マス分なので、上下にずらして重ねることはできません。" +
         "そのまま重ねると、いちばん下の行に □ が 2 つ以上入りますが、水色のマスのいちばん下の行には 1 マスしかありません",
     );

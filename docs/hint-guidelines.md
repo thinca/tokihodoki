@@ -164,8 +164,10 @@ The reason a hint gives must be true as stated, not just lead to the right concl
 
 - Refer to places only by labels drawn on the board.
   - `?` marks what is decided.
-    A step of an assumption names it by the first free letter instead, or by the letter of a reason on exactly the same places, since its answer is already on the board and nothing is left to ask.
+    A step of an assumption names it by a letter instead, or by the letter of a reason on exactly the same places, since its answer is already on the board and nothing is left to ask.
   - Letters mark the reasons.
+    They go in the order the player reads them: a text names A before B, and the cases shown before a step come before its message.
+    Bad: 「E に □ を置くと、…ブロック A とつながります。…D と E を含みます。…B が広がれるマス C…」.
   - `仮` marks an assumption.
   - `!` marks a contradiction.
 - Bad: 「ここを「線」と仮定した場合…8 手目: ここをつなぐと…」, where the two 「ここ」 are different places.

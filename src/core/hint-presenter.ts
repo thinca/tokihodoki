@@ -134,7 +134,7 @@ function relabelApart(contradiction: Contradiction, shownWith: Highlight[]): Con
   const named = new Map(shownWith.flatMap((h): [string, string][] => (h.label && (/^[A-Z]$/.test(h.label) || h.label === ASSUMPTION_LABEL) ? [[placeOf(h), h.label]] : [])));
   const namesOne = (label: string) => new Set(shownWith.filter((h) => h.label === label).map(placeOf)).size === 1;
   const taken = new Set(shownWith.flatMap((h) => (h.label ? [h.label] : [])));
-  const own = [...new Set(contradiction.highlights.flatMap((h) => (h.label && /^[A-Z]$/.test(h.label) ? [h.label] : [])))];
+  const own = [...new Set(contradiction.highlights.flatMap((h) => (h.label && /^[A-Z]$/.test(h.label) ? [h.label] : [])))].sort();
   const alsoNamed = new Map<string, string[]>();
   let highlights = contradiction.highlights;
   for (const l of own) {
@@ -163,6 +163,40 @@ function relabelApart(contradiction: Contradiction, shownWith: Highlight[]): Con
     cases: contradiction.cases?.map((c) => ({ ...c, message: retold(c.message) })),
     reasonCases: contradiction.reasonCases?.map((c) => ({ ...c, message: retold(c.message) })),
     highlights: highlights.map((h) => (h.label ? { ...h, label: rename(h.label) } : h)),
+  };
+}
+
+const LETTER = /(?<![A-Za-z])[A-Z](?![A-Za-z])/g;
+
+const LETTERS_LISTED = /(?<![A-Za-z])[A-Z](?:、[A-Z])*(?:、| と )[A-Z](?![A-Za-z])/g;
+
+/**
+ * The letters given again from A in the order a player reading the texts one after another first
+ * meets them, so that a sentence names its places in the order of the alphabet: how a text and
+ * the highlights of those texts read with the letters so given. With `listsSorted`, for texts
+ * that list letters in no order of their own, as 「B、C と D のどれか」, a list is told in the
+ * order of the alphabet too, where a letter met before the list would come after a new one.
+ */
+export function lettersAsRead(
+  texts: string[],
+  drawn: Highlight[],
+  listsSorted = false,
+): { retell: (text: string) => string; relabel: (highlights: Highlight[]) => Highlight[]; rename: (label: string) => string } {
+  const letters = new Set(drawn.flatMap((h) => (h.label && /^[A-Z]$/.test(h.label) ? [h.label] : [])));
+  const met = [...new Set(texts.flatMap((text) => text.match(LETTER) ?? []))].filter((l) => letters.has(l));
+  const renamed = new Map([...met, ...[...letters].filter((l) => !met.includes(l)).sort()].map((l, i) => [l, String.fromCharCode("A".charCodeAt(0) + i)]));
+  const rename = (label: string) => renamed.get(label) ?? label;
+  return {
+    rename,
+    retell: (text) => {
+      const renamed = text.replace(LETTER, rename);
+      if (!listsSorted) return renamed;
+      return renamed.replace(LETTERS_LISTED, (list) => {
+        const sorted = (list.match(LETTER) ?? []).sort();
+        return list.replace(LETTER, () => sorted.shift()!);
+      });
+    },
+    relabel: (highlights) => highlights.map((h) => (h.label && renamed.has(h.label) ? { ...h, label: rename(h.label) } : h)),
   };
 }
 
@@ -319,9 +353,9 @@ function stepDecides(def: PuzzleDefinition<Problem>, step: Deduction): string[] 
 }
 
 /**
- * The step of an assumption with what it decides named by the first letter its reasons, cases and words
- * leave free rather than `?`. `?` asks what a place becomes before the answer is told, while the
- * step is told with its answer already on the board.
+ * The step of an assumption with what it decides named by a letter rather than `?`, the first its
+ * reasons, cases and words leave free. `?` asks what a place becomes before the answer is told,
+ * while the step is told with its answer already on the board.
  */
 function letterTargets(def: PuzzleDefinition<Problem>, step: Deduction, told: { message: string; highlights: Highlight[]; reasonCases?: ContradictionCase[] }): { message: string; targets: Highlight[]; letter: string } {
   const message = `${told.message}。${stepDecides(def, step).join("")}`.replace(/。$/, "");
@@ -503,18 +537,24 @@ export function presentHint(
         const technique = techniqueOf(def, s);
         return [`${number} 手目`, ...(technique ? ["（", ...named(technique), "）"] : [])];
       };
+      // The letters go by the order the step is read in: its cases, then its message.
       const lettering = (s: Deduction) => {
-        const told = nameAssumed({ message: s.message, highlights: s.reasons, reasonCases: s.reasonCases }, assumed);
-        return { told, lettered: letterTargets(def, s, told) };
+        const named = nameAssumed({ message: s.message, highlights: s.reasons, reasonCases: s.reasonCases }, assumed);
+        const { message, targets, letter } = letterTargets(def, s, named);
+        const cases = (named.reasonCases ?? []).map((c) => ({ ...c, message: replaceLabel(c.message, TARGET_LABEL, () => letter) }));
+        const { retell, relabel, rename } = lettersAsRead([...cases.map((c) => c.message), message], [...named.highlights, ...targets, ...cases.flatMap((c) => c.highlights)]);
+        return {
+          told: { highlights: relabel(named.highlights), reasonCases: cases.map((c) => ({ ...c, message: retell(c.message), highlights: relabel(c.highlights) })) },
+          lettered: { message: retell(message), targets: relabel(targets), letter: rename(letter) },
+        };
       };
       if (reasonCase !== undefined) {
         const checked = steps[played];
         const { told, lettered } = lettering(checked);
-        const reasonCases = told.reasonCases!;
+        const reasonCases = told.reasonCases;
         const shownReason = reasonCases[reasonCase];
         for (const ch of shownReason.changes) board[ch.layer][ch.index] = ch.value;
-        const message = replaceLabel(reasonCaseParagraph(shownReason, reasonCase, reasonCases.length), TARGET_LABEL, () => lettered.letter);
-        paragraphs.push([...techniqueLed(checked, played + 1), ` ${message}`]);
+        paragraphs.push([...techniqueLed(checked, played + 1), ` ${reasonCaseParagraph(shownReason, reasonCase, reasonCases.length)}`]);
         return {
           title: "仮定から矛盾を導く",
           paragraphs,

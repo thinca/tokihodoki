@@ -1,4 +1,5 @@
 import { Grid } from "../../core/grid.ts";
+import { lettersAsRead } from "../../core/hint-presenter.ts";
 import { boardOf, compiledTechnique, type RawDeduction } from "../../core/native.ts";
 import { EvolminoEngine } from "../../native/tokihodoki_engine.js";
 import type { BoardState, Contradiction, ContradictionCase, Deduction, Side, Technique, TechniqueExample } from "../../core/types.ts";
@@ -33,7 +34,20 @@ function compiled(
   technique: Omit<EvolminoTechnique, "find">,
   explain: (problem: EvolminoProblem, raw: RawDeduction, lookFor: string, state: BoardState) => Omit<Deduction, "techniqueId" | "changes">,
 ): EvolminoTechnique {
-  return compiledTechnique(engineOf, () => EvolminoEngine.techniqueIds(), technique, explain);
+  return compiledTechnique(engineOf, () => EvolminoEngine.techniqueIds(), technique, (...found) => {
+    const told = explain(...found);
+    const cases = told.reasonCases;
+    // Lettered as a step of an assumption is read, the cases it goes through and then its message,
+    // so that a hint letters the places as that step does; the guide read before them lists its letters.
+    const { retell, relabel } = lettersAsRead([...(cases ?? []).map((c) => c.message), told.message, told.guide], [...told.reasons, ...(cases ?? []).flatMap((c) => c.highlights)], true);
+    return {
+      ...told,
+      guide: retell(told.guide),
+      message: retell(told.message),
+      reasons: relabel(told.reasons),
+      ...(cases ? { reasonCases: cases.map((c) => ({ ...c, message: retell(c.message), highlights: relabel(c.highlights) })) } : {}),
+    };
+  });
 }
 
 const cellsOfChanges = (raw: RawDeduction) => raw.changes.map((ch) => ch.index);
@@ -638,12 +652,11 @@ class Places {
 
   /**
    * Names for single cells that the cases of a hint speak of, each shown with its case alone: the
-   * letter of the cell where the hint has one, or else one after the hint's own and after the
-   * `skipped` letters a step of an assumption gives to what the hint decides.
+   * letter of the cell where the hint has one, or else one after the hint's own.
    */
-  forCases(skipped: number): CaseMarks {
+  forCases(): CaseMarks {
     const known = new Map(this.named.filter((place) => place.cells.length === 1).map((place) => [place.cells[0], place.label]));
-    return new CaseMarks(known, this.code + skipped);
+    return new CaseMarks(known, this.code);
   }
 }
 
@@ -899,10 +912,10 @@ class ReasonCases {
 
   /**
    * The cases as a hint goes through them before its message, the first led by what the hint says
-   * before its reasons and of the fills. `skipped` is as `Places.forCases` takes it.
+   * before its reasons and of the fills.
    */
-  led(places: Places, skipped: number, lead: string | null): ContradictionCase[] | undefined {
-    const names = places.forCases(skipped);
+  led(places: Places, lead: string | null): ContradictionCase[] | undefined {
+    const names = places.forCases();
     const cases = this.told.flatMap((tell) => tell(names));
     if (cases.length === 0) return undefined;
     return lead === null ? cases : cases.map((c, i) => (i === 0 ? { ...c, message: `${lead}${this.shapes ? CONTAINS : ""}${FILLS}。${c.message}` } : c));
@@ -961,11 +974,14 @@ export function tellNoFit(problem: EvolminoProblem, state: BoardState, piece: nu
   });
   const kinds = reached.every((x) => x.placed) ? "矢印のマスを含むブロック" : reached.some((x) => x.placed) ? "矢印のマスや、それを含むブロック" : "矢印のマス";
   const fills = comparedFills(refusals, (i) => [...piece, ...reached[i].cells]);
+  const message = `! のブロックは、矢印のマスを含むまで広がるので、${kinds} ${listed(names)} ${reached.length === 1 ? "" : reached.length === 2 ? "のどちらか" : "のどれか"}とつながります。${why.join("。")}。${fills.length > 0 || cases.count > 0 ? `${FILLS}。` : ""}`;
+  // Told beside the message, which leads them.
+  const reasonCases = cases.led(places, null);
+  const { retell, relabel } = lettersAsRead([message, ...(reasonCases ?? []).map((c) => c.message)], [...places.highlights(), ...(reasonCases ?? []).flatMap((c) => c.highlights)], true);
   return {
-    message: `! のブロックは、矢印のマスを含むまで広がるので、${kinds} ${listed(names)} ${reached.length === 1 ? "" : reached.length === 2 ? "のどちらか" : "のどれか"}とつながります。${why.join("。")}。${fills.length > 0 || cases.count > 0 ? `${FILLS}。` : ""}`,
-    highlights: [...fills, ...cellHighlights(piece, "error").map((h, i) => (i === 0 ? { ...h, label: "!" } : h)), ...places.highlights()],
-    // Told beside the message, which leads them.
-    reasonCases: cases.led(places, 0, null),
+    message: retell(message),
+    highlights: [...fills, ...cellHighlights(piece, "error").map((h, i) => (i === 0 ? { ...h, label: "!" } : h)), ...relabel(places.highlights())],
+    reasonCases: reasonCases?.map((c) => ({ ...c, message: retell(c.message), highlights: relabel(c.highlights) })),
   };
 }
 
@@ -1070,7 +1086,7 @@ const fittingAnchor = compiled(
     const guide =
       `まだ矢印のマスを含まないブロック A を${reached ? ` ${reached} ` : "矢印のマス"}までつないだとき、できるブロックの大きさや形が同じ矢印の上のほかのブロックと合うか` +
       `${compared.length > 0 ? `、${comparing(compared)}` : ""}確かめて、? がどうなるか考えてみましょう`;
-    return { pointers, reasons, guide, message, reasonCases: cases.led(places, 1, grows) };
+    return { pointers, reasons, guide, message, reasonCases: cases.led(places, grows) };
   },
 );
 
@@ -1126,7 +1142,7 @@ const noFit = compiled(
       reasons,
       guide: `${joins}。そうしてできるブロックの大きさや形を、${comparing(compared)}、同じ矢印の上のほかのブロックと合うか考えてみましょう`,
       message: `${joins}。${why}${fills.length > 0 ? `。${FILLS}` : ""}`,
-      reasonCases: cases.led(places, 1, ""),
+      reasonCases: cases.led(places, ""),
     };
   },
 );
