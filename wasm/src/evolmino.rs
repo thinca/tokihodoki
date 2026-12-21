@@ -672,6 +672,31 @@ fn less_one_yardstick(grid: &Grid, earlier: &[usize], earlier_room: &[usize], la
     None
 }
 
+/// Why two blocks placed on an arrow cannot both be, by what a player checks on the board, as the
+/// facts tell it: how it is told, its numbers, the cells either may spread over that it measures
+/// and the cells its measure speaks of.
+/// - `CLASH_OUTGROWN`: the blocks placed between them, the fewest cells of the earlier and the
+///   most of the later.
+/// - `CLASH_OVERGROWN`, of two blocks one right after the other: the most cells of the earlier
+///   and the fewest of the later.
+/// - `CLASH_NO_ROOM`: the measure by which the room of the later does not hold the earlier, as
+///   `Yardstick`, or -1 when no measure tells that it lies nowhere in the room.
+/// - `CLASH_LESS_ONE`, of two blocks one right after the other: the measure by which the room of
+///   the earlier does not hold the later less a square, as `less_one_yardstick`, or -1 when no
+///   measure tells that it lies nowhere in the room whichever square is taken away.
+struct Clash {
+    kind: i32,
+    numbers: [i64; 5],
+    room: Vec<usize>,
+    marks: Vec<usize>,
+}
+
+const CLASH_OUTGROWN: i32 = 0;
+const CLASH_OVERGROWN: i32 = 1;
+const CLASH_NO_ROOM: i32 = 2;
+const CLASH_LESS_ONE: i32 = 3;
+const CLASH_UNTOLD: i32 = 4;
+
 struct Partner {
     candidate: Rc<Cand>,
     /// Whether it comes after the candidate it is told of.
@@ -1663,6 +1688,42 @@ impl ArrowAnalysis {
         Some(Unfit::Alone { others })
     }
 
+    /// Why the two blocks placed on the arrow, the first before the second, cannot both be, when
+    /// one reason a player checks on the board tells it: a count of cells before a shape, as it
+    /// is checked most easily.
+    fn clash(&self, x: &Rc<Cand>, y: &Rc<Cand>) -> Option<Clash> {
+        let (xs, ys) = (self.given(x, y)?, self.given(y, x)?);
+        if !any(&xs.sizes) || !any(&ys.sizes) {
+            return None;
+        }
+        let grid = &self.problem.grid;
+        let (i, j) = (self.index(x), self.index(y));
+        let between = self.placed_between(i, j) as i64;
+        let told = |kind: i32, numbers: [i64; 5], room: &CellSet, marks: Vec<usize>| Some(Clash { kind, numbers, room: room.list.clone(), marks });
+        if min_of(&xs.sizes) + 1 + between > max_of(&ys.sizes) {
+            return told(CLASH_OUTGROWN, [between, min_of(&xs.sizes), max_of(&ys.sizes), 0, 0], &ys.hull, Vec::new());
+        }
+        let next = j == i + 1;
+        if next && max_of(&xs.sizes) + 1 < min_of(&ys.sizes) {
+            return told(CLASH_OVERGROWN, [max_of(&xs.sizes), min_of(&ys.sizes), 0, 0, 0], &xs.hull, Vec::new());
+        }
+        if let Some((yardstick, marks)) = yardstick(grid, &xs.core, &ys.hull.list) {
+            return told(CLASH_NO_ROOM, yardstick, &ys.hull, marks);
+        }
+        if next {
+            if let Some(yardstick) = less_one_yardstick(grid, &xs.core, &xs.hull.list, &ys.core, &ys.hull.list) {
+                return told(CLASH_LESS_ONE, yardstick, &xs.hull, Vec::new());
+            }
+        }
+        if !self.fits(&xs.core, &ys.hull, 0) {
+            return told(CLASH_NO_ROOM, [-1, 0, 0, 0, 0], &ys.hull, Vec::new());
+        }
+        if next && !self.fits(&ys.core, &xs.hull, 1) {
+            return told(CLASH_LESS_ONE, [-1, 0, 0, 0, 0], &xs.hull, Vec::new());
+        }
+        None
+    }
+
     /// The candidates that may be the block right before or right after the candidate, or none
     /// when no one reason tells whether some may.
     fn partners(&self, x: &Rc<Cand>) -> Option<Vec<Rc<Cand>>> {
@@ -2005,6 +2066,34 @@ impl Evolmino {
     pub fn broken_by(&self, s: &State) -> Option<(i32, Vec<usize>)> {
         let look = self.look(s);
         self.broken_rule(&look.analysis.board).or_else(|| self.broken_arrow(&look.analysis))
+    }
+
+    /// Why the board breaks the rule of the sizes or of the shapes of the blocks on an arrow, by
+    /// two of the blocks `broken_by` tells: how it is told, as `Clash`, whether the two go one
+    /// right after the other, its five numbers, how many cells the earlier block, the later one,
+    /// the room and the cells its measure speaks of have, then those cells. Told as
+    /// `CLASH_UNTOLD` when the rule is broken by two blocks that no one reason tells of, and
+    /// nothing otherwise.
+    pub fn broken_why(&self, s: &State) -> Vec<i32> {
+        let look = self.look(s);
+        let Some((SIZES | SHAPES, cells)) = self.broken_by(s) else { return Vec::new() };
+        for arrow in &look.analysis.arrows {
+            let blocks: Vec<&Rc<Cand>> = arrow.chain.iter().filter(|c| c.placed && cells.contains(&c.cell)).collect();
+            let pairs = || blocks.iter().enumerate().flat_map(|(i, x)| blocks[i + 1..].iter().map(move |y| (*x, *y)));
+            let found = pairs().find_map(|(x, y)| arrow.clash(x, y).map(|clash| (x, y, clash))).or_else(|| {
+                let untold = Clash { kind: CLASH_UNTOLD, numbers: [0; 5], room: Vec::new(), marks: Vec::new() };
+                (blocks.len() == 2).then(|| (blocks[0], blocks[1], untold))
+            });
+            let Some((x, y, clash)) = found else { continue };
+            let mut row = vec![clash.kind, (arrow.index(y) == arrow.index(x) + 1) as i32];
+            row.extend(clash.numbers.iter().map(|&n| n as i32));
+            row.extend([x.core.len(), y.core.len(), clash.room.len(), clash.marks.len()].map(|n| n as i32));
+            for cells in [&x.core, &y.core, &clash.room, &clash.marks] {
+                row.extend(ints(cells));
+            }
+            return row;
+        }
+        Vec::new()
     }
 
     /// Why no arrow cell takes the block off the arrows that holds the cell: how many arrow cells

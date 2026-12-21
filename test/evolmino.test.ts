@@ -61,7 +61,7 @@ describe("evolmino rules", () => {
 
   it("finds a closed block too small to come after the one before", () => {
     const { problem, state } = evolminoExample(["x.x..", "oxox.", "oxoxx", "x.x..", "....."], ROW, []);
-    expect(evolmino.findContradiction(problem, state)?.message).toBe("矢印に沿って、ブロックを 1 マスずつ大きくできません。");
+    expect(evolmino.findContradiction(problem, state)?.message).toBe("A は 2 マス以上あるので、矢印でそれより後にあるブロック B は、3 マス以上になるはずです。しかし、B は 2 マスで、これ以上広がれません。");
   });
 
   it("finds a block on an arrow with no cell left for a block one square larger or smaller beside it", () => {
@@ -298,6 +298,73 @@ describe("evolmino hints", () => {
     const last = presentHint(evolmino, problem, state, hint, hintLevels(hint));
     expect(last.paragraphs).toEqual(["ケース 1 のつなぎ方はできません。ほかに届く矢印のマスは C のブロックのものだけで、A を C につなぐには ? を通るしかありません。", "? は「□」に決まります。"]);
     expect(last.highlights.flatMap((h) => (h.label ? [h.label] : [])).sort().join("")).toBe("??????AC");
+  });
+
+  it("tell two blocks on an arrow that do not go together by their sizes", () => {
+    const told = (rows: string[]) => {
+      const { problem, state } = evolminoExample(rows, ROW, []);
+      const { message, highlights } = evolmino.findContradiction(problem, state)!;
+      return [message, highlights.flatMap((h) => (h.label ? [`${h.label}${h.index}`] : [])).join(" ")];
+    };
+    expect(told(["oxoxo", "oxoxo", "oxoxo", "xxxxx", "xxxxx"])).toEqual(["A は 3 マス以上あるので、矢印でそれより後にあるブロック B は、4 マス以上になるはずです。しかし、B は 3 マスで、これ以上広がれません。", "A0 B2"]);
+    expect(told(["oxoxx", "oxoxx", "oxoxx", "ox.xx", "xxxxx"])[0]).toBe("A は 4 マス以上あるので、矢印でそれより後にあるブロック B は、5 マス以上になるはずです。しかし、B は広がっても 4 マスまでです。");
+    expect(told(["xxoxx", "xxoxx", "oxoxx", "xxxxx", "xxxxx"])).toEqual(["A は 1 マスで、これ以上広がれないので、矢印でそのすぐ次のブロック B は、ちょうど 2 マスになるはずです。しかし、B はすでに 3 マスあります。", "A10 B2"]);
+  });
+
+  it("tell two blocks on an arrow that do not go together by a measure of the shape of one and the room of the other", () => {
+    const told = (rows: string[]) => {
+      const { problem, state } = evolminoExample(rows, ROW, []);
+      const { message, highlights } = evolmino.findContradiction(problem, state)!;
+      const at = (role: string) => highlights.filter((h) => h.role === role).map((h) => h.index).sort((a, b) => a - b);
+      return { message, shape: at("shape"), room: at("room"), labels: highlights.flatMap((h) => (h.label ? [`${h.label}${h.index}`] : [])).join(" ") };
+    };
+    // The later block holds the shape of the earlier, which its room is not high enough for.
+    expect(told(["oxxxx", "oxxxx", "oxo..", "xx...", "xxxxx"])).toEqual({
+      message:
+        "矢印で後にあるブロックは、前にあるブロックの形をそのまま含みます。前にあるブロック A は少なくとも縦に 3 マス分の高さがありますが、後にあるブロック B が広がれるマス C の高さは 2 マス分しかありません。" +
+        "盤面では、A の □ を黄色、B が広がれるマス C を水色で塗っています。",
+      shape: [0, 5, 10],
+      room: [12, 17, 18, 19],
+      labels: "C17 C18 C19 A0 B12",
+    });
+    // A later block that cannot grow is the room itself, with no letter of its own.
+    expect(told(["oxxxx", "oxxxx", "oxoxx", "xxooo", "xxxxx"])).toEqual({
+      message:
+        "矢印で後にあるブロックは、前にあるブロックの形をそのまま含みます。前にあるブロック A は少なくとも縦に 3 マス分の高さがありますが、これ以上広がれないブロック B の高さは 2 マス分しかありません。" +
+        "盤面では、A の □ を黄色、B の □ を水色で塗っています。",
+      shape: [0, 5, 10],
+      room: [12, 17, 18, 19],
+      labels: "A0 B12",
+    });
+    // The earlier block is the later one less a square, which its room is not high enough for.
+    expect(told(["xxxxo", "xxxxo", "oxxxo", "..xxo", "xxxxx"])).toEqual({
+      message:
+        "B は少なくとも縦に 4 マス分の高さがあり、□ を 1 つ除いても 3 マス分の高さが残ります。A はそのすぐ前のブロックで、それから □ を 1 つ除いた形ですが、A が広がれるマス C の高さは 2 マス分しかありません。" +
+        "盤面では、B の □ を黄色、A が広がれるマス C を水色で塗っています。",
+      shape: [4, 9, 14, 19],
+      room: [10, 15, 16],
+      labels: "C15 C16 A10 B4",
+    });
+  });
+
+  it("tell two blocks on an arrow that no measure tells apart by the shape that lies nowhere in the room", () => {
+    const { problem, state } = evolminoExample(["x.xoo", "..xoo", "oxxxo", "xxxxx", "xxxxx"], ROW, []);
+    const { message, highlights } = evolmino.findContradiction(problem, state)!;
+    expect(message).toBe(
+      "B は A のすぐ次のブロックなので、B の □ は、1 つを除いて、A をそのままずらした形に含まれます。しかし、A が広がれるマス C には、B の □ からどの 1 つを除いても、残りをそのままずらして収める場所がありません。" +
+        "盤面では、B の □ を黄色、A が広がれるマス C を水色で塗っています。",
+    );
+    expect(highlights.filter((h) => h.role === "room").map((h) => h.index).sort((a, b) => a - b)).toEqual([1, 5, 6, 10]);
+  });
+
+  it("letter the two cells a measure of two blocks on an arrow speaks of, leaving the block a cell for its own letter", () => {
+    const { problem, state } = evolminoExample(["xoxxx", "ooxox", "oxxox", "xxxoo", "xxxxo"], ROW, []);
+    const { message, highlights } = evolmino.findContradiction(problem, state)!;
+    expect(message).toBe(
+      "矢印で後にあるブロックは、前にあるブロックの形をそのまま含みます。前にあるブロック A は C と D を含みます。D は C から上に 1 マス・右に 1 マスずれたマスです。" +
+        "しかし、これ以上広がれないブロック B には、同じ向きにそれだけずれた 2 マスがありません。盤面では、A の □ を黄色、B の □ を水色で塗っています。",
+    );
+    expect(highlights.flatMap((h) => (h.label ? [`${h.label}${h.index}`] : [])).join(" ")).toBe("A6 B8 C5 D1");
   });
 
   it("name an arrow cell a block reaches by what the hint decides of it, not by a letter too", () => {

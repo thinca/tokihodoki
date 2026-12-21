@@ -1030,6 +1030,74 @@ export function tellNoFit(
   };
 }
 
+/** Why two blocks on an arrow cannot both be, numbered as `Clash` of the compiled engine tells it. */
+const CLASHES = ["outgrown", "overgrown", "no-room", "less-one", "untold"] as const;
+
+/**
+ * The contradiction of two blocks on an arrow whose sizes or shapes do not go together, told by
+ * what a player checks on the board, from the row `brokenWhy` of the compiled engine gives: the
+ * earlier block is A and the later B, and where a shape is laid in a room, the shape and the room
+ * are filled. Null when the row names no two blocks, or tells no reason for two blocks apart.
+ */
+export function tellClash(row: number[]): Pick<Contradiction, "message" | "highlights"> | null {
+  if (row.length === 0) return null;
+  const [told, next, ...rest] = row;
+  const numbers = rest.splice(0, 5);
+  const [earliers, laters, rooms, marked] = rest.splice(0, 4);
+  const [earlier, later, room, marks] = [rest.splice(0, earliers), rest.splice(0, laters), rest.splice(0, rooms), rest.splice(0, marked)];
+  const kind = CLASHES[told];
+  // The block the room is of, and the block whose shape is laid in it.
+  const [owner, ownerName, shape, shapeName] = kind === "less-one" ? [earlier, "A", later, "B"] : [later, "B", earlier, "A"];
+  const spread = room.filter((c) => !owner.includes(c));
+  const closed = spread.length === 0;
+  // The cells a measure speaks of are lettered while the block they are of keeps a cell for its own letter.
+  const named = shape.some((c) => !marks.includes(c)) ? marks.map((_, i) => String.fromCharCode("C".charCodeAt(0) + (closed ? 0 : 1) + i)) : [];
+  const space = closed ? `これ以上広がれないブロック ${ownerName} ` : `${ownerName} が広がれるマス C `;
+  const legend = `盤面では、${shapeName} の □ を黄色、${closed ? `${ownerName} の □ ` : `${ownerName} が広がれるマス C `}を水色で塗っています。`;
+  const tell = (): string | null => {
+    switch (kind) {
+      case "outgrown": {
+        const [between, least, most] = numbers;
+        const counted = between > 0 ? `間のブロック ${between} つの分も合わせて、` : "";
+        const limit = most === later.length ? `B は ${most} マスで、これ以上広がれません` : `B は広がっても ${most} マスまでです`;
+        return `A は ${least} マス以上あるので、矢印でそれより後にあるブロック B は、${counted}${least + 1 + between} マス以上になるはずです。しかし、${limit}。`;
+      }
+      case "overgrown": {
+        const [most, least] = numbers;
+        return most === earlier.length
+          ? `A は ${most} マスで、これ以上広がれないので、矢印でそのすぐ次のブロック B は、ちょうど ${most + 1} マスになるはずです。しかし、B はすでに ${least} マスあります。`
+          : `A は広がっても ${most} マスまでなので、矢印でそのすぐ次のブロック B は、${most + 1} マス以下になるはずです。しかし、B はすでに ${least} マスあります。`;
+      }
+      case "no-room":
+        return numbers[0] < 0
+          ? `${CONTAINS}しかし、後にあるブロック B ${closed ? "はこれ以上広がれず、その中" : "が広がれるマス C "}には、前にあるブロック A の形をそのままずらして収める場所がありません。${legend}`
+          : `${CONTAINS}${tellMeasure(numbers, "前にあるブロック A ", closed ? space : `後にあるブロック ${space}`, named).replace("には、広がれるマスがありません", closed ? "には、□ がありません" : "$&")}。${legend}`;
+      case "less-one":
+        return numbers[0] < 0
+          ? `B は A のすぐ次のブロックなので、B の □ は、1 つを除いて、A をそのままずらした形に含まれます。しかし、${space}には、B の □ からどの 1 つを除いても、残りをそのままずらして収める場所がありません。${legend}`
+          : `${tellLessOne(numbers, "B ", "A ", space)}。${legend}`;
+      default:
+        return next ? "矢印で A のすぐ次のブロック B を、A に □ を 1 つ加えた形にできません。" : null;
+    }
+  };
+  const message = tell();
+  if (message === null) return null;
+  const filled = kind === "no-room" || kind === "less-one";
+  const block = (cells: number[], label: string) => {
+    const at = Math.max(0, cells.findIndex((c) => !marks.includes(c)));
+    return cellHighlights(cells, "error").map((h, i) => (i === at ? { ...h, label } : h));
+  };
+  return {
+    message,
+    highlights: [
+      ...(filled ? [...cellHighlights(room, "room"), ...cellHighlights(shape, "shape"), ...(closed ? [] : labeled("C", cellHighlights(spread, "reason")))] : []),
+      ...block(earlier, "A"),
+      ...block(later, "B"),
+      ...named.flatMap((label, i) => labeled(label, cellHighlights([marks[i]], "reason"))),
+    ],
+  };
+}
+
 const fittingAnchor = compiled(
   {
     id: "evolmino.fitting-anchor",

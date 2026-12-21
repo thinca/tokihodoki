@@ -71,6 +71,10 @@ The reason a hint gives must be true as stated, not just lead to the right concl
   Bad: 「あるマスと、そこから上に 2 マス・右に 4 マスずれたマスを含みます」, which leaves the player to find the two cells.
   Instead: 「G と C を含みます。C は G から上に 2 マス・右に 4 マスずれたマスです」.
   Where no few cases cover every way, the bare claim stays, without fills.
+- A contradiction is told like any reason: which places are at odds, and by what count or measure.
+  Bad: 「矢印で A のすぐ次のブロック B を、A に □ を 1 つ加えた形にできません」, which leaves the player to lay one block over the other in every way.
+  Instead: 「前にあるブロック A は横に 3 マス並び、その 1 つ上の行にも □ があります。しかし、後にあるブロック B が広がれるマス C で横に 3 マス並ぶ行の 1 つ上の行には、広がれるマスがありません」, with A and C filled.
+  Where no measure tells it but the shape lies nowhere in the room, say so with the two filled; name the two places alone only where not even that holds.
 - A step concluded from assuming further inside an assumption tells the rule that further assumption breaks, and where.
   Bad: 「A をさらに「□」と仮定すると、すぐに矛盾が見つかるので、…」 with no word of the contradiction.
 

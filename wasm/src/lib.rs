@@ -349,6 +349,13 @@ impl EvolminoEngine {
         }
     }
 
+    /// Why two blocks on an arrow break the rule of their sizes or shapes, laid out as
+    /// `Evolmino::broken_why` tells.
+    #[wasm_bindgen(js_name = brokenWhy)]
+    pub fn broken_why(&self, cells: &[u8], edges: &[u8]) -> Vec<i32> {
+        self.0.broken_why(&state(cells, edges))
+    }
+
     /// Why no arrow cell takes the block off the arrows that holds the cell, laid out as
     /// `Evolmino::no_fit_why` tells.
     #[wasm_bindgen(js_name = noFitWhy)]
