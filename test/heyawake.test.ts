@@ -194,6 +194,20 @@ describe("heyawake patterns", () => {
     ]);
   });
 
+  it("leaves a 2xn room one of whose two ways cuts the white cells apart to the placements of the room", () => {
+    const rows = ["bbbbb", "bbaaa", "bbaaa", "bbbbb", "bbbbb"];
+    const decided = [".....", ".....", "#....", ".#...", "....."];
+    expect(deduce("heyawake.beside-foot", rows, [-1, 3], decided)).toEqual([".....", ".....", ".....", ".....", "....."]);
+    expect(deduce("heyawake.room-placement", rows, [-1, 3], decided)).toEqual([".....", "..#o#", "..o#o", ".....", "....."]);
+    const problem = problemOf(rows, [-1, 3]);
+    const state = { cells: decided.flatMap((row) => [...row].map((ch) => (ch === "#" ? BLACK : 0))), edges: [], notes: [] };
+    const [deduction] = heyawakeTechniques.find((t) => t.id === "heyawake.room-placement")!.find(problem, state);
+    expect(deduction.message).toBe("A の部屋に黒マスを隣り合わせずに置く方法は 2 通りですが、1 通りはルールに反するので、残るのは 1 通りだけです");
+    expect(deduction.cases!.map((c) => [c.message, c.highlights.filter((h) => h.label === "!").map((h) => h.index).sort((x, y) => x - y)])).toEqual([
+      ["白マスが黒マスの並びで分断されてしまいます", [8, 10, 12, 14, 16]],
+    ]);
+  });
+
   it("tells why the cells beside a room come out the same in each way", () => {
     const messageOf = (id: string, rows: string[], clues: number[]) => {
       const technique = heyawakeTechniques.find((t) => t.id === id)!;

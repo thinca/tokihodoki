@@ -1839,10 +1839,12 @@ fn white_cross(h: &Heyawake, s: &State) -> Vec<Raw> {
     found
 }
 
-/// facts: [[room]], then for each way to place its black cells that the board allows, its black
-/// cells and what the cells it does not touch would shut in if black (`shut_in`)
+/// facts: [[room]], then for each way to place its black cells that the board allows and that
+/// breaks no rule beyond the room, its black cells and what the cells it does not touch would
+/// shut in if black (`shut_in`)
 fn beside_foot(h: &Heyawake, s: &State) -> Vec<Raw> {
     let s = &s.cells;
+    let reach = OnceCell::new();
     let mut found = Vec::new();
     for (i, room) in h.rooms.iter().enumerate() {
         if room.clue < 2 || room.cells.len() as i32 != 2 * room.clue {
@@ -1854,7 +1856,10 @@ fn beside_foot(h: &Heyawake, s: &State) -> Vec<Raw> {
             continue;
         }
         let ways: Vec<Vec<usize>> = (0..2).map(|k| across.iter().enumerate().map(|(r, row)| row[(r + k) % 2]).collect()).collect();
-        let ways: Vec<&Vec<usize>> = ways.iter().filter(|w| fixed_placement(s, w, &[]).is_some() && room.cells.iter().all(|c| w.contains(c) || s[*c] != BLACK)).collect();
+        let ways: Vec<&Vec<usize>> = ways
+            .iter()
+            .filter(|w| fixed_placement(s, w, &[]).is_some() && room.cells.iter().all(|c| w.contains(c) || s[*c] != BLACK) && h.broken_rule(s, &reach, i, w).is_none())
+            .collect();
         // With one way left, the cells beside follow from that way by the rules alone, which simpler techniques tell.
         if ways.len() < 2 {
             continue;
