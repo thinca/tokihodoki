@@ -101,6 +101,17 @@ export interface Deduction {
    */
   reasonCases?: ContradictionCase[];
   /**
+   * What the hint says before going through them, without its full stop: what they have in common
+   * and what they cover between them. The cases then tell only what each supposes.
+   */
+  reasonCasesIntro?: string;
+  /**
+   * What the hint says in place of `message` once it has gone through them, without its full stop:
+   * what they lead to and the reasons told without cases, but nothing they or what introduces them
+   * have told. `message` stays the whole of it, for where it is read without the cases.
+   */
+  afterCases?: string;
+  /**
    * For a step inside an assumption that is itself concluded from assuming the other value, as
    * when one assumption alone does not lead to a contradiction: that other value.
    */
@@ -202,6 +213,17 @@ export interface Contradiction {
    * cannot be, the message naming the places as the contradiction's own does.
    */
   reasonCases?: ContradictionCase[];
+  /**
+   * What the hint says before going through them, without its full stop: what they have in common
+   * and what they cover between them. The cases then tell only what each supposes.
+   */
+  reasonCasesIntro?: string;
+  /**
+   * What the hint says in place of `message` once it has gone through them, with its full stop:
+   * what they lead to and the reasons told without cases, but nothing they or what introduces them
+   * have told. `message` stays the whole of it, for where it is read without the cases.
+   */
+  afterCases?: string;
 }
 
 export interface ContradictionCase {

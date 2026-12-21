@@ -49,7 +49,15 @@ The reason a hint gives must be true as stated, not just lead to the right concl
 - A reason that holds whichever way something goes is told by a few cases that cover every way, each with a measure of its own (`reasonCases`).
   Bad: 「A を C につないだブロックの形は、どうつないでも、後にあるブロック D が広がれるマス E に収まりません」, which leaves the player to try every way to join them.
   Split the ways by a cell beside the block that it takes or leaves out, put each case on the board with the cells it then has to pass, and tell the measure that case fails by: 「点線で囲んだマスを通らない場合を考えます。その場合、ひとつながりのブロックにするには、盤面に □ を置いたマスをすべて通るしかありません。…いちばん下の行に □ が 2 つ以上入りますが、… E のいちばん下の行には 1 マスしかありません」. Call the cells a case is about by the dotted frame around them, as the labeled cells of the same view are framed too.
-  The hint shows the cases one after another before the reason, as a step of an assumption too, and the reason then refers to them: 「ケース 1〜2 で確かめたとおり、…」.
+  The hint shows the cases one after another before what they decide, as a step of an assumption too.
+  Before the cases it tells, with no case number, what they share and what they cover between them (`reasonCasesIntro`), and each case starts with what it supposes.
+  Bad: 「ケース 1/5: A はまだ矢印のマスを含まないので、矢印のマスまで広げます。…」, a premise of all five told as the first of them.
+  Instead: 「A はまだ矢印のマスを含まないので、矢印のマスまで広げます。…つなぎ方を 5 つのケースに分けて、順に確かめます。ケース 1〜2 は A を B につなぐとき、…です」, then 「ケース 1/5: A を B につなぐとき、点線で囲んだマスを通る場合を考えます。…」.
+  What the fills are is told where they first show, in the first case.
+  After the cases the hint tells only what they lead to (`afterCases`), with the reasons it has for ways no case covers, and draws only the places that names.
+  Bad: 「A はまだ矢印のマスを含まないので、矢印のマスまで広げます。…A を B につないだブロックは、ケース 1〜2 で確かめたとおり、どうつないでも、…収まりません。…」, the premise and what each case found once more.
+  Instead: 「ケース 1〜5 のつなぎ方はどれもできません。A が届く矢印のマスはほかにないので、A を E につなぐには D を通るしかありません。D は「□」に決まります。」
+  Where the reason is read without its cases, as in the example of a technique or as the contradiction of a board, it is told whole and refers to no case.
   A case takes into account what it supposes: the cells its block passes are of that block, so that another block spreads neither over them nor beside them, nor past them.
   Bad: a case of a block going up from C, measured against all the cells D might spread over, most of which that very block has cut off.
   Instead, fill only the cells still left to the other block and tell by them: 「D は、そうしてできるブロックの □ の隣のマスを通れないので、広がれるのは E のうち水色で塗ったマスだけで、広がっても 4 マスまでです」.

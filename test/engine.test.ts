@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { NESTED_TECHNIQUE_ID, assessAssumption, followAssessment } from "../src/core/engine.ts";
-import { presentHint } from "../src/core/hint-presenter.ts";
+import { hintSteps, presentHint } from "../src/core/hint-presenter.ts";
 import { type BoardState, type Deduction, type Problem, type PuzzleDefinition } from "../src/core/types.ts";
 import { plainText } from "./hint-views.ts";
 import { searchedHere } from "./search-here.ts";
@@ -72,6 +72,39 @@ it("letters the places a case names on its own apart from those of its step, and
   expect(shown(1)).toEqual({ text: "1 手目 ケース 1/2: A は B と並びます。", labels: ["A1", "B3", "仮0"] });
   expect(shown(2)).toEqual({ text: "1 手目 ケース 2/2: A は 仮 と並びます。", labels: ["A1", "仮0"] });
   expect(shown(3)).toEqual({ text: "1 手目: A を見ると、C は「黒マス」に決まります。", labels: ["A1", "C2", "仮0"] });
+});
+
+it("tells a step after its cases by what they lead to, with what it decides and only the places that names", () => {
+  const def = { techniques: [], describeValue: (_layer: string, value: number) => (value === 1 ? "黒マス" : "白マス") } as unknown as PuzzleDefinition<Problem>;
+  const state: BoardState = { cells: [0, 0, 0, 0], edges: [], notes: [] };
+  const step: Deduction = {
+    techniqueId: "t",
+    reasons: [1, 3].map((index, i) => ({ kind: "cell" as const, index, role: "reason" as const, label: "AB"[i] })),
+    changes: [{ layer: "cells", index: 2, value: 1 }],
+    guide: "",
+    message: "A は B と並べないので、? を通ります",
+    reasonCases: [{ changes: [], message: "A は B と並びます", highlights: [] }],
+    afterCases: "ケース 1 のようにはできないので、A は ? を通ります",
+  };
+  const contradiction = {
+    message: "! は A と離れていて、どう置いてもつながりません。",
+    highlights: [
+      { kind: "cell" as const, index: 3, role: "error" as const, label: "!" },
+      { kind: "cell" as const, index: 1, role: "reason" as const, label: "A" },
+    ],
+    reasonCases: [{ changes: [], message: "! から A へ進みます", highlights: [] }],
+    reasonCasesIntro: "! と A をつなぐ方法を確かめます",
+    afterCases: "ケース 1 のようにはつなげません。",
+  };
+  const hypothesis = { assumption: { layer: "cells" as const, index: 0, value: 1 }, steps: [step], contradiction, hypotheticalState: state, conclusion: [{ layer: "cells" as const, index: 0, value: 2 }] };
+  const hint = { type: "hypothesis" as const, hypothesis };
+  const shown = (at: number) => {
+    const { paragraphs, highlights } = presentHint(def, {} as Problem, state, hint, 3, at);
+    return { text: plainText(def, paragraphs[1]), labels: highlights.flatMap((h) => (h.label ? [`${h.label}${h.index}`] : [])) };
+  };
+  expect(hintSteps(hint, 3)).toBe(5);
+  expect(shown(2)).toEqual({ text: "1 手目: ケース 1 のようにはできないので、A は C を通ります。C は「黒マス」に決まります。", labels: ["A1", "C2", "仮0"] });
+  expect(shown(5)).toEqual({ text: "矛盾（盤面の !）: ケース 1 のようにはつなげません。", labels: ["仮0", "!3"] });
 });
 
 it("calls the assumed place by its own label where a contradiction names it among places the step names", () => {

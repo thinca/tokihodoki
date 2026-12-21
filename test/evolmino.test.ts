@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { findHint } from "../src/core/engine.ts";
-import { presentHint } from "../src/core/hint-presenter.ts";
+import { hintLevels, presentHint } from "../src/core/hint-presenter.ts";
 import { Grid } from "../src/core/grid.ts";
 import { evolmino } from "../src/puzzles/evolmino/index.ts";
 import { EMPTY, SQUARE, createEvolminoProblem, decodeEvolmino, encodeEvolmino } from "../src/puzzles/evolmino/model.ts";
@@ -256,11 +256,18 @@ describe("evolmino hints", () => {
     const { problem, state } = evolminoExample(["......", ".#....", "o#oxo#", "######"], [[[2, 2], [2, 3], [2, 4]]], []);
     const at = (r: number, c: number) => problem.grid.cell(r, c);
     const contradiction = evolmino.findContradiction(problem, state)!;
-    expect(contradiction.message).toContain("A とつないだブロックは、ケース 1 で確かめたとおり、どうつないでも、後にあるブロック B が必要な大きさまで広がれません。");
+    // Read without its cases, the contradiction is told whole and names none of them.
+    expect(contradiction.message).toContain("A とつないだブロックは、どうつないでも、後にあるブロック B が必要な大きさまで広がれません。");
+    expect(contradiction.afterCases).toBe("ケース 1〜2 のつなぎ方はどちらもできないので、! のブロックは A と B のどちらともつなげません。");
+    expect(contradiction.reasonCasesIntro).toBe(
+      "! のブロックは、矢印のマスを含むまで広がるので、矢印のマスを含むブロック A と B のどちらかとつながります。" +
+        "矢印で後にあるブロックは、前にあるブロックの形をそのまま含みます。つなぎ方を 2 つのケースに分けて、順に確かめます。ケース 1 は ! のブロックを A とつなぐとき、ケース 2 は ! のブロックを B とつなぐときです",
+    );
     const [first] = contradiction.reasonCases!;
     // The block has to go around by the top row, which cuts the later block off from the cells left of it.
     expect(first.message).toBe(
       "! のブロックを A とつなぐとき、ひとつながりのブロックにするには、盤面に □ を置いたマスをすべて通るしかありません。" +
+        "盤面では、比べるブロックの □ を黄色、広がれるマスを水色で塗っています。" +
         "そうしてできるブロックは黄色の 7 マスを含むので、矢印でそれより後にあるブロック B は 8 マス以上になるはずですが、" +
         "B は、そうしてできるブロックの □ の隣のマスを通れないので、広がれるのは水色で塗ったマスだけで、広がっても 5 マスまでです",
     );
@@ -274,7 +281,10 @@ describe("evolmino hints", () => {
     const at = (r: number, c: number) => problem.grid.cell(r, c);
     const technique = evolminoTechniques.find((t) => t.id === "evolmino.fitting-anchor")!;
     const [deduction] = technique.find(problem, state);
-    expect(deduction.message).toContain("A を B につないだブロックの形は、ケース 1 で確かめたとおり、どうつないでも、後にあるブロック C が広がれるマス D に収まりません。");
+    expect(deduction.message).toContain("A を B につないだブロックの形は、どうつないでも、後にあるブロック C が広がれるマス D に収まりません。");
+    expect(deduction.reasonCasesIntro).toBe(
+      "A はまだ矢印のマスを含まないので、矢印のマスまで広げます。矢印で後にあるブロックは、前にあるブロックの形をそのまま含みます。A を B につなぐときにどうなるかを、盤面に置いて確かめます",
+    );
     const [only] = deduction.reasonCases!;
     expect(only.message).toContain(
       "後にあるブロック C は、そうしてできるブロックの □ の隣のマスを通れないので、広がれるのは D のうち水色で塗ったマスだけです。" +
@@ -283,6 +293,11 @@ describe("evolmino hints", () => {
     );
     const room = only.highlights.filter((h) => h.role === "room").map((h) => h.index).sort((a, b) => a - b);
     expect(room).toEqual([at(0, 4), at(0, 5), at(0, 6), at(0, 7), at(1, 4), at(1, 5), at(1, 6), at(1, 7), at(2, 4)]);
+    // The level after the case tells what it leads to, with the places that names.
+    const hint = { type: "deduction" as const, deduction, technique, followsLastMove: false };
+    const last = presentHint(evolmino, problem, state, hint, hintLevels(hint));
+    expect(last.paragraphs).toEqual(["ケース 1 のつなぎ方はできません。ほかに届く矢印のマスは C のブロックのものだけで、A を C につなぐには ? を通るしかありません。", "? は「□」に決まります。"]);
+    expect(last.highlights.flatMap((h) => (h.label ? [h.label] : [])).sort().join("")).toBe("??????AC");
   });
 
   it("name an arrow cell a block reaches by what the hint decides of it, not by a letter too", () => {

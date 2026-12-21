@@ -64,7 +64,7 @@ function casesFrame(contradiction: Contradiction): Highlight[] {
 export function hintSteps(hint: Hint, level: number): number {
   if (hint.type === "hypothesis") {
     const { steps, contradiction } = hint.hypothesis;
-    return level === hintLevels(hint) ? stepViews(steps).length - 1 + casesOf(contradiction).length : 0;
+    return level === hintLevels(hint) ? stepViews(steps).length - 1 + contradictionViews(contradiction).length : 0;
   }
   if (hint.type === "deduction" && casesOf(hint.deduction).length > 0) {
     return level === hintLevels(hint) - 1 ? casesOf(hint.deduction).length : 0;
@@ -74,10 +74,37 @@ export function hintSteps(hint: Hint, level: number): number {
 
 /**
  * What an assumption shows one at a time before its contradiction, from the board assumed: per
- * step the cases its reason is checked by, on the board before it, then the step itself.
+ * step what introduces the cases its reason is checked by and those cases, on the board before
+ * it, then the step itself.
  */
-export function stepViews(steps: Deduction[]): { played: number; reasonCase?: number }[] {
-  return [{ played: 0 }, ...steps.flatMap((step, k) => [...(step.reasonCases ?? []).map((_, i) => ({ played: k, reasonCase: i })), { played: k + 1 }])];
+export function stepViews(steps: Deduction[]): { played: number; reasonCase?: number; intro?: true }[] {
+  return [
+    { played: 0 },
+    ...steps.flatMap((step, k) => [
+      ...(step.reasonCases?.length && step.reasonCasesIntro !== undefined ? [{ played: k, intro: true as const }] : []),
+      ...(step.reasonCases ?? []).map((_, i) => ({ played: k, reasonCase: i })),
+      { played: k + 1 },
+    ]),
+  ];
+}
+
+/**
+ * What an assumption shows one at a time after its last step: the ways or cases its
+ * contradiction is checked by, by their numbers, and for cases that are introduced, what
+ * introduces them before and the contradiction they add up to after.
+ */
+function contradictionViews(contradiction: Contradiction): (number | "intro" | "told")[] {
+  const cases = casesOf(contradiction).map((_, i) => i);
+  return !contradiction.cases?.length && cases.length > 0 && contradiction.reasonCasesIntro !== undefined ? ["intro", ...cases, "told"] : cases;
+}
+
+/** The cases a reason is checked by with what introduces them as the first, to retell them alike, and back. */
+function withIntro(cases: ContradictionCase[] | undefined, intro: string | undefined): ContradictionCase[] | undefined {
+  return intro === undefined ? cases : [{ changes: [], message: intro, highlights: [] }, ...(cases ?? [])];
+}
+
+function withoutIntro(cases: ContradictionCase[], intro: string | undefined): { intro?: string; cases: ContradictionCase[] } {
+  return intro === undefined ? { cases } : { intro: cases[0].message, cases: cases.slice(1) };
 }
 
 function reasonCaseParagraph(c: ContradictionCase, index: number, count: number): string {
@@ -88,11 +115,24 @@ function withoutFills(highlights: Highlight[]): Highlight[] {
   return highlights.filter((h) => h.role !== "shape" && h.role !== "room" && h.role !== "way");
 }
 
-/** The highlights without the labeled ones the text does not name, and without the fills, as a case shows its own. */
-function shownWithCase(highlights: Highlight[], paragraphs: HintText[]): Highlight[] {
+/** The highlights without the labeled ones the text does not name. */
+function withoutUnnamed(highlights: Highlight[], paragraphs: HintText[]): Highlight[] {
   const text = paragraphs.map((p) => (typeof p === "string" ? p : p.filter((part) => typeof part === "string").join(""))).join("");
   const named = (label: string) => new RegExp(`(?<![A-Za-z])${label.replace(/[?!]/, "\\$&")}(?![A-Za-z])`).test(text);
-  return withoutFills(highlights).filter((h) => !h.label || named(h.label));
+  return highlights.filter((h) => !h.label || named(h.label));
+}
+
+/** The highlights the text names, without the fills, as a case shows its own. */
+function shownWithCase(highlights: Highlight[], paragraphs: HintText[]): Highlight[] {
+  return withoutUnnamed(withoutFills(highlights), paragraphs);
+}
+
+/**
+ * What is told once the cases of a reason have been gone through: what they lead to in place of
+ * the whole message, where the puzzle tells it.
+ */
+function afterCases<T extends { message: string; afterCases?: string; reasonCases?: ContradictionCase[] }>(told: T): T {
+  return told.reasonCases?.length && told.afterCases !== undefined ? { ...told, message: told.afterCases } : told;
 }
 
 /** Names the assumed element. Not a letter, which deductions use for their reasons. */
@@ -346,9 +386,12 @@ function decidedSentence(values: string[]): string {
   return values.length > 1 ? `${TARGET_LABEL} は盤面に示したとおりに決まります。` : `${TARGET_LABEL} は${values[0]}に決まります。`;
 }
 
-/** The sentence telling what `?` becomes, for a step of an assumption whose message leaves `?` out, as a step there tells its message alone. */
-function stepDecides(def: PuzzleDefinition<Problem>, step: Deduction): string[] {
-  if (step.tellsValue || replaceLabel(step.message, TARGET_LABEL, () => "", true) !== step.message) return [];
+/**
+ * The sentence telling what `?` becomes, for a step of an assumption whose message leaves `?` out, as a step there tells its message alone,
+ * or for one told by what its cases lead to, which is what `?` becomes.
+ */
+function stepDecides(def: PuzzleDefinition<Problem>, step: Deduction, message: string, concludes: boolean): string[] {
+  if (step.tellsValue || (!concludes && replaceLabel(message, TARGET_LABEL, () => "", true) !== message)) return [];
   return [decidedSentence([...new Set(step.changes.map((ch) => describe(def, ch.layer, ch.value)))])];
 }
 
@@ -357,8 +400,13 @@ function stepDecides(def: PuzzleDefinition<Problem>, step: Deduction): string[] 
  * reasons, cases and words leave free. `?` asks what a place becomes before the answer is told,
  * while the step is told with its answer already on the board.
  */
-function letterTargets(def: PuzzleDefinition<Problem>, step: Deduction, told: { message: string; highlights: Highlight[]; reasonCases?: ContradictionCase[] }): { message: string; targets: Highlight[]; letter: string } {
-  const message = `${told.message}。${stepDecides(def, step).join("")}`.replace(/。$/, "");
+function letterTargets(
+  def: PuzzleDefinition<Problem>,
+  step: Deduction,
+  told: { message: string; highlights: Highlight[]; reasonCases?: ContradictionCase[] },
+  concludes: boolean,
+): { message: string; targets: Highlight[]; letter: string } {
+  const message = `${told.message}。${stepDecides(def, step, told.message, concludes).join("")}`.replace(/。$/, "");
   const targets = targetsOf(step);
   const asked = new Set(targets.filter((h) => h.label === TARGET_LABEL).map(placeOf));
   const placesOf = (l: string) => new Set(told.highlights.filter((h) => h.label === l).map(placeOf));
@@ -432,7 +480,8 @@ export function presentHint(
         const shownCase = shown > 0 ? reasonCases[shown - 1] : undefined;
         const board = cloneState(state);
         if (shownCase) for (const ch of shownCase.changes) board[ch.layer][ch.index] = ch.value;
-        const paragraphs = [shownCase ? reasonCaseParagraph(shownCase, shown - 1, reasonCases.length) : reasonCases.length === 1 ? "盤面に置いて確かめてみましょう。" : `${reasonCases.length} 通りのケースに分けて、順に盤面で確かめてみましょう。`];
+        const introduced = deduction.reasonCasesIntro !== undefined ? `${deduction.reasonCasesIntro}。` : reasonCases.length === 1 ? "盤面に置いて確かめてみましょう。" : `${reasonCases.length} 通りのケースに分けて、順に盤面で確かめてみましょう。`;
+        const paragraphs = [shownCase ? reasonCaseParagraph(shownCase, shown - 1, reasonCases.length) : introduced];
         return {
           title: "ケースに分けて確かめる",
           paragraphs,
@@ -472,13 +521,14 @@ export function presentHint(
           stepLabel: assuming ? "次のマス" : "次の置き方",
         };
       }
-      const explained = explainDeduction(def, deduction);
+      const concluded = reasonCases.length > 0 ? afterCases(deduction) : deduction;
+      const explained = explainDeduction(def, concluded);
       const preview = cloneState(state);
       for (const ch of deduction.changes) preview[ch.layer][ch.index] = ch.value;
       return {
         title: named(technique),
         paragraphs: [...explained.paragraphs, ...leadsToParagraph(def, hint.leadsTo, hint.stepsToKey)],
-        highlights: explained.highlights,
+        highlights: concluded === deduction ? explained.highlights : withoutUnnamed(explained.highlights, explained.paragraphs),
         ...(explained.showsBoard ? { hypotheticalState: preview, previewsChanges: true } : {}),
         applicable: deduction.changes,
         techniqueIds: [technique.id],
@@ -518,59 +568,73 @@ export function presentHint(
       // further steps after the deductions.
       const cases = casesOf(hypothesis.contradiction);
       const views = stepViews(steps);
-      const total = views.length - 1 + cases.length;
+      const after = contradictionViews(hypothesis.contradiction);
+      const total = views.length - 1 + after.length;
       const shown = Math.min(step ?? total, total);
-      const { played, reasonCase } = views[Math.min(shown, views.length - 1)];
+      const { played, reasonCase, intro } = views[Math.min(shown, views.length - 1)];
       const board = cloneState(state);
       board[assumption.layer][assumption.index] = assumption.value;
       for (const s of steps.slice(0, played)) for (const ch of s.changes) board[ch.layer][ch.index] = ch.value;
-      const caseIndex = shown - views.length;
+      const afterSteps = shown >= views.length ? after[shown - views.length] : undefined;
+      const caseIndex = typeof afterSteps === "number" ? afterSteps : -1;
       const shownCase = caseIndex >= 0 ? cases[caseIndex] : undefined;
       if (shownCase) for (const ch of shownCase.changes) board[ch.layer][ch.index] = ch.value;
       const reached = shown >= views.length - 1;
       const finished = shown === total;
       const paragraphs: HintText[] = [`${ASSUMPTION_LABEL} を${describe(def, assumption.layer, assumption.value)}と仮定した場合の盤面です。`];
       const ways = hypothesis.contradiction.casesAre !== undefined;
-      const stepLabel = shown < views.length - 1 ? (views[shown + 1].reasonCase !== undefined ? "次のケース" : "次の手") : ways ? "次の置き方" : "次のケース";
+      const next = after[shown - views.length + 1];
+      const stepLabel = shown < views.length - 1 ? (views[shown + 1].reasonCase !== undefined ? "次のケース" : "次の手") : typeof next !== "number" ? "次へ" : ways ? "次の置き方" : "次のケース";
       const caption = (hand: number, within?: string) => `${hand} / ${steps.length} 手${within ? `（${within}）` : ""}`;
       const techniqueLed = (s: Deduction, number: number): (string | TechniqueRef)[] => {
         const technique = techniqueOf(def, s);
         return [`${number} 手目`, ...(technique ? ["（", ...named(technique), "）"] : [])];
       };
-      // The letters go by the order the step is read in: its cases, then its message.
+      // The letters go by the order the step is read in: what introduces its cases, the cases, then its message.
       const lettering = (s: Deduction) => {
-        const named = nameAssumed({ message: s.message, highlights: s.reasons, reasonCases: s.reasonCases }, assumed);
-        const { message, targets, letter } = letterTargets(def, s, named);
-        const cases = (named.reasonCases ?? []).map((c) => ({ ...c, message: replaceLabel(c.message, TARGET_LABEL, () => letter) }));
-        const { retell, relabel, rename } = lettersAsRead([...cases.map((c) => c.message), message], [...named.highlights, ...targets, ...cases.flatMap((c) => c.highlights)]);
+        const concluded = afterCases(s);
+        const named = nameAssumed({ message: concluded.message, highlights: s.reasons, reasonCases: withIntro(s.reasonCases, s.reasonCasesIntro) }, assumed);
+        const { message, targets, letter } = letterTargets(def, s, named, concluded !== s);
+        const read = (named.reasonCases ?? []).map((c) => ({ ...c, message: replaceLabel(c.message, TARGET_LABEL, () => letter) }));
+        const { retell, relabel, rename } = lettersAsRead([...read.map((c) => c.message), message], [...named.highlights, ...targets, ...read.flatMap((c) => c.highlights)]);
+        const retold = withoutIntro(read.map((c) => ({ ...c, message: retell(c.message), highlights: relabel(c.highlights) })), s.reasonCasesIntro);
+        const reasons = relabel(named.highlights);
         return {
-          told: { highlights: relabel(named.highlights), reasonCases: cases.map((c) => ({ ...c, message: retell(c.message), highlights: relabel(c.highlights) })) },
-          lettered: { message: retell(message), targets: relabel(targets), letter: rename(letter) },
+          told: { highlights: reasons, reasonCases: retold.cases, intro: retold.intro },
+          lettered: { message: retell(message), targets: relabel(targets), letter: rename(letter), reasons: concluded === s ? reasons : withoutUnnamed(reasons, [retell(message)]) },
         };
       };
-      if (reasonCase !== undefined) {
+      if (reasonCase !== undefined || intro) {
         const checked = steps[played];
         const { told, lettered } = lettering(checked);
         const reasonCases = told.reasonCases;
-        const shownReason = reasonCases[reasonCase];
-        for (const ch of shownReason.changes) board[ch.layer][ch.index] = ch.value;
-        paragraphs.push([...techniqueLed(checked, played + 1), ` ${reasonCaseParagraph(shownReason, reasonCase, reasonCases.length)}`]);
+        const shownReason = reasonCase !== undefined ? reasonCases[reasonCase] : undefined;
+        if (shownReason) for (const ch of shownReason.changes) board[ch.layer][ch.index] = ch.value;
+        paragraphs.push([...techniqueLed(checked, played + 1), shownReason ? ` ${reasonCaseParagraph(shownReason, reasonCase!, reasonCases.length)}` : `: ${told.intro}。`]);
         return {
           title: "仮定から矛盾を導く",
           paragraphs,
-          highlights: [...shownWithCase([...told.highlights, ...lettered.targets], paragraphs), ...shownReason.highlights, ...assumed],
+          highlights: [...shownWithCase([...told.highlights, ...lettered.targets], paragraphs), ...(shownReason?.highlights ?? []), ...assumed],
           hypotheticalState: board,
           techniqueIds: [...new Set(steps.slice(0, played + 1).flatMap((s) => [s.techniqueId, ...(s.refuted?.techniqueIds ?? [])]))],
-          steps: { current: shown, total, caption: caption(played + 1, `ケース ${reasonCase + 1}/${reasonCases.length}`) },
+          steps: { current: shown, total, caption: caption(played + 1, shownReason ? `ケース ${reasonCase! + 1}/${reasonCases.length}` : undefined) },
           stepLabel,
         };
       }
-      const last = !shownCase && played > 0 ? steps[played - 1] : undefined;
-      const { told: lastStep, lettered } = last ? lettering(last) : { told: undefined, lettered: undefined };
+      // What introduces the cases of a contradiction, each of them and the contradiction told after them are shown without the last step.
+      const last = afterSteps === undefined && played > 0 ? steps[played - 1] : undefined;
+      const lettered = last ? lettering(last).lettered : undefined;
       let lastTargets = lettered?.targets ?? [];
       const refuted = last && lettered ? tellRefuted(def, last, lettered.letter, [...lastTargets, ...assumed]) : null;
-      const lastReasons = [...(lastStep?.highlights ?? []), ...(refuted?.highlights ?? [])];
-      const contradiction = relabelApart(nameAssumed(hypothesis.contradiction, assumed), [...lastReasons, ...lastTargets, ...assumed]);
+      const lastReasons = [...(lettered?.reasons ?? []), ...(refuted?.highlights ?? [])];
+      const introduced = after[0] === "intro" ? hypothesis.contradiction.reasonCasesIntro : undefined;
+      const concluded = introduced !== undefined ? afterCases(hypothesis.contradiction) : hypothesis.contradiction;
+      const retold = relabelApart(
+        nameAssumed({ ...concluded, reasonCases: withIntro(concluded.reasonCases, introduced) }, assumed),
+        [...lastReasons, ...lastTargets, ...assumed],
+      );
+      const { intro: contradictionIntro, cases: contradictionCases } = withoutIntro(retold.reasonCases ?? [], introduced);
+      const contradiction = { ...retold, reasonCases: retold.reasonCases && contradictionCases };
       let lastMessage = lettered?.message ?? "";
       // A place the step decides that the contradiction names by a letter of its own is told by
       // that letter too, as one of what the step decides, as one place carries one label.
@@ -585,17 +649,21 @@ export function presentHint(
       }
       if (last) paragraphs.push([...techniqueLed(last, played), `: ${lastMessage}。`, ...(refuted?.text ?? [])]);
       const marked = marksError(contradiction.highlights);
-      if (reached && (cases.length === 0 || shownCase)) paragraphs.push(`矛盾${marked && !shownCase ? `（盤面の ${CONTRADICTION_LABEL}）` : ""}: ${contradiction.message}`);
+      const led = introduced !== undefined;
+      if (afterSteps === "intro") paragraphs.push(`矛盾: ${contradictionIntro}。`);
+      else if (led ? afterSteps === "told" : reached && (cases.length === 0 || shownCase)) paragraphs.push(`矛盾${marked && !shownCase ? `（盤面の ${CONTRADICTION_LABEL}）` : ""}: ${contradiction.message}`);
       // Ways of placing something are numbered, while cases that each tell their own value are not.
-      if (shownCase) paragraphs.push(contradiction.cases?.length ? caseParagraph(contradiction.cases[caseIndex], caseIndex, cases.length, ways) : reasonCaseParagraph(contradiction.reasonCases![caseIndex], caseIndex, cases.length));
+      if (shownCase) paragraphs.push(contradiction.cases?.length ? caseParagraph(contradiction.cases[caseIndex], caseIndex, cases.length, ways) : `${led ? "矛盾 " : ""}${reasonCaseParagraph(contradiction.reasonCases![caseIndex], caseIndex, cases.length)}`);
       if (finished) paragraphs.push(`したがって、${ASSUMPTION_LABEL} は${describe(def, conclusion[0].layer, conclusion[0].value)}に決まります。`);
       const contradictionHighlights = shownCase
         ? contradiction.cases?.length
           ? [...contradiction.highlights.map((h) => ({ ...h, role: "focus" as const })), ...labelFirstError(shownCase.highlights)]
           : [...shownWithCase(contradiction.highlights, paragraphs), ...shownCase.highlights]
-        : reached && cases.length === 0
-          ? labelFirstError(contradiction.highlights)
-          : [];
+        : afterSteps === "intro"
+          ? shownWithCase(contradiction.highlights, paragraphs)
+          : afterSteps === "told" || (reached && cases.length === 0)
+            ? labelFirstError(concluded === hypothesis.contradiction ? contradiction.highlights : withoutUnnamed(contradiction.highlights, paragraphs))
+            : [];
       return {
         title: "仮定から矛盾を導く",
         paragraphs,

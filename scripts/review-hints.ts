@@ -164,7 +164,7 @@ export function transcript(puzzle: Puzzle, index: number, state: BoardState, las
         `[level ${level}${steps > 0 ? `, step ${step} of ${steps}` : ""}] ${plain(def, view.title)}`,
         ...view.paragraphs.map((p) => plain(def, p)),
         ...(labels.size ? [`labels: ${[...labels].map(([label, at]) => `${label}=${[...new Set(at)].join(" ")}`).join(", ")}`] : []),
-        ...(hint.type === "hypothesis" && steps > 0 && step > 0 && step <= placed
+        ...(hint.type === "hypothesis" && steps > 0 && step > 0 && step <= placed && !stepsShown[step].intro
           ? stepsShown[step].reasonCase === undefined
             ? [`the step puts on the board: ${told(hint.hypothesis.steps[stepsShown[step].played - 1].changes)}`]
             : [`the case shows on the board: ${told(hint.hypothesis.steps[stepsShown[step].played].reasonCases![stepsShown[step].reasonCase!].changes)}`]
