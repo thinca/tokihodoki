@@ -5,7 +5,7 @@ import { answerClass, cellHighlights, createCellToggleInput, drawGridLines } fro
 import { EMPTY, SQUARE, UNKNOWN, decodeEvolmino, engineOf, type EvolminoProblem } from "./model.ts";
 import { finishedErrors } from "./rules.ts";
 import { solveEvolmino } from "./solver.ts";
-import { evolminoTechniques, tellClash, tellNoFit } from "./techniques.ts";
+import { evolminoTechniques, tellArrow, tellClash, tellNoFit } from "./techniques.ts";
 
 /** The rules the board may break at once, in the order the compiled engine numbers them. */
 const BROKEN_MESSAGES = [
@@ -27,15 +27,26 @@ const NO_FIT = BROKEN_MESSAGES.length - 1;
 const SIZES = 3;
 const SHAPES = 4;
 
+/** The rules an arrow breaks by its blocks as a whole, told by the blocks or the cells that do not go on it. */
+const ALONE = 5;
+const CHAIN = 7;
+
+/** How `brokenWhy` tells two blocks that no one reason tells of. */
+const CLASH_UNTOLD = 4;
+
 function findContradiction(problem: EvolminoProblem, state: BoardState): Contradiction | null {
-  const [rule, ...cells] = engineOf(problem).brokenBy(...boardOf(state));
+  const engine = engineOf(problem);
+  const board = boardOf(state);
+  const [rule, ...cells] = engine.brokenBy(...board);
   if (rule === undefined) return null;
+  const byArrow = () => tellArrow(problem, engine.arrowWhy(...board));
+  const byBlocks = () => {
+    const row = [...engine.brokenWhy(...board)];
+    // Two blocks that no measure tells apart may still be told by a third, or by what lies between them.
+    return (row.length === 0 || row[0] === CLASH_UNTOLD ? byArrow() : null) ?? tellClash(row);
+  };
   const told =
-    rule === NO_FIT
-      ? tellNoFit(problem, state, cells, engineOf(problem).noFitWhy(...boardOf(state), cells[0]))
-      : rule === SIZES || rule === SHAPES
-        ? tellClash([...engineOf(problem).brokenWhy(...boardOf(state))])
-        : null;
+    rule === NO_FIT ? tellNoFit(problem, state, cells, engine.noFitWhy(...board, cells[0])) : rule === SIZES || rule === SHAPES ? byBlocks() : rule >= ALONE && rule <= CHAIN ? byArrow() : null;
   return told ?? { message: BROKEN_MESSAGES[rule], highlights: cellHighlights(cells, "error") };
 }
 

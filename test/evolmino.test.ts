@@ -5,7 +5,7 @@ import { Grid } from "../src/core/grid.ts";
 import { evolmino } from "../src/puzzles/evolmino/index.ts";
 import { EMPTY, SQUARE, createEvolminoProblem, decodeEvolmino, encodeEvolmino } from "../src/puzzles/evolmino/model.ts";
 import { solveEvolmino } from "../src/puzzles/evolmino/solver.ts";
-import { evolminoExample, evolminoTechniques } from "../src/puzzles/evolmino/techniques.ts";
+import { evolminoExample, evolminoTechniques, tellArrow, tellNoFit } from "../src/puzzles/evolmino/techniques.ts";
 import { stackedLabels } from "./hint-views.ts";
 
 /** The arrow along the middle row of a 5×5 board, from left to right. */
@@ -66,17 +66,145 @@ describe("evolmino rules", () => {
 
   it("finds a block on an arrow with no cell left for a block one square larger or smaller beside it", () => {
     const { problem, state } = evolminoExample(["..o.o", "xxoxo", "ox.x.", "x.x.x", "....."], ROW, []);
-    expect(evolmino.findContradiction(problem, state)?.message).toBe("矢印の上のブロックのすぐ前にもすぐ後にも、大きさと形の合うブロックを置けません。");
+    const { message, highlights } = evolmino.findContradiction(problem, state)!;
+    expect(message).toBe(
+      "矢印の上にはブロックが 2 つ以上あり、続くブロックは 1 マスずつ大きくなるので、どのブロックにも、すぐ前に 1 マス小さいブロックか、すぐ後に 1 マス大きいブロックが必要です。" +
+        "ブロック A は 1 マスです。しかし、矢印のマス B に □ を置いても、その大きさのブロックにはなりません。",
+    );
+    expect(highlights.flatMap((h) => (h.label ? [`${h.label}${h.index}`] : [])).join(" ")).toBe("A10 B12 B14");
   });
 
   it("finds an arrow no two cells of which hold blocks growing by one square", () => {
     const { problem, state } = evolminoExample([".....", "x.x.x", ".x.x.", "x.x.x", "....."], ROW, []);
-    expect(evolmino.findContradiction(problem, state)?.message).toBe("この矢印の上には、大きさと形の合うブロックを 2 つ置けません。");
+    const { message, highlights } = evolmino.findContradiction(problem, state)!;
+    expect(message).toBe("矢印 A の上には、大きさと形の合うブロックを 2 つ置けません。");
+    expect(highlights.filter((h) => h.label === "A").map((h) => h.index)).toEqual([10, 11, 12, 13, 14]);
   });
 
   it("finds an arrow whose cells cannot hold blocks in step with the one placed", () => {
     const { problem, state } = evolminoExample([".....", "x.x.x", "ox.x.", "x.x.x", "....."], ROW, []);
-    expect(evolmino.findContradiction(problem, state)?.message).toBe("この矢印の上に、前のブロックに □ を 1 つ加えた形で続くブロックを並べられません。");
+    expect(evolmino.findContradiction(problem, state)?.message).toContain("ブロック A は 1 マスです。しかし、矢印のマス B に □ を置いても、その大きさのブロックにはなりません。");
+  });
+
+  const told = (rows: string[], arrows = ROW) => {
+    const { problem, state } = evolminoExample(rows, arrows, []);
+    const { message, highlights } = evolmino.findContradiction(problem, state)!;
+    const at = (role: string) => highlights.filter((h) => h.role === role && !h.label).map((h) => h.index).sort((a, b) => a - b);
+    return { message, labels: highlights.flatMap((h) => (h.label ? [`${h.label}${h.index}`] : [])).join(" "), shape: at("shape"), room: at("room") };
+  };
+  const LONG: [number, number][][] = [[[2, 0], [2, 1], [2, 2], [2, 3], [2, 4], [2, 5], [2, 6]]];
+
+  it("tells a later block too large for the blocks that may lie between it and an earlier one", () => {
+    expect(told(["x..xo", "x..xo", "ox.xo", "x..xo", "x..xo"])).toMatchObject({
+      message:
+        "ブロック A は 1 マスで、これ以上広がれません。A とブロック B の間で □ を置ける矢印のマスは C の 1 マスだけなので、間に置けるブロックは多くても 1 つです。" +
+        "続くブロックは 1 マスずつ大きくなるので、B は 3 マス以下になるはずです。しかし、B はすでに 5 マスあります。",
+      labels: "A10 B4 C12",
+    });
+  });
+
+  it("counts the blocks that may lie between two by the arrow cells that hold blocks of their own", () => {
+    // The arrow turns up the third column and along the top row; the square beside it lies next to two of its cells that are not side by side.
+    const bent: [number, number][][] = [[[2, 0], [2, 1], [2, 2], [1, 2], [0, 2], [0, 3], [0, 4], [0, 5]]];
+    const rows = ["xx..xo", "xx.oxo", "oxxxxo", "xxxxxo"];
+    expect(told(rows, bent)).toMatchObject({
+      message:
+        "ブロック A は 1 マスで、これ以上広がれません。A とブロック B の間で □ を置ける矢印のマスは C だけで、隣り合うマスや、同じ □ に接するマスは 1 つのブロックになるので、間に置けるブロックは多くても 1 つです。" +
+        "続くブロックは 1 マスずつ大きくなるので、B は 3 マス以下になるはずです。しかし、B はすでに 4 マスあります。",
+      labels: "A12 B5 C8 C2 C3",
+    });
+    // Counted on the board: the three cells open between the two lie in a row of two and one below its left end, and the square is right of that one and below the right end.
+    expect([rows[1][2], rows[0][2], rows[0][3], rows[1][3]].join("")).toBe("...o");
+    expect(rows.filter((row) => row[5] === "o").length).toBe(4);
+  });
+
+  it("leaves out of the blocks that may lie between two the arrow cells a square would join to a block made", () => {
+    const six: [number, number][][] = [[[2, 0], [2, 1], [2, 2], [2, 3], [2, 4], [2, 5]]];
+    const rows = ["xxxxxo", "xx.xxo", "....xo", "xxxxxo", "xxxxxx"];
+    const { problem, state } = evolminoExample(rows, six, []);
+    const [found] = [...evolminoTechniques.find((t) => t.id === "evolmino.no-fit")!.find(problem, state)];
+    expect(found.changes).toEqual([{ layer: "cells", index: problem.grid.cell(1, 2), value: EMPTY }]);
+    expect(found.message).toBe(
+      "? に □ を置くと、そのブロックは矢印のマスを含むまで広がるので、矢印のマス A とつながります。A とつないだブロックは広がっても 2 マスまでです。" +
+        "そのブロックとブロック B の間で、□ を置いてもそのブロックとつながらない矢印のマスはないので、間にブロックは置けません。" +
+        "続くブロックは 1 マスずつ大きくなるので、B は 3 マス以下になるはずです。しかし、B はすでに 4 マスあります",
+    );
+    // Counted on the board: the one cell open between the cell joined and the later block lies right beside that cell.
+    expect(rows[2].slice(3, 5)).toBe(".x");
+    expect(rows.filter((row) => row[5] === "o").length).toBe(4);
+  });
+
+  it("tells a block that another makes too large for its shape to go with the block right after it", () => {
+    expect(told(["xxxxxxxx", "ox..xx.x", "oxxoxxox", "oxx.xx..", "xxxxxxx."], LONG)).toMatchObject({
+      message: "ブロック A は 3 マス以上あるので、矢印でそれより後にあるブロック B は、4 マス以上になります。しかし、B のすぐ次のブロック C を、B に □ を 1 つ加えた形にできるのは、B が 3 マス以下のときだけです。",
+      labels: "B19 C22 A8",
+    });
+  });
+
+  it("tells a block with none to go right beside it on the side where a block is placed", () => {
+    expect(told(["xxxxxxox", "xxoxxxox", "oxox.xox", "xxxxxxox", "xxxxxxxx"], LONG)).toMatchObject({
+      message:
+        "矢印でブロック A より後にブロック B があるので、A のすぐ後に、A に □ を 1 つ加えた形のブロックが必要です。A は 2 マスなので、すぐ後のブロックは 3 マスです。" +
+        "しかし、ブロック B は 4 マスで、その大きさになりません。矢印のマス C に □ を置いても、その大きさのブロックにはなりません。",
+      labels: "A10 B6 C20",
+    });
+  });
+
+  it("tells the one cell whose block would go beside a block but for its shape by a measure, both filled", () => {
+    expect(told(["xxxxx", "oxxxx", "ox.xx", "ox...", "xxxxx"])).toEqual({
+      message:
+        "矢印の上にはブロックが 2 つ以上あり、続くブロックは 1 マスずつ大きくなるので、どのブロックにも、すぐ前に 1 マス小さいブロックか、すぐ後に 1 マス大きいブロックが必要です。ブロック A は 3 マスです。" +
+        "しかし、矢印のマス B に □ を置いてできるブロックは、大きさが合っても、形が合いません。矢印で後にあるブロックは、前にあるブロックの形をそのまま含みます。" +
+        "前にあるブロック A は少なくとも縦に 3 マス分の高さがありますが、後にある B に □ を置いてできるブロックが広がれるマス C の高さは 2 マス分しかありません。" +
+        "盤面では、A の □ を黄色、B に □ を置いてできるブロックが広がれるマス C を水色で塗っています。",
+      labels: "A5 B12 C17 C18 C19",
+      shape: [5, 10, 15],
+      room: [12, 17, 18, 19],
+    });
+  });
+
+  it("names the two blocks between which no blocks lead from the one to the other", () => {
+    const bent: [number, number][][] = [[[2, 0], [2, 1], [2, 2], [3, 2], [4, 2], [4, 3], [4, 4]]];
+    expect(told(["xxxxx", ".xxxx", "ox...", "xxxxx", "oooxx", "oxxxx"], bent)).toMatchObject({
+      message:
+        "矢印の上で続くブロックは、前のブロックに □ を 1 つ加えた形になります。ブロック A は 1〜2 マス、ブロック B は 4 マスです。B は A より 2 マス以上大きいので、間に少なくとも 1 つのブロックが必要です。" +
+        "しかし、A と B の間の矢印のマス C に □ をどう置いても、A から B までそのように続くようにはできません。",
+      labels: "A10 B20 C12",
+    });
+  });
+
+  it("names the blocks of an arrow that no reason is told of", () => {
+    const { problem } = evolminoExample(["o.o.o", ".....", ".....", ".....", "....."], ROW, []);
+    expect(tellArrow(problem, [[5, 0], [0], [2], [4]])).toEqual({
+      message: "矢印の上のブロック A、B と C の間やその前後に □ をどう置いても、前のブロックに □ を 1 つ加えた形で続くように並べられません。",
+      highlights: [0, 2, 4].map((index, i) => ({ kind: "cell", index, role: "error", label: "ABC"[i] })),
+    });
+  });
+
+  it("tells two blocks one right after the other by the sizes each may have, where none of the one is a square more than one of the other", () => {
+    expect(told(["xxxxx", "xxxxx", "oxoxx", "xx.xx", "xxoxx"])).toMatchObject({
+      message: "B は A のすぐ次のブロックなので、A よりちょうど 1 マスだけ大きくなるはずです。しかし、A は 1 マス、B は 1 マス、または 3 マスにしかなりません。",
+      labels: "A10 B12",
+    });
+  });
+
+  it("tells squares off the arrows by the block they make with an arrow cell, which has none to go beside it", () => {
+    expect(told(["oxxxx", ".xxxx", ".x.x.", "xx.xx", "xxxxx"])).toMatchObject({
+      message:
+        "! のブロックは、矢印のマスを含むまで広がるので、矢印のマス A とつながります。" +
+        "矢印の上にはブロックが 2 つ以上あり、続くブロックは 1 マスずつ大きくなるので、どのブロックにも、すぐ前に 1 マス小さいブロックか、すぐ後に 1 マス大きいブロックが必要です。" +
+        "A とつないだブロックは 3 マスです。しかし、矢印のマス B に □ を置いても、その大きさのブロックにはなりません。",
+      labels: "!0 A10 B12 B14",
+    });
+  });
+
+  it("names the arrow cells that squares off the arrows reach, where they are too many to tell one by one", () => {
+    const { problem, state } = evolminoExample([".....", ".....", "..o..", ".....", "....."], [[[0, 0], [0, 1]], [[4, 3], [4, 4]]], []);
+    const untold = [6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    expect(tellNoFit(problem, state, [12], [[4], [0, 0], [0, 1], [0, 23], [0, 24], untold, untold, untold, untold])).toEqual({
+      message: "! のブロックは、矢印のマスを含むまで広がるので、矢印のマス A のどれかとつながります。しかし、どれとつないでも、できるブロックの大きさや形が、同じ矢印の上のほかのブロックと合わなくなります。",
+      highlights: [{ kind: "cell", index: 12, role: "error", label: "!" }, ...[0, 1, 23, 24].map((index) => ({ kind: "cell", index, role: "reason", label: "A" }))],
+    });
   });
 
   it("finds squares off the arrows that no arrow cell can take in step with its arrow", () => {

@@ -25,6 +25,10 @@ The reason a hint gives must be true as stated, not just lead to the right concl
   - Bad: 「3 通りです」 followed by 「2 通りの置き方を順に見てみましょう」, after which the finished board appears without the 2 ways.
   - Bad: 「6 手ほどで矛盾が見つかるはずです」 followed by a replay of 5 steps.
 
+- Count what a player counts on the board, leaving out what does not count and saying why.
+  Bad: 「間に置けるブロックは多くても 3 つです」 with an arrow cell beside the earlier block among those counted, where a square would be of that block and no block of its own.
+  Instead: 「そのブロックとブロック A の間で、□ を置いてもそのブロックとつながらない矢印のマスは B だけで、隣り合うマスは 1 つのブロックになるので、間に置けるブロックは多くても 2 つです」, with B on the cells counted alone.
+
 ### Say something
 
 - A sentence must tell the player something they cannot already see.
@@ -75,6 +79,12 @@ The reason a hint gives must be true as stated, not just lead to the right concl
   Bad: 「矢印で A のすぐ次のブロック B を、A に □ を 1 つ加えた形にできません」, which leaves the player to lay one block over the other in every way.
   Instead: 「前にあるブロック A は横に 3 マス並び、その 1 つ上の行にも □ があります。しかし、後にあるブロック B が広がれるマス C で横に 3 マス並ぶ行の 1 つ上の行には、広がれるマスがありません」, with A and C filled.
   Where no measure tells it but the shape lies nowhere in the room, say so with the two filled; name the two places alone only where not even that holds.
+  A rule broken by more than two places is told by the one place that cannot be, with what it needs and why each place that might give it does not.
+  Bad: 「この矢印の上に、前のブロックに □ を 1 つ加えた形で続くブロックを並べられません」, which names no block and leaves the whole arrow to try.
+  Instead: 「矢印でブロック A より後にブロック B があるので、A のすぐ後に、A に □ を 1 つ加えた形のブロックが必要です。A は 2 マスなので、すぐ後のブロックは 3 マスです。しかし、ブロック B は 4 マスで、その大きさになりません。矢印のマス C に □ を置いても、その大きさのブロックにはなりません」, or a count of what fits between: 「A と B の間で □ を置ける矢印のマスは C の 1 マスだけなので、間に置けるブロックは多くても 1 つです。…B は 3 マス以下になるはずです。しかし、B はすでに 5 マスあります」.
+  A bound that a third place gives is told with that place: 「ブロック A は 3 マス以上あるので、矢印でそれより後にあるブロック B は、4 マス以上になります。しかし、B のすぐ次のブロック C を、B に □ を 1 つ加えた形にできるのは、B が 3 マス以下のときだけです」.
+  Where none of these holds, name the narrowest places the rule is broken between, with the numbers known of them: 「ブロック A は 1 マス、ブロック B は 6 マスで、どちらもこれ以上広がれません。…A と B の間に、2 マスから 5 マスまで 1 マスずつ大きくなるブロックがちょうど 4 つ必要です。しかし、間の矢印のマス C に □ をどう置いても、…続くようにはできません」.
+  Places too many to tell one by one share a letter, so that the player still sees which they are.
 - A step concluded from assuming further inside an assumption tells the rule that further assumption breaks, and where.
   Bad: 「A をさらに「□」と仮定すると、すぐに矛盾が見つかるので、…」 with no word of the contradiction.
 

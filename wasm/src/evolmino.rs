@@ -390,6 +390,32 @@ enum Unfit {
     Alone { others: Vec<Partner> },
 }
 
+/// Why a candidate cannot be a block of its arrow, as a hint tells it where `Unfit` tells
+/// nothing or names no measure: by a block placed, as `Unfit`; by the candidates that might go
+/// right beside it, none of which does, on the side given or on both; by a later block too
+/// large for the blocks that may lie between the two; or by the block right beside it, with
+/// which its shape goes only at sizes it cannot have.
+enum Explained {
+    Order(Unfit),
+    Beside { side: i32, others: Vec<Partner> },
+    Far { first: Rc<Cand>, second: Rc<Cand>, most: i64, room: usize, least: i64, between: Vec<usize>, joins: i32, how: i32 },
+    Window { first: Rc<Cand>, second: Rc<Cand>, of_second: bool, low: bool, limit: i64, by: Option<(Rc<Cand>, i64, usize)> },
+}
+
+/// In place of the blocks between, for a block that bounds the one right beside it.
+const BESIDE: usize = usize::MAX;
+
+const BOTH_SIDES: i32 = 0;
+const BEFORE: i32 = 1;
+const AFTER: i32 = 2;
+
+const WHY_ORDER: i32 = 0;
+const WHY_BESIDE: i32 = 1;
+const WHY_FAR: i32 = 2;
+const WHY_WINDOW: i32 = 3;
+const WHY_UNBRIDGED: i32 = 4;
+const WHY_BLOCKS: i32 = 5;
+
 /// Why a candidate's block cannot take further cells, as the facts tell it: how it is told, its
 /// numbers, the other block it is told by, and for `NO_ROOM` the cells the later of the two may
 /// spread over, with the cells its measure speaks of. A refusal a hint tells (`told`) has the cases
@@ -452,6 +478,12 @@ const NO_PARTNER: i32 = 5;
 const UNTOLD: i32 = 6;
 
 impl Refusal {
+    /// A refusal told by its kind alone.
+    fn untold(kind: i32) -> Refusal {
+        Refusal { kind, numbers: [0; 7], other: Vec::new(), room: Vec::new(), marks: Vec::new(), cases: Vec::new() }
+    }
+
+
     /// As a row of the facts: how it is told, its seven numbers, how many cells the other block,
     /// the room and the cells its measure speaks of have and how many cases there are, those
     /// cells, then per case how many cells it takes, leaves out, holds and is forced to hold and
@@ -679,6 +711,9 @@ fn less_one_yardstick(grid: &Grid, earlier: &[usize], earlier_room: &[usize], la
 ///   most of the later.
 /// - `CLASH_OVERGROWN`, of two blocks one right after the other: the most cells of the earlier
 ///   and the fewest of the later.
+/// - `CLASH_GAP`, of two blocks one right after the other: no size the earlier may have is one
+///   less than a size the later may have; in place of the room and the cells, the sizes the
+///   earlier may have and those the later may have.
 /// - `CLASH_NO_ROOM`: the measure by which the room of the later does not hold the earlier, as
 ///   `Yardstick`, or -1 when no measure tells that it lies nowhere in the room.
 /// - `CLASH_LESS_ONE`, of two blocks one right after the other: the measure by which the room of
@@ -696,6 +731,7 @@ const CLASH_OVERGROWN: i32 = 1;
 const CLASH_NO_ROOM: i32 = 2;
 const CLASH_LESS_ONE: i32 = 3;
 const CLASH_UNTOLD: i32 = 4;
+const CLASH_GAP: i32 = 5;
 
 struct Partner {
     candidate: Rc<Cand>,
@@ -1320,20 +1356,24 @@ impl ArrowAnalysis {
         if self.takes(x, cells) {
             return None;
         }
-        let untold = |kind: i32| Refusal { kind, numbers: [0; 7], other: Vec::new(), room: Vec::new(), marks: Vec::new(), cases: Vec::new() };
         if !cells.iter().all(|&c| x.hull.contains(c)) || !any(self.feasible(x)) {
-            return Some(untold(UNTOLD));
+            return Some(Refusal::untold(UNTOLD));
         }
-        let supposed = self.supposing(x, cells);
+        Some(self.refusal_of(x, &self.supposing(x, cells), cells))
+    }
+
+    /// Why the candidate supposed to take the cells too cannot be a block of its arrow, by what
+    /// one reason tells of it alone, whether or not the candidate could be one without them.
+    fn refusal_of(&self, x: &Rc<Cand>, supposed: &Rc<Cand>, cells: &[usize]) -> Refusal {
         if !any(&supposed.sizes) {
             let costs = self.costs(x);
             let least = cells.iter().map(|&c| costs[c]).fold(supposed.core.len() as i64, i64::max);
             let most = max_of(&x.sizes);
-            return Some(if least > most { Refusal { numbers: [least, most, 0, 0, 0, 0, 0], ..untold(TOO_LARGE) } } else { untold(UNTOLD) });
+            return if least > most { Refusal { numbers: [least, most, 0, 0, 0, 0, 0], ..Refusal::untold(TOO_LARGE) } } else { Refusal::untold(UNTOLD) };
         }
-        let told = match self.why(&supposed) {
+        let told = match self.why(supposed) {
             Some(Unfit::Order { placed, after, reason, between, next }) => {
-                let (Some(xs), Some(ps)) = (self.given(&supposed, &placed), self.given(&placed, &supposed)) else { return Some(untold(UNTOLD)) };
+                let (Some(xs), Some(ps)) = (self.given(supposed, &placed), self.given(&placed, supposed)) else { return Refusal::untold(UNTOLD) };
                 let (first, second) = if after { (&xs, &ps) } else { (&ps, &xs) };
                 let (kind, numbers, room, marks) = match (reason, next) {
                     (SIZE, false) => (OUTGROWN, [after as i64, between as i64, min_of(&first.sizes), max_of(&second.sizes), 0, 0, 0], Vec::new(), Vec::new()),
@@ -1347,13 +1387,13 @@ impl ArrowAnalysis {
                 };
                 Refusal { kind, numbers, other: placed.core.clone(), room, marks, cases: Vec::new() }
             }
-            Some(Unfit::Alone { .. }) => untold(NO_PARTNER),
-            None => untold(UNTOLD),
+            Some(Unfit::Alone { .. }) => Refusal::untold(NO_PARTNER),
+            None => Refusal::untold(UNTOLD),
         };
         if told.kind < NOT_NEXT_SHAPE {
-            return Some(told);
+            return told;
         }
-        Some(self.no_room(x, &supposed).or_else(|| self.no_way_fits(x, &supposed, None)).unwrap_or(told))
+        self.no_room(x, supposed).or_else(|| self.no_way_fits(x, supposed, None)).unwrap_or(told)
     }
 
     /// The block placed on the arrow that, by a measure a player checks at a glance, has no room
@@ -1447,6 +1487,8 @@ impl ArrowAnalysis {
             Some(_) => self.no_way_fits(x, &supposed, avoid)?,
             None => self.refusal(x, cells)?,
         };
+        // A candidate that is no block of its arrow even without the cells is told by what holds of it with them.
+        let found = if found.kind == UNTOLD && cells.iter().all(|&c| x.hull.contains(c)) { self.refusal_of(x, &supposed, cells) } else { found };
         if found.kind == NOT_NEXT_SHAPE {
             return Some(self.not_next(&supposed, &found).unwrap_or(found));
         }
@@ -1692,6 +1734,11 @@ impl ArrowAnalysis {
     /// one reason a player checks on the board tells it: a count of cells before a shape, as it
     /// is checked most easily.
     fn clash(&self, x: &Rc<Cand>, y: &Rc<Cand>) -> Option<Clash> {
+        self.clash_of(x, y, self.index(y) == self.index(x) + 1)
+    }
+
+    /// As `clash`, of two candidates that go one right after the other when `next`.
+    fn clash_of(&self, x: &Rc<Cand>, y: &Rc<Cand>, next: bool) -> Option<Clash> {
         let (xs, ys) = (self.given(x, y)?, self.given(y, x)?);
         if !any(&xs.sizes) || !any(&ys.sizes) {
             return None;
@@ -1703,9 +1750,12 @@ impl ArrowAnalysis {
         if min_of(&xs.sizes) + 1 + between > max_of(&ys.sizes) {
             return told(CLASH_OUTGROWN, [between, min_of(&xs.sizes), max_of(&ys.sizes), 0, 0], &ys.hull, Vec::new());
         }
-        let next = j == i + 1;
         if next && max_of(&xs.sizes) + 1 < min_of(&ys.sizes) {
             return told(CLASH_OVERGROWN, [max_of(&xs.sizes), min_of(&ys.sizes), 0, 0, 0], &xs.hull, Vec::new());
+        }
+        if next && !(0..self.length - 1).any(|s| xs.sizes[s] != 0 && ys.sizes[s + 1] != 0) {
+            let sizes = |sizes: &[u8]| size_list(sizes).into_iter().map(|s| s as usize).collect::<Vec<usize>>();
+            return Some(Clash { kind: CLASH_GAP, numbers: [0; 5], room: sizes(&xs.sizes), marks: sizes(&ys.sizes) });
         }
         if let Some((yardstick, marks)) = yardstick(grid, &xs.core, &ys.hull.list) {
             return told(CLASH_NO_ROOM, yardstick, &ys.hull, marks);
@@ -1722,6 +1772,307 @@ impl ArrowAnalysis {
             return told(CLASH_LESS_ONE, [-1, 0, 0, 0, 0], &xs.hull, Vec::new());
         }
         None
+    }
+
+    /// Why the candidate, a block of the arrow, cannot be one, beyond what `why` tells, for a
+    /// hint to tell alone: the techniques and the rules go by `why`.
+    fn explained(&self, x: &Rc<Cand>) -> Option<Explained> {
+        match self.why(x) {
+            Some(Unfit::Alone { others }) => return Some(Explained::Beside { side: BOTH_SIDES, others }),
+            Some(order) => return Some(Explained::Order(order)),
+            None => {}
+        }
+        if !any(&self.own(x)) {
+            return None;
+        }
+        let index = self.index(x);
+        for (i, p) in self.chain.iter().enumerate() {
+            if !p.placed || i == index || self.placed_between(i, index) > 0 {
+                continue;
+            }
+            let (first, second) = if i < index { (p, x) } else { (x, p) };
+            if let Some(far) = self.far(first, second) {
+                return Some(far);
+            }
+        }
+        for side in [BOTH_SIDES, BEFORE, AFTER] {
+            if let Some(others) = self.none_beside(x, side) {
+                return Some(Explained::Beside { side, others });
+            }
+        }
+        for i in [index.wrapping_sub(1), index + 1] {
+            let Some(p) = self.chain.get(i).filter(|p| p.placed) else { continue };
+            let (first, second) = if i < index { (p, x) } else { (x, p) };
+            if let Some(window) = self.window(first, second) {
+                return Some(window);
+            }
+        }
+        // The block right beside it is held to a size by it, at which it does not go with the block on its other side.
+        for before in [true, false] {
+            let at = |steps: usize| if before { index.checked_sub(steps) } else { Some(index + steps) };
+            let beside = |steps: usize| at(steps).and_then(|i| self.chain.get(i)).filter(|c| c.placed);
+            let (Some(near), Some(far)) = (beside(1), beside(2)) else { continue };
+            let (first, second) = if before { (far, near) } else { (near, far) };
+            let (Some(link), Some(xs)) = (self.link(first, second), self.given(x, near)) else { continue };
+            let told = |low: bool, limit: i64, bound: i64| Some(Explained::Window { first: first.clone(), second: second.clone(), of_second: before, low, limit, by: Some((x.clone(), bound, BESIDE)) });
+            if before && min_of(&xs.sizes) - 1 > max_of(&link) + 1 {
+                return told(true, max_of(&link) + 1, min_of(&xs.sizes));
+            }
+            if !before && max_of(&xs.sizes) + 1 < min_of(&link) {
+                return told(false, min_of(&link), max_of(&xs.sizes));
+            }
+        }
+        None
+    }
+
+    /// Whether squares on the cores of the two candidates would make one block: the cores share a
+    /// cell or have cells side by side.
+    fn touching(&self, x: &Cand, y: &Cand) -> bool {
+        let near = CellSet::of(self.count(), y.core.iter().flat_map(|&c| self.problem.neighbors(c).iter().copied().chain([c])));
+        x.core.iter().any(|&c| near.contains(c))
+    }
+
+    /// The arrow cells strictly between two candidates that may hold a block of their own
+    /// beside both, and which of the two a square on one of the others would be of: 1 for the
+    /// first and 2 for the second, added.
+    fn apart_between(&self, first: &Cand, second: &Cand) -> (Vec<Rc<Cand>>, i32) {
+        let mut apart = Vec::new();
+        let mut joins = 0;
+        for c in self.chain[self.index(first) + 1..self.index(second)].iter().filter(|c| !c.placed) {
+            let (of_first, of_second) = (self.touching(c, first), self.touching(c, second));
+            joins |= of_first as i32 | (of_second as i32) << 1;
+            if !of_first && !of_second {
+                apart.push(c.clone());
+            }
+        }
+        (apart, joins)
+    }
+
+    /// The most blocks the candidates may hold at once, no two of them one block, and how some
+    /// of them would be one: 0 when none would, 1 by arrow cells side by side, 2 by squares off
+    /// the arrows that they share too.
+    fn most_blocks(&self, cells: &[Rc<Cand>]) -> (usize, i32) {
+        let count = cells.len();
+        let conflicts: Vec<Vec<usize>> = (0..count).map(|i| (0..count).filter(|&j| j != i && self.touching(&cells[i], &cells[j])).collect()).collect();
+        let beside = |i: usize, j: usize| self.problem.neighbors(cells[i].cell).contains(&cells[j].cell);
+        let how = conflicts.iter().enumerate().flat_map(|(i, others)| others.iter().map(move |&j| (i, j))).map(|(i, j)| if beside(i, j) { 1 } else { 2 }).max().unwrap_or(0);
+        fn most(left: &[usize], conflicts: &[Vec<usize>]) -> usize {
+            let degree = |c: usize| conflicts[c].iter().filter(|o| left.contains(o)).count();
+            let Some(&c) = left.iter().min_by_key(|&&c| degree(c)) else { return 0 };
+            let without = |gone: &dyn Fn(usize) -> bool| left.iter().copied().filter(|&o| !gone(o)).collect::<Vec<usize>>();
+            let taken = 1 + most(&without(&|o| o == c || conflicts[c].contains(&o)), conflicts);
+            // A cell at odds with one other at most is in some largest choice.
+            if degree(c) <= 1 { taken } else { taken.max(most(&without(&|o| o == c), conflicts)) }
+        }
+        (most(&(0..count).collect::<Vec<usize>>(), &conflicts), how)
+    }
+
+    /// The arrow cells strictly between two candidates that may hold a block.
+    fn open_between(&self, first: &Cand, second: &Cand) -> Vec<usize> {
+        self.chain[self.index(first) + 1..self.index(second)].iter().filter(|c| !c.placed).map(|c| c.cell).collect()
+    }
+
+    /// Two blocks, the first before the second, with arrow cells between them that may hold a
+    /// square, but too few that hold a block of their own for the blocks that would make up the
+    /// difference of their sizes.
+    fn far(&self, first: &Rc<Cand>, second: &Rc<Cand>) -> Option<Explained> {
+        let (xs, ys) = (self.given(first, second)?, self.given(second, first)?);
+        if self.open_between(first, second).is_empty() {
+            return None;
+        }
+        let (between, joins) = self.apart_between(first, second);
+        let (room, how) = self.most_blocks(&between);
+        let (most, least) = (max_of(&xs.sizes), min_of(&ys.sizes));
+        let between = between.iter().map(|c| c.cell).collect();
+        (most >= 0 && most + 1 + (room as i64) < least).then(|| Explained::Far { first: first.clone(), second: second.clone(), most, room, least, between, joins, how })
+    }
+
+    /// The candidates that might go right beside the block, on the side given where a block is
+    /// placed, so that the block has one right beside it there, or on both sides, as an arrow has
+    /// two blocks: when none of them goes with it and one reason each tells so. A candidate that
+    /// another block keeps from being one is still told by what holds of the two.
+    fn none_beside(&self, x: &Rc<Cand>, side: i32) -> Option<Vec<Partner>> {
+        let index = self.index(x);
+        let on_side = |i: usize| i != index && (side == BOTH_SIDES || (i > index) == (side == AFTER));
+        if side != BOTH_SIDES && !self.chain.iter().enumerate().any(|(i, c)| c.placed && on_side(i)) {
+            return None;
+        }
+        let mut others = Vec::new();
+        for (i, y) in self.chain.iter().enumerate() {
+            if !on_side(i) || self.placed_between(i, index) > 0 {
+                continue;
+            }
+            match if i > index { self.mismatch(x, y) } else { self.mismatch(y, x) } {
+                Ok(Some(reason)) => others.push(Partner { candidate: y.clone(), after: i > index, reason }),
+                _ => return None,
+            }
+        }
+        Some(others)
+    }
+
+    /// A placed block that alone keeps the candidate at `limit` cells or more (`low`), or at
+    /// `limit` or fewer, with its own bound and the blocks placed between them; `Some(None)`
+    /// when the cells the candidate has or may spread over tell it. `skip` is left out.
+    #[allow(clippy::type_complexity)]
+    fn bound_by(&self, x: &Rc<Cand>, low: bool, limit: i64, skip: usize) -> Option<Option<(Rc<Cand>, i64, usize)>> {
+        if if low { min_of(&x.sizes) >= limit } else { max_of(&x.sizes) <= limit } {
+            return Some(None);
+        }
+        let index = self.index(x);
+        for (i, p) in self.chain.iter().enumerate() {
+            if !p.placed || i == index || i == skip || (i < index) != low {
+                continue;
+            }
+            let Some(ps) = self.given(p, x) else { continue };
+            let between = self.placed_between(i, index);
+            let bound = if low { min_of(&ps.sizes) } else { max_of(&ps.sizes) };
+            if if low { bound + 1 + between as i64 >= limit } else { bound - 1 - between as i64 <= limit } {
+                return Some(Some((p.clone(), bound, between)));
+            }
+        }
+        None
+    }
+
+    /// Two blocks one right after the other on the arrow whose shapes go together only at sizes
+    /// that one of them cannot have, as another block or its own cells tell.
+    fn window(&self, first: &Rc<Cand>, second: &Rc<Cand>) -> Option<Explained> {
+        if self.index(second) != self.index(first) + 1 {
+            return None;
+        }
+        let link = self.link(first, second)?;
+        let (lo, hi) = (min_of(&link), max_of(&link));
+        let (own_first, own_second) = (self.own(first), self.own(second));
+        if !any(&own_first) || !any(&own_second) {
+            return None;
+        }
+        let (i, j) = (self.index(first), self.index(second));
+        let told = |of_second: bool, low: bool, limit: i64, by: Option<(Rc<Cand>, i64, usize)>| {
+            Some(Explained::Window { first: first.clone(), second: second.clone(), of_second, low, limit, by })
+        };
+        if min_of(&own_first) > hi {
+            return told(false, true, hi, self.bound_by(first, true, hi + 1, j)?);
+        }
+        if max_of(&own_first) < lo {
+            return told(false, false, lo, self.bound_by(first, false, lo - 1, j)?);
+        }
+        if min_of(&own_second) > hi + 1 {
+            return told(true, true, hi + 1, self.bound_by(second, true, hi + 2, i)?);
+        }
+        if max_of(&own_second) < lo + 1 {
+            return told(true, false, lo + 1, self.bound_by(second, false, lo, i)?);
+        }
+        None
+    }
+
+    /// Two blocks placed on the arrow with no block placed between them, the first before the
+    /// second, between which no blocks on the arrow cells left lead from the one to the other,
+    /// each a square larger than the one before it and of a shape going with it.
+    fn unbridged(&self) -> Option<(Rc<Cand>, Rc<Cand>)> {
+        let chain = &self.chain;
+        let length = self.length;
+        let placed: Vec<usize> = (0..chain.len()).filter(|&i| chain[i].placed).collect();
+        for pair in placed.windows(2) {
+            let (i, j) = (pair[0], pair[1]);
+            let mut reach: Vec<Vec<u8>> = vec![vec![0; length]; j - i + 1];
+            reach[0] = (*self.own(&chain[i])).clone();
+            for t in i + 1..=j {
+                let own = self.own(&chain[t]);
+                for u in i..t {
+                    if !any(&reach[u - i]) {
+                        continue;
+                    }
+                    let Some(link) = self.link(&chain[u], &chain[t]) else { continue };
+                    for s in 0..length - 1 {
+                        if link[s] != 0 && reach[u - i][s] != 0 && own[s + 1] != 0 {
+                            reach[t - i][s + 1] = 1;
+                        }
+                    }
+                }
+            }
+            if !any(&reach[j - i]) {
+                return Some((chain[i].clone(), chain[j].clone()));
+            }
+        }
+        None
+    }
+
+    /// What `explained` tells, as rows for a hint: how it is told with its numbers, then cells.
+    /// - `WHY_ORDER`: as `Clash` tells of the block and the one placed: whether the block comes
+    ///   first, then the row `clash_row` gives.
+    /// - `WHY_BESIDE`: the side, the fewest and the most cells of the block; its cells; the block
+    ///   placed nearest on that side, if any; then per candidate, as `partner_rows`, with a third
+    ///   row telling why its shape does not go with the block, as `clash_row`, or nothing.
+    /// - `WHY_FAR`: the most cells of the earlier block, the most blocks that may lie between the
+    ///   two, the fewest cells of the later, whether the later is the candidate, which of the two
+    ///   a square on an arrow cell between them left out would be of, as `apart_between`, and how
+    ///   some of the others would be one block, as `most_blocks`; the earlier block, the later, the
+    ///   arrow cells between that may hold a block of their own.
+    /// - `WHY_WINDOW`: whether it is told of the later of the two blocks, whether that block is
+    ///   too large, the size it goes with the other up to, or from, whether another block tells
+    ///   its bound (2 when that block goes right beside it, on the side away from the other of
+    ///   the two), that block's own bound and the blocks placed between them, the bound, and
+    ///   whether the candidate is the earlier (0), the later (1) or that other block (2); the
+    ///   earlier block, the later, and the other block.
+    fn explained_rows(&self, x: &Rc<Cand>, why: &Explained) -> Vec<Vec<i32>> {
+        match why {
+            Explained::Order(Unfit::Order { placed, after, .. }) => {
+                let (first, second) = if *after { (x, placed) } else { (placed, x) };
+                let next = self.index(second) == self.index(first) + 1;
+                let Some(clash) = self.clash_of(first, second, next) else { return Vec::new() };
+                vec![vec![WHY_ORDER, *after as i32], self.clash_row(first, second, &clash)]
+            }
+            Explained::Order(_) => Vec::new(),
+            Explained::Beside { side, others } => {
+                let index = self.index(x);
+                let nearest = match *side {
+                    BEFORE => self.chain[..index].iter().rev().find(|c| c.placed),
+                    AFTER => self.chain[index + 1..].iter().find(|c| c.placed),
+                    _ => None,
+                };
+                let mut rows = vec![vec![WHY_BESIDE, *side, min_of(&x.sizes) as i32, max_of(&x.sizes) as i32], ints(&x.core), nearest.map_or(Vec::new(), |c| ints(&c.core))];
+                for (o, row) in others.iter().zip(partner_rows(others).chunks(2)) {
+                    rows.extend(row.iter().cloned());
+                    let (first, second) = if o.after { (x, &o.candidate) } else { (&o.candidate, x) };
+                    rows.push(if o.reason == SHAPE { self.clash_of(first, second, true).map_or(Vec::new(), |clash| self.clash_row(first, second, &clash)) } else { Vec::new() });
+                }
+                rows
+            }
+            Explained::Far { first, second, most, room, least, between, joins, how } => {
+                vec![vec![WHY_FAR, *most as i32, *room as i32, *least as i32, (second.id == x.id) as i32, *joins, *how], ints(&first.core), ints(&second.core), ints(between)]
+            }
+            Explained::Window { first, second, of_second, low, limit, by } => {
+                let block = if *of_second { second } else { first };
+                let (told, bound, between) = by.as_ref().map_or((0, 0, 0), |(_, bound, between)| (if *between == BESIDE { 2 } else { 1 }, *bound, *between));
+                let own = match (told, *low) {
+                    (0, true) => min_of(&block.sizes),
+                    (0, false) => max_of(&block.sizes),
+                    (1, true) => bound + 1 + between as i64,
+                    (1, false) => bound - 1 - between as i64,
+                    (_, true) => bound - 1,
+                    (_, false) => bound + 1,
+                };
+                let role = if first.id == x.id { 0 } else if second.id == x.id { 1 } else { 2 };
+                vec![
+                    vec![WHY_WINDOW, *of_second as i32, *low as i32, *limit as i32, told, bound as i32, if told == 1 { between as i32 } else { 0 }, own as i32, role],
+                    ints(&first.core),
+                    ints(&second.core),
+                    by.as_ref().map_or(Vec::new(), |(p, _, _)| ints(&p.core)),
+                ]
+            }
+        }
+    }
+
+    /// A clash of two blocks as a row: how it is told, as `Clash`, whether the two go one right
+    /// after the other, its five numbers, how many cells the earlier block, the later one, the
+    /// room and the cells its measure speaks of have, then those cells.
+    fn clash_row(&self, x: &Rc<Cand>, y: &Rc<Cand>, clash: &Clash) -> Vec<i32> {
+        let mut row = vec![clash.kind, (self.index(y) == self.index(x) + 1) as i32];
+        row.extend(clash.numbers.iter().map(|&n| n as i32));
+        row.extend([x.core.len(), y.core.len(), clash.room.len(), clash.marks.len()].map(|n| n as i32));
+        for cells in [&x.core, &y.core, &clash.room, &clash.marks] {
+            row.extend(ints(cells));
+        }
+        row
     }
 
     /// The candidates that may be the block right before or right after the candidate, or none
@@ -2080,20 +2431,86 @@ impl Evolmino {
         for arrow in &look.analysis.arrows {
             let blocks: Vec<&Rc<Cand>> = arrow.chain.iter().filter(|c| c.placed && cells.contains(&c.cell)).collect();
             let pairs = || blocks.iter().enumerate().flat_map(|(i, x)| blocks[i + 1..].iter().map(move |y| (*x, *y)));
-            let found = pairs().find_map(|(x, y)| arrow.clash(x, y).map(|clash| (x, y, clash))).or_else(|| {
+            // A block told alone has no size left to it, which another block of the arrow may tell.
+            let with_others = || {
+                let placed = arrow.chain.iter().filter(|c| c.placed);
+                placed.flat_map(|p| blocks.iter().filter(move |x| x.cell != p.cell).map(move |x| if arrow.index(p) < arrow.index(x) { (p, *x) } else { (*x, p) }))
+            };
+            let told = |(x, y): (&Rc<Cand>, &Rc<Cand>)| arrow.clash(x, y).map(|clash| (x.clone(), y.clone(), clash));
+            let found = pairs().find_map(told).or_else(|| if blocks.len() == 1 { with_others().find_map(told) } else { None }).or_else(|| {
                 let untold = Clash { kind: CLASH_UNTOLD, numbers: [0; 5], room: Vec::new(), marks: Vec::new() };
-                (blocks.len() == 2).then(|| (blocks[0], blocks[1], untold))
+                (blocks.len() == 2).then(|| (blocks[0].clone(), blocks[1].clone(), untold))
             });
             let Some((x, y, clash)) = found else { continue };
-            let mut row = vec![clash.kind, (arrow.index(y) == arrow.index(x) + 1) as i32];
-            row.extend(clash.numbers.iter().map(|&n| n as i32));
-            row.extend([x.core.len(), y.core.len(), clash.room.len(), clash.marks.len()].map(|n| n as i32));
-            for cells in [&x.core, &y.core, &clash.room, &clash.marks] {
-                row.extend(ints(cells));
-            }
-            return row;
+            return arrow.clash_row(&x, &y, &clash);
         }
         Vec::new()
+    }
+
+    /// Why the arrow the board breaks by cannot hold its blocks, where `broken_by` names no two
+    /// of them: as `ArrowAnalysis::explained_rows` tells of one of the blocks placed on it, or
+    /// - `WHY_UNBRIDGED`: the fewest and the most blocks to lie between two blocks placed, by the
+    ///   cells each has and may spread over; the fewest and most cells of the earlier and of the
+    ///   later; the earlier block, the later, the arrow cells between them that may hold a block;
+    /// - `WHY_BLOCKS`: the arrow; then each block placed on it.
+    pub fn arrow_why(&self, s: &State) -> Vec<Vec<i32>> {
+        let look = self.look(s);
+        let Some(arrow) = look.analysis.arrows.iter().find(|a| !a.possible()) else { return Vec::new() };
+        let placed: Vec<&Rc<Cand>> = arrow.chain.iter().filter(|c| c.placed).collect();
+        for x in &placed {
+            if let Some(why) = arrow.explained(x) {
+                let rows = arrow.explained_rows(x, &why);
+                if !rows.is_empty() {
+                    return rows;
+                }
+            }
+        }
+        if let Some((first, second)) = arrow.unbridged() {
+            let sizes = [min_of(&first.sizes), max_of(&first.sizes), min_of(&second.sizes), max_of(&second.sizes)];
+            let (fewest, most) = ((sizes[2] - sizes[1] - 1).max(0), sizes[3] - sizes[0] - 1);
+            let mut head = vec![WHY_UNBRIDGED, fewest as i32, most as i32];
+            head.extend(sizes.iter().map(|&n| n as i32));
+            return vec![head, ints(&first.core), ints(&second.core), ints(&arrow.open_between(&first, &second))];
+        }
+        let mut rows = vec![vec![WHY_BLOCKS, arrow.arrow as i32]];
+        rows.extend(placed.iter().map(|x| ints(&x.core)));
+        rows
+    }
+
+    /// Why the block of the arrow cell, or of the block on an arrow, that holds `anchor` cannot
+    /// be a block of its arrow once it takes the cells given, with the squares off the arrows
+    /// they join: as `ArrowAnalysis::explained_rows`, or nothing when no one reason tells it.
+    pub fn joined_why(&self, s: &State, anchor: usize, cells: &[usize]) -> Vec<Vec<i32>> {
+        let look = self.look(s);
+        let analysis = &look.analysis;
+        let Some(x) = analysis.arrows.iter().flat_map(|a| a.chain.iter()).find(|x| x.cell == anchor || (x.placed && x.core.contains(&anchor))) else { return Vec::new() };
+        let taken = self.taken_with(&analysis.board, cells);
+        if !taken.iter().all(|&c| x.hull.contains(c)) {
+            return Vec::new();
+        }
+        let arrow = analysis.of(x);
+        let supposed = if taken.iter().all(|c| x.core.contains(c)) { x.clone() } else { arrow.supposing(x, &taken) };
+        if !any(&supposed.sizes) {
+            return Vec::new();
+        }
+        arrow.explained(&supposed).map_or(Vec::new(), |why| arrow.explained_rows(&supposed, &why))
+    }
+
+    /// The cells with the squares off the arrows they join.
+    fn taken_with(&self, b: &Board, cells: &[usize]) -> Vec<usize> {
+        let mut taken: Vec<usize> = Vec::new();
+        for &c in cells {
+            let from: Vec<usize> = if b.square(c) { vec![c] } else { self.problem.neighbors(c).to_vec() };
+            for n in from {
+                if let Some(block) = b.block(n).filter(|k| k.anchors.is_empty()) {
+                    for &y in &block.cells {
+                        push_once(&mut taken, y);
+                    }
+                }
+            }
+            push_once(&mut taken, c);
+        }
+        taken
     }
 
     /// Why no arrow cell takes the block off the arrows that holds the cell: how many arrow cells
@@ -2119,18 +2536,7 @@ impl Evolmino {
         let analysis = &look.analysis;
         let b = &analysis.board;
         let Some(x) = analysis.arrows.iter().flat_map(|a| a.chain.iter()).find(|x| x.cell == anchor || (x.placed && x.core.contains(&anchor))) else { return Vec::new() };
-        let mut taken: Vec<usize> = Vec::new();
-        for &c in cells {
-            let from: Vec<usize> = if b.square(c) { vec![c] } else { self.problem.neighbors(c).to_vec() };
-            for n in from {
-                if let Some(block) = b.block(n).filter(|k| k.anchors.is_empty()) {
-                    for &y in &block.cells {
-                        push_once(&mut taken, y);
-                    }
-                }
-            }
-            push_once(&mut taken, c);
-        }
+        let taken = self.taken_with(b, cells);
         analysis.of(x).told(x, &taken, avoid).map_or(Vec::new(), |r| r.row())
     }
 

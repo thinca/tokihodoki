@@ -356,6 +356,20 @@ impl EvolminoEngine {
         self.0.broken_why(&state(cells, edges))
     }
 
+    /// Why the arrow the board breaks by cannot hold its blocks, laid out as
+    /// `Evolmino::arrow_why` tells.
+    #[wasm_bindgen(js_name = arrowWhy)]
+    pub fn arrow_why(&self, cells: &[u8], edges: &[u8]) -> JsValue {
+        to_js(&self.0.arrow_why(&state(cells, edges)))
+    }
+
+    /// Why the block on an arrow holding `anchor` cannot be a block of its arrow once it takes
+    /// the cells `taken`, laid out as `Evolmino::joined_why` tells.
+    #[wasm_bindgen(js_name = joinedWhy)]
+    pub fn joined_why(&self, cells: &[u8], edges: &[u8], anchor: usize, taken: Vec<usize>) -> JsValue {
+        to_js(&self.0.joined_why(&state(cells, edges), anchor, &taken))
+    }
+
     /// Why no arrow cell takes the block off the arrows that holds the cell, laid out as
     /// `Evolmino::no_fit_why` tells.
     #[wasm_bindgen(js_name = noFitWhy)]
