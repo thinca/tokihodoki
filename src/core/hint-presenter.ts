@@ -184,10 +184,11 @@ function relabelApart(contradiction: Contradiction, shownWith: Highlight[]): Con
   const taken = new Set(shownWith.flatMap((h) => (h.label ? [h.label] : [])));
   const own = [...new Set(contradiction.highlights.flatMap((h) => (h.label && /^[A-Z]$/.test(h.label) ? [h.label] : [])))].sort();
   const alsoNamed = new Map<string, string[]>();
-  let highlights = contradiction.highlights;
+  let highlights = letteredOffAssumed(contradiction.highlights, shownWith);
   for (const l of own) {
     const places = highlights.filter((h) => h.label === l);
-    const names = [...new Set(places.flatMap((h) => named.get(placeOf(h)) ?? []))];
+    // The assumed place is a cell, which names no block lettered on it that holds more cells.
+    const names = [...new Set(places.flatMap((h) => named.get(placeOf(h)) ?? []))].filter((name) => name !== ASSUMPTION_LABEL || places.every((h) => !h.rest?.length));
     if (names.length === 0 || (places.length < 2 && !namesOne(names[0]))) continue;
     alsoNamed.set(l, names);
     highlights = highlights.map((h) => (h.label === l && named.has(placeOf(h)) ? { ...h, label: undefined } : h));
@@ -212,6 +213,26 @@ function relabelApart(contradiction: Contradiction, shownWith: Highlight[]): Con
     reasonCases: contradiction.reasonCases?.map((c) => ({ ...c, message: retold(c.message) })),
     highlights: highlights.map((h) => (h.label ? { ...h, label: rename(h.label) } : h)),
   };
+}
+
+/**
+ * The highlights with the letter of a place of several elements that is drawn on the assumed one
+ * moved to another of them, the first carrying no label that names it alone, as the letter
+ * would read as naming the assumed element.
+ */
+function letteredOffAssumed(highlights: Highlight[], shownWith: Highlight[]): Highlight[] {
+  const assumed = new Set(shownWith.filter((h) => h.label === ASSUMPTION_LABEL).map(placeOf));
+  const alone = new Set(shownWith.filter((h) => h.label && shownWith.filter((o) => o.label === h.label).length === 1).map(placeOf));
+  let moved = highlights;
+  for (const from of highlights) {
+    if (!from.label || !from.rest?.length || !assumed.has(placeOf(from))) continue;
+    const others = from.rest.flatMap((index) => moved.find((h) => h.kind === from.kind && h.index === index && h.role === from.role && !h.label) ?? []);
+    const to = others.find((h) => !alone.has(placeOf(h)));
+    if (!to) continue;
+    const rest = [from.index, ...from.rest.filter((index) => index !== to.index)];
+    moved = moved.map((h) => (h === from ? { ...h, label: undefined, rest: undefined } : h === to ? { ...h, label: from.label, rest } : h));
+  }
+  return moved;
 }
 
 const LETTER = /(?<![A-Za-z])[A-Z](?![A-Za-z])/g;
@@ -292,7 +313,7 @@ function lettersOnlyAt(highlights: Highlight[], places: Set<string>): string[] {
   const letters = [...new Set(highlights.flatMap((h) => (h.label && /^[A-Z]$/.test(h.label) ? [h.label] : [])))];
   return letters.filter((l) => {
     const own = highlights.filter((h) => h.label === l);
-    return own.length === 1 && places.has(placeOf(own[0]));
+    return own.length === 1 && !own[0].rest?.length && places.has(placeOf(own[0]));
   });
 }
 

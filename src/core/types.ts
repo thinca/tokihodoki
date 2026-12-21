@@ -53,6 +53,11 @@ export interface Highlight {
   label?: string;
   /** For a sweep, the cell in the same row or column it runs to. */
   to?: number;
+  /**
+   * The other elements the label names with this one as one place, each drawn by a highlight of
+   * its own without the label: a block lettered on one of its cells, as the cells beside it are plainly of it.
+   */
+  rest?: number[];
 }
 
 export interface Problem {

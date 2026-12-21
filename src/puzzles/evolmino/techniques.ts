@@ -634,6 +634,12 @@ export function toldRefusal(problem: EvolminoProblem, state: BoardState, refusal
   return row.length > 0 ? refusalOf([...row]) : refusal;
 }
 
+/** A block that breaks a rule, lettered on the cell at `at` alone. */
+function letteredOnce(cells: number[], label: string, at: number): Deduction["reasons"] {
+  const rest = cells.filter((_, i) => i !== at);
+  return cellHighlights(cells, "error").map((h, i) => (i === at ? { ...h, label, ...(rest.length > 0 ? { rest } : {}) } : h));
+}
+
 /** Letters for the places a hint names, one per place, in the order they are first named. */
 class Places {
   private readonly named: { key: string; label: string; cells: number[]; role: Highlight["role"] }[] = [];
@@ -654,7 +660,7 @@ class Places {
 
   /** A block drawn as what breaks a rule carries its letter on one cell, as the cells beside it are plainly of it. */
   highlights(): Deduction["reasons"] {
-    return this.named.flatMap(({ label, cells, role }) => (role === "error" ? cellHighlights(cells, role).map((h, i) => (i === 0 ? { ...h, label } : h)) : labeled(label, cellHighlights(cells, role))));
+    return this.named.flatMap(({ label, cells, role }) => (role === "error" ? letteredOnce(cells, label, 0) : labeled(label, cellHighlights(cells, role))));
   }
 
   /**
@@ -1304,7 +1310,7 @@ export function tellClash(row: number[]): Pick<Contradiction, "message" | "highl
   if (kind === "gap") {
     return {
       message: `B は A のすぐ次のブロックなので、A よりちょうど 1 マスだけ大きくなるはずです。しかし、A は ${tellSizes(sizesOf(room), false)}、B は ${tellSizes(sizesOf(marks), false)}にしかなりません。`,
-      highlights: [...labeled("A", cellHighlights(earlier.slice(0, 1), "error")), ...cellHighlights(earlier.slice(1), "error"), ...labeled("B", cellHighlights(later.slice(0, 1), "error")), ...cellHighlights(later.slice(1), "error")],
+      highlights: [...letteredOnce(earlier, "A", 0), ...letteredOnce(later, "B", 0)],
     };
   }
   // The block the room is of, and the block whose shape is laid in it.
@@ -1344,10 +1350,7 @@ export function tellClash(row: number[]): Pick<Contradiction, "message" | "highl
   const message = tell();
   if (message === null) return null;
   const filled = kind === "no-room" || kind === "less-one";
-  const block = (cells: number[], label: string) => {
-    const at = Math.max(0, cells.findIndex((c) => !marks.includes(c)));
-    return cellHighlights(cells, "error").map((h, i) => (i === at ? { ...h, label } : h));
-  };
+  const block = (cells: number[], label: string) => letteredOnce(cells, label, Math.max(0, cells.findIndex((c) => !marks.includes(c))));
   return {
     message,
     highlights: [

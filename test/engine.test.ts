@@ -117,3 +117,15 @@ it("calls the assumed place by its own label where a contradiction names it amon
   expect(plainText(def, paragraphs[2])).toBe("矛盾（盤面の !）: 仮 と A の黒マスが隣り合っています");
   expect(highlights.flatMap((h) => (h.label ? [`${h.label}${h.index}`] : []))).toEqual(["A3", "仮0", "!0"]);
 });
+
+it("letters a block that holds the assumed place among its cells, apart from that place", () => {
+  const def = { techniques: [], describeValue: (_layer: string, value: number) => (value === 1 ? "□" : "・") } as unknown as PuzzleDefinition<Problem>;
+  const state: BoardState = { cells: [0, 0, 0, 0], edges: [], notes: [] };
+  const step: Deduction = { techniqueId: "t", reasons: [], changes: [{ layer: "cells", index: 2, value: 1 }], guide: "", message: "? は「□」に決まります", tellsValue: true };
+  const error = (index: number, label?: string, rest?: number[]) => ({ kind: "cell" as const, index, role: "error" as const, ...(label ? { label } : {}), ...(rest ? { rest } : {}) });
+  const contradiction = { message: "ブロック A をブロック B に □ を 1 つ加えた形にできません", highlights: [error(0, "A", [1]), error(1), error(3, "B")] };
+  const hypothesis = { assumption: { layer: "cells" as const, index: 0, value: 1 }, steps: [step], contradiction, hypotheticalState: state, conclusion: [{ layer: "cells" as const, index: 0, value: 2 }] };
+  const { paragraphs, highlights } = presentHint(def, {} as Problem, state, { type: "hypothesis", hypothesis }, 3, 1);
+  expect(plainText(def, paragraphs[2])).toBe("矛盾: ブロック B をブロック C に □ を 1 つ加えた形にできません");
+  expect(highlights.flatMap((h) => (h.label ? [`${h.label}${h.index}`] : []))).toEqual(["A2", "仮0", "B1", "C3"]);
+});
