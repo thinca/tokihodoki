@@ -42,12 +42,13 @@ function compiled(
     // Lettered as a step of an assumption is read, what introduces its cases, the cases and then its message,
     // so that a hint letters the places as that step does; the guide read before them lists its letters.
     const read = [...(intro === undefined ? [] : [intro]), ...(lead === undefined ? [] : [lead]), ...(cases ?? []).map((c) => c.message), ...(told.afterCases === undefined ? [] : [told.afterCases]), told.message, told.guide];
-    const { retell, relabel } = lettersAsRead(read, [...told.reasons, ...(cases ?? []).flatMap((c) => c.highlights)], true);
+    const { retell, relabel } = lettersAsRead(read, [...told.reasons, ...(told.fills ?? []), ...(cases ?? []).flatMap((c) => c.highlights)], true);
     return {
       ...told,
       guide: retell(told.guide),
       message: retell(told.message),
       reasons: relabel(told.reasons),
+      ...(told.fills ? { fills: relabel(told.fills) } : {}),
       ...(cases ? { reasonCases: cases.map((c) => ({ ...c, message: retell(c.message), highlights: relabel(c.highlights) })) } : {}),
       ...(intro === undefined ? {} : { reasonCasesIntro: retell(intro) }),
       ...(lead === undefined ? {} : { reasonCasesLead: retell(lead) }),
@@ -488,10 +489,26 @@ const shapeMisfit = compiled(
   },
 );
 
+interface Move {
+  dr: number;
+  dc: number;
+}
+
 /** How a block is moved, in words. */
-function tellMove(dr: number, dc: number): string {
+function tellMove({ dr, dc }: Move): string {
   return [...(dc !== 0 ? [`${dc > 0 ? "右" : "左"}に ${Math.abs(dc)} マス`] : []), ...(dr !== 0 ? [`${dr > 0 ? "下" : "上"}に ${Math.abs(dr)} マス`] : [])].join("・");
 }
+
+/** The cells moved, without those that leave the board. */
+function movedCells(grid: Grid, cells: number[], dr: number, dc: number): number[] {
+  return cells.flatMap((cell) => {
+    const { r, c } = grid.cellPosition(cell);
+    return r + dr >= 0 && r + dr < grid.rows && c + dc >= 0 && c + dc < grid.cols ? [grid.cell(r + dr, c + dc)] : [];
+  });
+}
+
+/** How a hint tells that two blocks lie over each other in no other way, numbered as `PLACED_FIT` and the like of the compiled engine. */
+const PLACED = ["fit", "beside", "cases", "back", "untold", "both"] as const;
 
 const overlay = compiled(
   {
@@ -502,6 +519,7 @@ const overlay = compiled(
     description:
       "矢印の上で続く 2 つのブロックは、前のブロックをそのままずらして □ を 1 つ加えると、後のブロックになります。" +
       "そこで、前のブロックの □ がすべて後のブロックの広がれるマスに重なり、後のブロックの □ が、加えた 1 つを除いて前のブロックの広がれるマスに重なるような、ずらし方を探します。" +
+      "ずらし方は、前のブロックの □ がそのまま収まる場所を後のブロックの広がれるマスの中で探したり、後のブロックの □ に重なるか接する場所を探したりして絞り込みます。前のブロックに縦か横に長く並ぶ □ があれば、それが収まる場所から探すと早く見つかります。" +
       "ずらし方が限られていれば、片方の □ に重なるマスはもう片方でも □ になり、片方で □ を置けないマスに重なるマスには、もう片方でも □ を置けません。" +
       "片方のブロックの形がすでに確定していて、もう片方をその形から決める場合が「閉じたブロックの前後」です。",
     example: () =>
@@ -512,18 +530,106 @@ const overlay = compiled(
       ),
     difficulty: 6,
   },
-  (_problem, { facts: [before, after, between, offsets] }, lookFor) => {
-    const moves: { dr: number; dc: number }[] = [];
+  ({ grid }, { facts: [before, after, between, offsets, [placed, near, along, length, grows, plain, whole], room, ruled, spread, ...reaches] }, lookFor) => {
+    const moves: Move[] = [];
     for (let i = 0; i + 1 < offsets.length; i += 2) moves.push({ dr: offsets[i], dc: offsets[i + 1] });
-    const same = "重なるマスどうしは、B に加えた □ を除いて、□ があるかないかが同じにな";
+    const others: (Move & { why: number; told: number[]; reach: number[] })[] = [];
+    for (let i = 0; i + 4 < ruled.length; i += 5) others.push({ dr: ruled[i], dc: ruled[i + 1], why: ruled[i + 2], told: ruled.slice(i + 3, i + 5).filter((c) => c >= 0), reach: reaches[i / 5] });
+    const kind = PLACED[placed];
+    const spreads = kind === "beside" && grows === 1;
+    const [one] = moves;
+    const single = moves.length === 1;
+    const told = moves.map(tellMove).join("と、");
+    const all = moves.length === 2 ? "どちらの" : "どの";
+    const laid = "矢印で A のすぐ次のブロック B は、A をそのままずらして □ を 1 つ足した形です。";
+    const space = "B の □ と B が広がれるマス";
+    // The fills are drawn where one move is left; several are each laid on the board as a case.
+    const [cyan, roomOfA] = single ? [`${space}（水色）`, "A の □ と A が広がれるマス（水色）"] : [space, "A の □ と A が広がれるマス"];
+    const run = along > 0 ? `${along === 1 ? "横" : "縦"}に ${length} マス並` : "";
+    // The square of B that A is brought onto or beside is lettered where B has others, and is B itself otherwise.
+    const square = after.length > 1 ? "B の □ C " : "B の □ ";
+    const fills = kind === "back" ? "盤面では、B の □ を逆にずらした先を黄色、A の □ と A が広がれるマスを水色で塗っています" : `盤面では、A の □ をずらした先を黄色、${space}を水色で塗っています`;
+    const only = single ? "黄色で塗った 1 か所だけ" : `A を${told}ずらした ${moves.length} か所だけ`;
+    const laidBoth = `A の □ がすべて ${cyan}に重なり、B の □ も、足した 1 つを除いて、A の □ か A が広がれるマスをずらした先に重なる`;
+    const elsewhere = `しかし、${single ? "黄色で塗った 1 か所" : `A を${told}ずらした ${moves.length} か所`}のほかでは、A と B をどう広げても、1 マス違いの同じ形にできません`;
+    const where: Record<(typeof PLACED)[number], () => string> = {
+      fit: () =>
+        run && whole
+          ? `A は${run}んでいます。${cyan}で${run}ぶところは、${only}です`
+          : run
+            ? `A の □ には${run}ぶところがあります。${cyan}で${run}ぶところは、${single ? "黄色で塗ったところにある 1 か所だけ" : only}です`
+            : `A の □ をそのままずらして、${cyan}にすべて収められる場所は、${only}です`,
+      beside: () =>
+        `${square}は、ずらした A に重なるか、足した 1 つとしてそれに接します。` +
+        (run
+          ? `A は${run}んでいます。${cyan}で${run}び、${square}に重なるか接するところは、${only}です`
+          : `A の □ をそのままずらして、${cyan}にすべて収め、${square}に重なるか接するようにできる場所は、${only}です`) +
+        (spreads ? `。ほかの場所では、A が広がれるマス D をいっしょにずらして考えても、${square}に重なりも接しもしません` : ""),
+      cases: () => `A の □ をそのままずらして、${cyan}にすべて収められる場所は ${moves.length + others.length} か所あります。${elsewhere}`,
+      both: () => `${laidBoth}場所は ${moves.length + others.length} か所あります。${elsewhere}`,
+      back: () =>
+        `B の □ は、足した 1 つを除いて、ずらした A に含まれます。そこで、B の □ をそのまま逆にずらして A に重ねると、1 つを除いて、${roomOfA}に収まるはずです。` +
+        `${plain ? "" : `A の □ が ${space}に重なるずらし方のうち、`}そうなるのは、${single ? "B の □ を黄色で塗った場所に重ねるときだけ" : `A を${told}ずらす ${moves.length} 通りだけ`}です`,
+      untold: () =>
+        `${laidBoth}ずらし方は、${single ? `A の □ を黄色で塗った場所に重ねる${told}だけ` : `${told}の ${moves.length} 通りだけ`}です`,
+    };
+    const same = "重なるマスどうしは、B に足した □ を除いて、□ があるかないかが同じにな";
+    const decided = !single ? `${same}るので、? は${all}ずらし方でも同じに決まります` : kind === "untold" ? `そのとき${same}ります` : `A を${tellMove(one)}ずらして重ねるので、${same}ります`;
+    const message = `${laid}${where[kind]()}。${decided}`;
+    const laidOver = ({ dr, dc }: Move): Highlight[] => [...cellHighlights(room, "room"), ...cellHighlights(kind === "back" ? movedCells(grid, after, -dr, -dc) : movedCells(grid, before, dr, dc), "shape")];
+    const tried = (move: Move, first: boolean, why: string, framed: number[] = [], reached: number[] = []): ContradictionCase => ({
+      changes: [],
+      message: `A を${tellMove(move)}ずらす場合です。${first ? `${fills}。` : ""}${why}`,
+      highlights: [...laidOver(move), ...cellHighlights(reached, "way"), ...cellHighlights(framed, "focus")],
+    });
+    // A way ruled out is told by the cells A moved so may hold, filled lighter where they go beyond its squares.
+    const ruledOutBy = (o: (typeof others)[number], first: boolean): ContradictionCase => {
+      const image = movedCells(grid, before, o.dr, o.dc);
+      const beyond = o.reach.filter((c) => !image.includes(c));
+      const reach = beyond.length > 0 ? "ずらした A が広がれるのは、A が広がれるマスをずらした先のうち、B も広がれる薄い黄色のマスまでです。" : "A が広がれるマスをずらした先には B も広がれるマスがないので、ずらした A は黄色のマスから広がれません。";
+      const within = beyond.length > 0 ? "黄色のマスにも薄い黄色のマスにも" : "黄色のマスに";
+      const whysNot = [
+        () => `${reach}点線で囲んだ B の □ は、どちらも${within}ありません。足した □ は 1 つだけなので、この重ね方はできません`,
+        () => `${reach}点線で囲んだ B の □ は、${within}なく、接してもいないので、足した □ にもなれません。この重ね方はできません`,
+        () => `${reach}B の □ は${after.every((c) => o.reach.includes(c)) ? "すべて" : "足した 1 つを除いて"}${beyond.length > 0 ? "黄色か薄い黄色のマスに" : "黄色のマスに"}ありますが、そこから A と B をどう広げても、1 マス違いの同じ形にできません`,
+        () =>
+          o.told.length > 1
+            ? "A の □ をずらした先は B の □ に、B の □ を逆にずらした先は、足した 1 つを除いて A の □ になります。そうすると、点線で囲んだ 2 マスの片方が A の □ に、もう片方が B の □ になります。隣り合う □ は同じブロックになるので、この重ね方はできません"
+            : "A の □ をずらした先は B の □ に、B の □ を逆にずらした先は、足した 1 つを除いて A の □ になります。そうすると、点線で囲んだマスが A の □ にも B の □ にもなるので、この重ね方はできません",
+      ];
+      return tried(o, first, whysNot[o.why](), o.told, o.why === 3 ? [] : beyond);
+    };
+    const ruledOut = others.map((o, i) => ruledOutBy(o, i === 0));
+    const possible = single ? [] : moves.map((move, i) => tried(move, ruledOut.length === 0 && i === 0, kind === "back" ? "黄色のマスは、1 つを除いて水色のマスに収まるので、この重ね方はできます" : "B の □ は、足した 1 つを除いて、ずらした A の □ か A が広がれるマスに重なるので、この重ね方はできます"));
+    const reasonCases = [...ruledOut, ...possible];
+    const count = reasonCases.length;
+    const numbered = (from: number, to: number) => (to - from > 1 ? `ケース ${from + 1}〜${to}` : `ケース ${to}`);
+    const concluded =
+      (ruledOut.length > 0 ? `${numbered(0, ruledOut.length)} の重ね方は${ruledOut.length === 1 ? "" : ruledOut.length === 2 ? "どちらも" : "どれも"}できないので、残るのは、${single ? `A の □ を黄色で塗った場所に重ねる${told}` : `${numbered(ruledOut.length, count)} の ${moves.length} 通り`}だけです。` : `できる重ね方は、${numbered(0, count)} の ${moves.length} 通りです。`) +
+      (single ? `そのとき${same}ります` : decided);
     return {
       pointers: pointTo(lookFor, cellHighlights([...before, ...after], "focus"), "枠で囲んだ 2 つのブロックで、前のブロックをそのままずらして後のブロックに重ねられる場所を探してみましょう。"),
-      reasons: [...labeled("A", cellHighlights(before, "reason")), ...labeled("B", cellHighlights(after, "reason")), ...cellHighlights(between, "reason")],
-      guide: "矢印で A のすぐ次のブロック B は、A をそのままずらして □ を足した形です。A の □ も B の □ もはみ出さないように重ねられるずらし方を探して、? がどうなるか考えてみましょう",
-      message:
-        moves.length === 1
-          ? `矢印で A のすぐ次のブロック B は、A をそのままずらして □ を足した形です。A の □ が B の広がれるマスに収まり、B の □ も、加えた □ のほかは A の広がれるマスに収まるずらし方は、${tellMove(moves[0].dr, moves[0].dc)}だけです。そのとき${same}ります`
-          : `矢印で A のすぐ次のブロック B は、A をそのままずらして □ を足した形です。A の □ が B の広がれるマスに収まり、B の □ も、加えた □ のほかは A の広がれるマスに収まるずらし方は、${moves.map((w) => tellMove(w.dr, w.dc)).join("と、")}の ${moves.length} 通りです。${same}るので、? は${moves.length === 2 ? "どちらの" : "どの"}ずらし方でも同じに決まります`,
+      fills: [...(single ? laidOver(one) : []), ...(spreads ? labeled("D", cellHighlights(spread, "reason")) : [])],
+      reasons: [
+        ...labeled("A", cellHighlights(before, "reason")),
+        ...labeled("B", cellHighlights(after, "reason")),
+        ...(kind === "beside" && after.length > 1 ? labeled("C", cellHighlights([near], "reason")) : []),
+        ...cellHighlights(between, "reason"),
+      ],
+      guide:
+        `${laid}A の □ が ${space}に、B の □ が、足した 1 つを除いて A の □ と A が広がれるマスに重なるずらし方を` +
+        `${kind === "beside" && after.length > 1 ? `、${square}に重なるか接するところから` : ""}探して、? がどうなるか考えてみましょう`,
+      message,
+      ...(count > 0
+        ? {
+            reasonCases,
+            reasonCasesIntro:
+              `${laid}${kind === "cases" || kind === "both" ? where[kind]().split("。")[0].replace("（水色）", "") : where[kind]()}。` +
+              `${single ? `そのうち、重ねられない ${count} か所を、` : ""}${count > 1 ? `${count} つのケースに分けて、順に` : ""}盤面に置いて確かめます`,
+            reasonCasesLead: `A をどうずらせば B に重なるか、${count > 1 ? `${count} つのケースに分けて` : "盤面に置いて"}確かめます`,
+            afterCases: concluded,
+          }
+        : {}),
     };
   },
 );

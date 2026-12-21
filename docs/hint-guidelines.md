@@ -69,6 +69,14 @@ The reason a hint gives must be true as stated, not just lead to the right concl
   Bad: 「そうしてできるブロックは 9 マス以上になる」 on a board that fills 3 cells of the block.
   Instead, fill a shortest way joining them in a lighter color and count it: 「黄色の 3 マスをつなぐのに、薄い黄色で示したように最短でもあと 6 マスが必要なので、9 マス以上になります」.
   What follows from the count goes in a sentence of its own: 「すると、矢印でそれより後にあるブロック C は 10 マス以上になるはずですが、…広がっても 4 マスまでです」.
+- That something goes one way only is told by where it goes, not by how many ways were tried.
+  Bad: 「…重なるずらし方は 17 通りあります。…しかし、15 通りでは、はみ出す B の □ が…接しないので、加えた □ になれません。1 通りでは、…。残るのは、右に 3 マス・下に 1 マスだけです」, which leaves the player to find the 17 and to try each.
+  Instead, fill the room and the shape laid in it and tell what the place has that no other has: 「A は横に 3 マス並んでいます。B の □ と B が広がれるマス（水色）で横に 3 マス並び、B の □ に重なるか接するところは、黄色で塗った 1 か所だけです」.
+  A shape that is no line is told by its longest run where that alone finds the place: 「A の □ には縦に 3 マス並ぶところがあります。…水色で縦に 3 マス並ぶところは、黄色で塗ったところにある 1 か所だけです」.
+  What rules out the other places by how far a block spreads names the cells it may spread over, framed and lettered, so that the player can move them along: 「ほかの場所では、A が広がれるマス C をいっしょにずらして考えても、B の □ に重なりも接しもしません」.
+  Bad: 「ほかの場所では、A が広がる分をいっしょにずらして考えても、…」, which shows no cell of what it speaks of.
+  The few other places a shape may be laid are each put on the board as a case, with the cells that rule it out in a dotted frame and the cells the shape may spread over there filled lighter: 「ずらした A が広がれるのは、A が広がれるマスをずらした先のうち、B も広がれる薄い黄色のマスまでです。点線で囲んだ B の □ は、どちらも黄色のマスにも薄い黄色のマスにもありません」.
+  Where the places a shape lies within the room are many, count instead those that also lay the other shape back within the room of the first, and go through these.
 - Among the reasons that hold, tell the one checked most easily: a count of cells before a shape, and of shapes a height or a width, then cells on end, then how many cells lie in a row or a column, then two cells apart, then a run of cells laid over each place of the room that holds one.
   Bad: 「あるマスと、そこから上に 1 マス・右に 4 マスずれたマスを含みますが、…」 where the other block is simply too small: 「D は広がっても 4 マスまでです」.
 - Name the cells a reason speaks of.
@@ -225,6 +233,8 @@ The reason a hint gives must be true as stated, not just lead to the right concl
 - Where a hint compares a shape with the room it would have to lie in, fill the two in colors of their own, used for nothing else, and say which is which.
   Cells counted with the shape that are only one way of several to join it are filled lighter than the shape.
   Frames around both run into each other, while two fills show at a glance that the shape goes nowhere in the room.
+- Fills that show where the answer lies are given apart from the reasons (`fills`), and shown with the message only: the guide before it must not give the answer away.
+  A place the message alone names goes with them, lettered as the reasons are, as a reason more would change which hint follows the last move.
 - A light band along a row or column may lead the eye from a reason to what it rules out, where the rule is "the same in a line", as in sudoku.
   Keep it lighter than the frames, so that it does not read as a place to look at.
 - Show what a hint decides lightly before it is applied, keeping the board's own colors.

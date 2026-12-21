@@ -102,7 +102,7 @@ export function stepViews(steps: Deduction[]): { played: number; reasonCase?: nu
  */
 function contradictionViews(contradiction: Contradiction, last: Deduction | undefined): (number | "intro" | "told")[] {
   const cases = casesOf(contradiction).map((_, i) => i);
-  if (cases.length === 0) return last && fills(last.reasons) && fills(contradiction.highlights) ? ["told"] : [];
+  if (cases.length === 0) return last && fills([...last.reasons, ...(last.fills ?? [])]) && fills(contradiction.highlights) ? ["told"] : [];
   return !contradiction.cases?.length && contradiction.reasonCasesIntro !== undefined ? ["intro", ...cases, "told"] : cases;
 }
 
@@ -124,6 +124,11 @@ function withoutIntro(cases: ContradictionCase[], intro: string | undefined, lea
 
 function reasonCaseParagraph(c: ContradictionCase, index: number, count: number): string {
   return `ケース ${index + 1}/${count}: ${c.message}。`;
+}
+
+/** The places among the fills of a deduction that its message names, which are lettered with its reasons. */
+function letteredFills(fills: Highlight[] | undefined): Highlight[] {
+  return (fills ?? []).filter((h) => h.label);
 }
 
 function withoutFills(highlights: Highlight[]): Highlight[] {
@@ -414,7 +419,7 @@ export function explainDeduction(def: PuzzleDefinition<Problem>, deduction: Dedu
   return {
     showsBoard,
     paragraphs: [`${deduction.message}。`, ...(deduction.tellsValue ? [] : [decidedSentence(values)])],
-    highlights: [...deduction.reasons, ...targetsOf(deduction)],
+    highlights: [...(deduction.fills ?? []), ...deduction.reasons, ...targetsOf(deduction)],
   };
 }
 
@@ -521,7 +526,9 @@ export function presentHint(
         return {
           title: "ケースに分けて確かめる",
           paragraphs,
-          highlights: shownCase ? [...shownWithCase([...deduction.reasons, ...targets], paragraphs), ...shownCase.highlights] : unlabelUnnamed(withoutFills([...deduction.reasons, ...targets]), paragraphs),
+          highlights: shownCase
+            ? [...shownWithCase([...deduction.reasons, ...letteredFills(deduction.fills), ...targets], paragraphs), ...shownCase.highlights]
+            : [...unlabelUnnamed(withoutFills([...deduction.reasons, ...targets]), paragraphs), ...withoutUnnamed(letteredFills(deduction.fills), paragraphs)],
           hypotheticalState: board,
           techniqueIds: [technique.id],
           steps: { current: shown, total: reasonCases.length },
@@ -631,7 +638,7 @@ export function presentHint(
       // The letters go by the order the step is read in: what introduces its cases, the cases, then its message.
       const lettering = (s: Deduction) => {
         const concluded = afterCases(s);
-        const named = nameAssumed({ message: concluded.message, highlights: s.reasons, reasonCases: withIntro(s.reasonCases, s.reasonCasesIntro, s.reasonCasesLead) }, assumed);
+        const named = nameAssumed({ message: concluded.message, highlights: [...s.reasons, ...letteredFills(s.fills)], reasonCases: withIntro(s.reasonCases, s.reasonCasesIntro, s.reasonCasesLead) }, assumed);
         const { message, targets, letter } = letterTargets(def, s, named, concluded !== s);
         const read = (named.reasonCases ?? []).map((c) => ({ ...c, message: replaceLabel(c.message, TARGET_LABEL, () => letter) }));
         const { retell, relabel, rename } = lettersAsRead([...read.map((c) => c.message), message], [...named.highlights, ...targets, ...read.flatMap((c) => c.highlights)]);
@@ -639,7 +646,7 @@ export function presentHint(
         const reasons = relabel(named.highlights);
         return {
           told: { highlights: reasons, reasonCases: retold.cases, intro: retold.intro, lead: retold.lead },
-          lettered: { message: retell(message), targets: relabel(targets), letter: rename(letter), reasons: concluded === s ? reasons : withoutUnnamed(reasons, [retell(message)]) },
+          lettered: { message: retell(message), targets: relabel(targets), letter: rename(letter), reasons: [...(s.fills ?? []).filter((h) => !h.label), ...(concluded === s ? reasons : withoutUnnamed(reasons, [retell(message)]))] },
         };
       };
       if (reasonCase !== undefined || intro) {

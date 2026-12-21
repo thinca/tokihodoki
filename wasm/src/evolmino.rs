@@ -3597,8 +3597,80 @@ fn shape_misfit(p: &Evolmino, s: &State, look: &Look) -> Vec<Raw> {
     result
 }
 
+/// Why a move laying the squares of the earlier of two blocks within the room of the later does
+/// not lay the two over each other: two squares of the later lie off what the earlier may hold
+/// there, the one that does lies apart from it, so that it is not the square added, or what the
+/// two then hold does not make two blocks a square apart, or a cell the earlier then holds lies
+/// on or beside a square of the later, which makes one block of the two.
+const OFF_TWICE: i32 = 0;
+const OFF_APART: i32 = 1;
+const OFF_OTHERWISE: i32 = 2;
+const OFF_TOUCH: i32 = 3;
+
+/// How a hint tells that two blocks lie over each other by the moves found and no other, by what
+/// a player checks most easily:
+/// - `PLACED_FIT`: the squares of the earlier lie within the room of the later by those moves alone.
+/// - `PLACED_BESIDE`: of the moves laying them so, those alone bring them onto or beside a square
+///   of the later, which the earlier reaches by no other however it spreads.
+/// - `PLACED_CASES`: the other moves laying them so are few, and each is told why it fails.
+/// - `PLACED_BACK`: the squares of the later, less one, lie within the room of the earlier by
+///   those moves alone.
+/// - `PLACED_BOTH`: the other moves laying the squares of each within the room of the other, less
+///   one of the later, are few, and each is told why it fails.
+/// - `PLACED_UNTOLD`: none of these.
+const PLACED_FIT: i32 = 0;
+const PLACED_BESIDE: i32 = 1;
+const PLACED_CASES: i32 = 2;
+const PLACED_BACK: i32 = 3;
+const PLACED_UNTOLD: i32 = 4;
+const PLACED_BOTH: i32 = 5;
+
+/// The length of the cells when they lie on end in one row (1) or one column (2), as that and the length, or zeros.
+fn straight(grid: &Grid, cells: &[usize]) -> [i32; 2] {
+    let at = positions(grid, cells);
+    let (rows, columns) = spans(&at);
+    let length = cells.len() as i64;
+    if length >= 2 && rows == 1 && columns == length {
+        [1, length as i32]
+    } else if length >= 2 && columns == 1 && rows == length {
+        [2, length as i32]
+    } else {
+        [0, 0]
+    }
+}
+
+/// The longest run of the cells along a row (1) or a column (2) that tells where they lie in the
+/// room, as that and its length, or zeros: the cells have one run that long, and the room holds
+/// a run that long in as many places as the cells are known to lie in.
+fn pinning_run(grid: &Grid, cells: &[usize], room: &[usize], places: usize) -> [i32; 2] {
+    let at = positions(grid, cells);
+    let space = positions(grid, room);
+    let mut best = [0, 0];
+    for (along, along_row) in [(1, true), (2, false)] {
+        let (length, starts) = longest_run(&at, along_row);
+        if length < 2 || starts.len() != 1 || length as i32 <= best[1] {
+            continue;
+        }
+        let step = if along_row { (0, 1) } else { (1, 0) };
+        let held = space.iter().filter(|&&(r, c)| (1..length).all(|k| space.contains(&(r + step.0 * k, c + step.1 * k)))).count();
+        if held == places {
+            best = [along, length as i32];
+        }
+    }
+    best
+}
+
 /// Facts: the earlier block (A); the later block (B); the arrow cells between them; the moves
-/// laying them over each other, as rows and columns.
+/// laying them over each other, as rows and columns; how the hint tells that there is no other,
+/// as `PLACED_FIT` and the like, with the square of B the moves bring A onto or beside (or -1),
+/// the run of squares of A that tells where it lies, as `pinning_run`, whether A may still take
+/// cells, for `PLACED_BACK` whether no move but those lays the squares of B so, wherever it lays
+/// those of A, and whether the run is all of A;
+/// the room the squares are laid in, of A for `PLACED_BACK` and of B otherwise; for
+/// `PLACED_CASES` the other moves laying the squares of A within the room of B, and for
+/// `PLACED_BOTH` those of them laying the squares of B, less one, within the room of A, each as
+/// rows, columns, why it does not lay the two over each other and two cells that tell it (or -1);
+/// the cells A may still take; then for each of those moves the cells A moved so may hold.
 fn overlay(p: &Evolmino, s: &State, look: &Look) -> Vec<Raw> {
     let analysis = &look.analysis;
     let b = &analysis.board;
@@ -3658,7 +3730,87 @@ fn overlay(p: &Evolmino, s: &State, look: &Look) -> Vec<Raw> {
             }
             let between = cells_between(p, s, before, after);
             let flat: Vec<i32> = moves.iter().flat_map(|&(dr, dc)| [dr as i32, dc as i32]).collect();
-            found.push(raw(unique, &joined(&[&before.core, &after.core, &between]), vec![ints(&before.core), ints(&after.core), ints(&between), flat]));
+            let count = arrow.count();
+            // What the earlier block may hold once moved: the cells both may take there, in one piece with its squares.
+            let reach = |dr: i64, dc: i64| -> CellSet {
+                let region: Vec<bool> = (0..count).map(|c| after.hull.contains(c) && before.hull.holds(arrow.moved(c as i64, -dr, -dc))).collect();
+                let start = arrow.moved(before.cell as i64, dr, dc) as usize;
+                CellSet::of(count, Reached::new(pr, &region, start).at.iter().copied())
+            };
+            let beside = |set: &CellSet, c: usize| set.contains(c) || pr.neighbors(c).iter().any(|&n| set.contains(n));
+            let mut others: Vec<(i64, i64, i32, [i32; 2], CellSet)> = Vec::new();
+            for &target in &after.hull.list {
+                let (dr, dc) = pr.move_between(before.cell, target);
+                if moves.contains(&(dr, dc)) || !before.core.iter().all(|&c| after.hull.holds(arrow.moved(c as i64, dr, dc))) {
+                    continue;
+                }
+                let held = reach(dr, dc);
+                let off: Vec<usize> = after.core.iter().copied().filter(|&c| !held.contains(c)).collect();
+                // What A surely holds: its squares, and those of B moved back but for the one off it, which is the square added.
+                let mut sure = before.core.clone();
+                if off.len() == 1 {
+                    sure.extend(after.core.iter().filter(|&&c| c != off[0]).map(|&c| arrow.moved(c as i64, -dr, -dc) as usize));
+                }
+                let copy = CellSet::of(count, before.core.iter().map(|&c| arrow.moved(c as i64, dr, dc) as usize).chain(after.core.iter().copied()));
+                let touching = sure.iter().find_map(|&a| if copy.contains(a) { Some([a as i32, -1]) } else { pr.neighbors(a).iter().find(|&&n| copy.contains(n)).map(|&n| [a as i32, n as i32]) });
+                let (why, told) = if off.len() > 1 {
+                    (OFF_TWICE, [off[0] as i32, off[1] as i32])
+                } else if off.len() == 1 && !beside(&held, off[0]) {
+                    (OFF_APART, [off[0] as i32, -1])
+                } else if let Some(cells) = touching {
+                    (OFF_TOUCH, cells)
+                } else {
+                    (OFF_OTHERWISE, [-1, -1])
+                };
+                others.push((dr, dc, why, told, held));
+            }
+            let images = |dr: i64, dc: i64| CellSet::of(count, before.core.iter().map(|&c| arrow.moved(c as i64, dr, dc) as usize));
+            let near = after.core.iter().copied().find(|&square| {
+                moves.iter().all(|&(dr, dc)| beside(&images(dr, dc), square)) && others.iter().all(|(_, _, _, _, held)| !beside(held, square))
+            });
+            let lays_back = |dr: i64, dc: i64| after.core.iter().filter(|&&c| !before.hull.holds(arrow.moved(c as i64, -dr, -dc))).count() <= 1;
+            // A move laying all the squares of B but one within the room of A lays one of the first two there.
+            let mut back: Vec<(i64, i64)> = Vec::new();
+            if after.core.len() >= 2 {
+                for &square in &after.core[..2] {
+                    for &cell in &before.hull.list {
+                        let (dr, dc) = pr.move_between(cell, square);
+                        if !back.contains(&(dr, dc)) && lays_back(dr, dc) {
+                            back.push((dr, dc));
+                        }
+                    }
+                }
+            }
+            let back_alone = !back.is_empty() && back.iter().all(|m| moves.contains(m));
+            let both: Vec<usize> = (0..others.len()).filter(|&k| lays_back(others[k].0, others[k].1)).collect();
+            let (placed, plain) = if others.is_empty() {
+                (PLACED_FIT, false)
+            } else if near.is_some() {
+                (PLACED_BESIDE, false)
+            } else if others.len() <= FEW_WAYS {
+                (PLACED_CASES, false)
+            } else if back_alone || (after.core.len() >= 2 && others.iter().all(|&(dr, dc, _, _, _)| !lays_back(dr, dc))) {
+                (PLACED_BACK, back_alone)
+            } else if both.len() <= FEW_WAYS {
+                (PLACED_BOTH, false)
+            } else {
+                (PLACED_UNTOLD, false)
+            };
+            let line = straight(&pr.grid, &before.core);
+            let [along, length] = if placed == PLACED_FIT && line[0] == 0 { pinning_run(&pr.grid, &before.core, &after.hull.list, moves.len()) } else { line };
+            let grows = max_of(&before.sizes) > before.core.len() as i64;
+            let told = vec![placed, near.map_or(-1, |c| c as i32), along, length, grows as i32, plain as i32, (line[0] != 0) as i32];
+            let room = if placed == PLACED_BACK { ints(&before.hull.list) } else { ints(&after.hull.list) };
+            let shown: Vec<usize> = match placed {
+                PLACED_CASES => (0..others.len()).collect(),
+                PLACED_BOTH => both,
+                _ => Vec::new(),
+            };
+            let cases: Vec<i32> = shown.iter().flat_map(|&k| [others[k].0 as i32, others[k].1 as i32, others[k].2, others[k].3[0], others[k].3[1]]).collect();
+            let spread: Vec<usize> = before.hull.list.iter().copied().filter(|c| !before.core.contains(c)).collect();
+            let mut facts = vec![ints(&before.core), ints(&after.core), ints(&between), flat, told, room, cases, ints(&spread)];
+            facts.extend(shown.iter().map(|&k| ints(&others[k].4.list)));
+            found.push(raw(unique, &joined(&[&before.core, &after.core, &between]), facts));
         }
     }
     found

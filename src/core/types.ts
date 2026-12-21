@@ -78,6 +78,13 @@ export interface Deduction {
   /** Concrete explanation for this occurrence. */
   message: string;
   /**
+   * Cells filled while the message is told, as a shape and the room it is laid in, and places
+   * that the message alone names, lettered as the reasons are. They are kept apart from the
+   * reasons: a hint is chosen by what its reasons rest on, and the fills may show where the
+   * answer lies, which the guide must not give away.
+   */
+  fills?: Highlight[];
+  /**
    * Whether the message already tells what `?` becomes, so that no sentence follows to tell it
    * again, and what a labeled reason it decides becomes by that label, which then marks it alone.
    */

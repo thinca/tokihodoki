@@ -369,6 +369,106 @@ describe("evolmino techniques", () => {
     expect(deduce("evolmino.overlay", ["####.##", "oo.#..#", ".o.#.o#", ".oxxxo."], [[[3, 1], [3, 2], [3, 3], [3, 4], [3, 5]]])).toEqual(["####.##", "oox#oo#", ".ox#.o#", "xoxxxo."]);
   });
 
+  describe("tells where two blocks one after the other lie over each other", () => {
+    const overlay = evolminoTechniques.find((t) => t.id === "evolmino.overlay")!;
+    const told = (rows: string[], arrow: number) => {
+      const { problem, state } = evolminoExample(rows, [rows[0].split("").map((_, c): [number, number] => [arrow, c])], []);
+      const [deduction] = overlay.find(problem, state);
+      const filled = (highlights: { role: string; index: number }[], role: string) => highlights.filter((h) => h.role === role).map((h) => h.index).sort((a, b) => a - b);
+      return { problem, deduction, filled };
+    };
+
+    it("by the one place the room of the later has for the squares of the earlier on end, both filled", () => {
+      const { problem, deduction, filled } = told([".x##x.", "o...ox", "oxxxxo", ".o..oo"], 2);
+      const at = (r: number, c: number) => problem.grid.cell(r, c);
+      expect(deduction.message).toContain("A は縦に 2 マス並んでいます。B の □ と B が広がれるマス（水色）で縦に 2 マス並ぶところは、黄色で塗った 1 か所だけです。A を右に 5 マス・下に 1 マスずらして重ねるので、重なるマスどうしは、");
+      expect(deduction.message).not.toMatch(/通り/);
+      expect(filled(deduction.fills!, "shape")).toEqual([at(2, 5), at(3, 5)]);
+      expect(filled(deduction.fills!, "room")).toEqual([at(2, 5), at(3, 1), at(3, 2), at(3, 3), at(3, 4), at(3, 5)]);
+      // The reasons a hint is chosen by are the blocks alone.
+      expect(deduction.reasons.some((h) => h.role === "room" || h.role === "shape")).toBe(false);
+      expect(deduction.reasonCases).toBeUndefined();
+    });
+
+    it("by going through the few other places the squares of the earlier lie within the room of the later", () => {
+      const { problem, deduction, filled } = told(["..xo.o", "oxxxxo", "o.xx.o", "o...o."], 1);
+      const at = (r: number, c: number) => problem.grid.cell(r, c);
+      expect(deduction.reasonCasesIntro).toBe(
+        "矢印で A のすぐ次のブロック B は、A をそのままずらして □ を 1 つ足した形です。A の □ をそのままずらして、B の □ と B が広がれるマスにすべて収められる場所は 2 か所あります。そのうち、重ねられない 1 か所を、盤面に置いて確かめます",
+      );
+      expect(deduction.reasonCases!.map((c) => c.message)).toEqual([
+        "A を右に 5 マス・上に 1 マスずらす場合です。盤面では、A の □ をずらした先を黄色、B の □ と B が広がれるマスを水色で塗っています。A が広がれるマスをずらした先には B も広がれるマスがないので、ずらした A は黄色のマスから広がれません。B の □ はすべて黄色のマスにありますが、そこから A と B をどう広げても、1 マス違いの同じ形にできません",
+      ]);
+      expect(filled(deduction.reasonCases![0].highlights, "shape")).toEqual([at(0, 5), at(1, 5), at(2, 5)]);
+      expect(deduction.afterCases).toBe("ケース 1 の重ね方はできないので、残るのは、A の □ を黄色で塗った場所に重ねる右に 5 マスだけです。そのとき重なるマスどうしは、B に足した □ を除いて、□ があるかないかが同じになります");
+      expect(filled(deduction.fills!, "shape")).toEqual([at(1, 5), at(2, 5), at(3, 5)]);
+    });
+
+    it("by the one place the squares of the later, less one, lie within the room of the earlier, laid back over it", () => {
+      const { problem, deduction, filled } = told(["oxxxxo", ".xo.oo", "..#o.o", "...x.."], 0);
+      const at = (r: number, c: number) => problem.grid.cell(r, c);
+      expect(deduction.message).toContain(
+        "B の □ は、足した 1 つを除いて、ずらした A に含まれます。そこで、B の □ をそのまま逆にずらして A に重ねると、1 つを除いて、A の □ と A が広がれるマス（水色）に収まるはずです。" +
+          "A の □ が B の □ と B が広がれるマスに重なるずらし方のうち、そうなるのは、B の □ を黄色で塗った場所に重ねるときだけです。A を右に 5 マスずらして重ねるので、重なるマスどうしは、",
+      );
+      expect(filled(deduction.fills!, "shape")).toEqual([at(0, 0), at(1, 0), at(2, 0)]);
+      expect(filled(deduction.fills!, "room")).toEqual([at(0, 0), at(1, 0), at(2, 0), at(2, 1), at(3, 0), at(3, 1), at(3, 2)]);
+    });
+
+    it("by the one place the room of the later has for the longest run of squares of the earlier", () => {
+      const { problem, deduction, filled } = told(["oox...", "o.xx..", "oxxxox", "xxxxxx"], 2);
+      const at = (r: number, c: number) => problem.grid.cell(r, c);
+      expect(deduction.message).toContain(
+        "A の □ には縦に 3 マス並ぶところがあります。B の □ と B が広がれるマス（水色）で縦に 3 マス並ぶところは、黄色で塗ったところにある 1 か所だけです。A を右に 4 マスずらして重ねるので、",
+      );
+      expect(filled(deduction.fills!, "shape")).toEqual([at(0, 4), at(0, 5), at(1, 4), at(2, 4)]);
+    });
+
+    it("by going through the few other places the squares of each lie within the room of the other, less one of the later", () => {
+      const { problem, deduction, filled } = told(["xoxx..", "x.xoox", "oxxxox", "...xxx"], 2);
+      const at = (r: number, c: number) => problem.grid.cell(r, c);
+      expect(deduction.reasonCasesIntro).toBe(
+        "矢印で A のすぐ次のブロック B は、A をそのままずらして □ を 1 つ足した形です。" +
+          "A の □ がすべて B の □ と B が広がれるマスに重なり、B の □ も、足した 1 つを除いて、A の □ か A が広がれるマスをずらした先に重なる場所は 2 か所あります。そのうち、重ねられない 1 か所を、盤面に置いて確かめます",
+      );
+      // The case tells how far the earlier block spreads once moved, and frames the squares of the later that lie beyond.
+      expect(deduction.reasonCases!.map((c) => c.message)).toEqual([
+        "A を右に 3 マス・上に 1 マスずらす場合です。盤面では、A の □ をずらした先を黄色、B の □ と B が広がれるマスを水色で塗っています。" +
+          "A が広がれるマスをずらした先には B も広がれるマスがないので、ずらした A は黄色のマスから広がれません。点線で囲んだ B の □ は、どちらも黄色のマスにありません。足した □ は 1 つだけなので、この重ね方はできません",
+      ]);
+      expect(filled(deduction.reasonCases![0].highlights, "shape")).toEqual([at(1, 3)]);
+      expect(filled(deduction.reasonCases![0].highlights, "focus")).toEqual([at(1, 4), at(2, 4)]);
+      expect(deduction.afterCases).toBe(
+        "ケース 1 の重ね方はできないので、残るのは、A の □ を黄色で塗った場所に重ねる右に 4 マス・上に 1 マスだけです。そのとき重なるマスどうしは、B に足した □ を除いて、□ があるかないかが同じになります",
+      );
+      expect(deduction.message).toContain("場所は 2 か所あります。しかし、黄色で塗った 1 か所のほかでは、A と B をどう広げても、1 マス違いの同じ形にできません。A を右に 4 マス・上に 1 マスずらして重ねるので、");
+    });
+
+    it("by the two cells side by side that another place would make squares of the two blocks", () => {
+      const arrow: [number, number][] = [[1, 4], [1, 3], [0, 3], [0, 2], [0, 1], [0, 0], [1, 0], [2, 0]];
+      const { problem, state } = evolminoExample(["xxxxxx", "x..xo.", "oo..o.", "...xo."], [arrow], []);
+      const [deduction] = overlay.find(problem, state);
+      const [ruledOut] = deduction.reasonCases!;
+      expect(ruledOut.message).toContain(
+        "A の □ をずらした先は B の □ に、B の □ を逆にずらした先は、足した 1 つを除いて A の □ になります。そうすると、点線で囲んだ 2 マスの片方が A の □ に、もう片方が B の □ になります。隣り合う □ は同じブロックになるので、この重ね方はできません",
+      );
+      expect(ruledOut.highlights.filter((h) => h.role === "focus").map((h) => h.index).sort((a, b) => a - b)).toEqual([problem.grid.cell(2, 2), problem.grid.cell(2, 3)]);
+      expect(ruledOut.highlights.some((h) => h.role === "way")).toBe(false);
+    });
+
+    it("framing the cells the earlier may spread over where it reaches a square of the later from no other place", () => {
+      const { problem, deduction } = told([".oxxo..", "oox..x.", "..x.xxo", "ooo...."], 0);
+      const at = (r: number, c: number) => problem.grid.cell(r, c);
+      expect(deduction.message).toContain("ほかの場所では、A が広がれるマス C をいっしょにずらして考えても、B の □ に重なりも接しもしません。");
+      const framed = deduction.fills!.filter((h) => h.label === "C").map((h) => h.index);
+      expect(framed).toContain(at(1, 3));
+      expect(framed).not.toContain(at(0, 1));
+      // The frame is no reason the hint is chosen by, and the guide before the message names no place it does not draw.
+      expect(deduction.reasons.some((h) => h.label === "C")).toBe(false);
+      expect(deduction.guide).not.toMatch(/C/);
+    });
+  });
+
   it("leaves empty a cell whose square could only join a block that would no longer go with the next one", () => {
     expect(deduce("evolmino.no-fit", ["xx..x", "xx.xx", "oxoxx", "..xxx", "..xxx"], ROW)).toEqual(["xx..x", "xx.xx", "oxoxx", ".xxxx", "..xxx"]);
   });
