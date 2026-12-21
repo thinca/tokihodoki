@@ -995,11 +995,17 @@ const fittingAnchor = compiled(
     const said = new Set<string>();
     places.name(piece);
     const fittingNames = one && !one.placed ? [] : fitting.map((x) => places.name(x.cells));
-    const ruledNames = ruled.map((x) => places.name(x.cells));
+    const decided = decidedCells(changes.map((ch) => ch.index));
+    // An arrow cell the hint decides is named as what it decides, not by a letter of its own too.
+    const ruledNames = ruled.map((x) => {
+      const name = x.placed ? undefined : decided(x.cells[0]);
+      return name === undefined ? places.name(x.cells) : name;
+    });
+    const ruledNamed = ruledNames.filter((name) => name !== null);
+    const ruledList = ruledNamed.length < ruled.length ? `${ruledNamed.length > 0 ? `${listed(ruledNamed)} や、` : ""}? のうち A から届く矢印のマス` : `${listed(ruledNamed)} `;
     const joinedTo = (x: { placed: boolean }, name: string) => `${name} ${x.placed ? "につないだ" : "までつないだ"}ブロック`;
     const joining = (x: { placed: boolean }, name: string) => `${name} ${x.placed ? "に" : "まで"}つなぐとき`;
     const cases = new ReasonCases();
-    const decided = decidedCells(changes.map((ch) => ch.index));
     // The block of each of several cells decided alike has cells of its own, which go unnamed.
     const ofOne: Fixed = target < 0 ? () => null : decided;
     const tell = (refusal: Refusal, block: string, self: string, joins: string, fixed: Fixed) => {
@@ -1009,15 +1015,17 @@ const fittingAnchor = compiled(
       return tellRefusal(refusal, block, self, other, room, said, markBy(fixed, (cell) => places.name([cell])), from);
     };
     const [ruledFound, grownFound] = [refusals.slice(0, ruleds), refusals.slice(ruleds)];
-    const ruledWhy = concrete(ruledFound) ? ruledFound.map((refusal, i) => toldRefusal(problem, state, refusal, ruled[i].cells[0], piece)) : ruledFound;
+    // Arrow cells among several decided alike have no names to tell each one's reason by.
+    const ruledTold = ruledNamed.length === ruled.length && concrete(ruledFound);
+    const ruledWhy = ruledTold ? ruledFound.map((refusal, i) => toldRefusal(problem, state, refusal, ruled[i].cells[0], piece)) : ruledFound;
     // Each of several cells decided alike is of a block of its own, which no cases of one tell.
     const grownWhy =
       target < 0 || !concrete(grownFound)
         ? grownFound
         : grownFound.map((refusal, i) => (told === 4 ? toldRefusal(problem, state, refusal, fitting[i].cells[0], piece, target) : toldRefusal(problem, state, refusal, fitting[i].cells[0], [target])));
-    const misfits = concrete(ruledWhy)
-      ? ruled.map((x, i) => `${tell(ruledWhy[i], `A を ${joinedTo(x, ruledNames[i])}`, ruledNames[i], `A を ${joining(x, ruledNames[i])}`, decided)}。`).join("")
-      : `${listed(ruledNames)} までつなぐと、できるブロックの${MISFIT}。`;
+    const misfits = ruledTold
+      ? ruled.map((x, i) => `${tell(ruledWhy[i], `A を ${joinedTo(x, ruledNamed[i])}`, ruledNamed[i], `A を ${joining(x, ruledNamed[i])}`, decided)}。`).join("")
+      : `${ruledList}までつなぐと、できるブロックの${MISFIT}。`;
     const grown =
       told !== 3
         ? ""
@@ -1045,7 +1053,7 @@ const fittingAnchor = compiled(
       () => `${others}は ${only}です。? に □ を置くと A とつながります。${grown}`,
       () => `${others}は ${only}です。${tell(grownWhy[0], `? を通らずに A を ${joinedTo(fitting[0], names)}`, names, `? を通らずに A を ${joining(fitting[0], names)}`, ofOne)}`,
     ];
-    const concreteRuled = concrete(ruledWhy) ? ruledWhy : [];
+    const concreteRuled = ruledTold ? ruledWhy : [];
     const targets = changes.length === 1 ? [changes[0].index] : [];
     const fills =
       comparedFills(concreteRuled, (i) => [...piece, ...ruled[i].cells]).length > 0
@@ -1056,8 +1064,9 @@ const fittingAnchor = compiled(
     const message = `${grows}${misfits}${messages[told]()}${fills.length > 0 ? `。${FILLS}` : ""}`;
     const reasons = [...fills, ...places.highlights()];
     const labels = [...new Set(places.highlights().map((h) => h.label!))];
-    const reached = listed(labels.slice(1, 1 + fittingNames.length + ruledNames.length));
-    const compared = labels.slice(1 + fittingNames.length + ruledNames.length);
+    const lettered = fittingNames.length + ruledNamed.filter((name) => name !== "?").length;
+    const reached = listed(labels.slice(1, 1 + lettered));
+    const compared = labels.slice(1 + lettered);
     const guide =
       `まだ矢印のマスを含まないブロック A を${reached ? ` ${reached} ` : "矢印のマス"}までつないだとき、できるブロックの大きさや形が同じ矢印の上のほかのブロックと合うか` +
       `${compared.length > 0 ? `、${comparing(compared)}` : ""}確かめて、? がどうなるか考えてみましょう`;

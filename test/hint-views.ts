@@ -72,6 +72,19 @@ export function* hintViews(board: Board, hints: Iterable<{ index: number; hint: 
   }
 }
 
+/**
+ * The places carrying two labels that each name one place, so that they read as two places.
+ * A letter naming a room may well cover cells another letter names within it, and `!` goes over
+ * what letters name.
+ */
+export function stackedLabels(view: HintView): string[] {
+  const lettered = view.highlights.filter((h) => h.label && /^[A-Z?仮]$/.test(h.label));
+  const single = lettered.filter((h) => lettered.filter((o) => o.label === h.label).length === 1 || !/^[A-Z]$/.test(h.label!));
+  const labels = new Map<string, Set<string>>();
+  for (const h of single) labels.set(`${h.kind} ${h.index}`, (labels.get(`${h.kind} ${h.index}`) ?? new Set()).add(h.label!));
+  return [...labels].filter(([, ls]) => ls.size > 1).map(([place, ls]) => `${place} is labeled ${[...ls].join(" and ")}`);
+}
+
 /** The text as the player reads it, with techniques by name. */
 export function plainText(def: PuzzleDefinition<Problem>, text: HintText): string {
   if (typeof text === "string") return text;

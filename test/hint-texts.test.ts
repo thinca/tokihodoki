@@ -3,7 +3,7 @@ import { FEW_WAYS } from "../src/puzzles/common.ts";
 import { puzzles } from "../src/puzzles/registry.ts";
 import { explainDeduction } from "../src/core/hint-presenter.ts";
 import { needlessStep } from "../scripts/check-hints.ts";
-import { FOLLOWING_TIMEOUT, boards, hintViews, hintsOf, labelCountProblems, labelsIn, plainText, wordingProblems } from "./hint-views.ts";
+import { FOLLOWING_TIMEOUT, boards, hintViews, hintsOf, labelCountProblems, labelsIn, plainText, stackedLabels, wordingProblems } from "./hint-views.ts";
 
 describe.each(boards())("hints on $name", { timeout: FOLLOWING_TIMEOUT }, (board) => {
   const followed = [...hintsOf(board)];
@@ -19,18 +19,8 @@ describe.each(boards())("hints on $name", { timeout: FOLLOWING_TIMEOUT }, (board
     expect(problems).toEqual([]);
   });
 
-  // A letter naming a room may well cover cells another letter names within it, and `!` goes over
-  // what letters name; a letter naming no more than the place `?`, `仮` or another letter names
-  // there reads as another place.
   it("give each place one letter", () => {
-    const problems = views.flatMap(({ hint, level, step, view }) => {
-      const lettered = view.highlights.filter((h) => h.label && /^[A-Z?仮]$/.test(h.label));
-      const single = lettered.filter((h) => lettered.filter((o) => o.label === h.label).length === 1 || !/^[A-Z]$/.test(h.label!));
-      const labels = new Map<string, Set<string>>();
-      for (const h of single) labels.set(`${h.kind} ${h.index}`, (labels.get(`${h.kind} ${h.index}`) ?? new Set()).add(h.label!));
-      const at = `hint ${hint}, level ${level}${step !== undefined ? `, step ${step}` : ""}`;
-      return [...labels].filter(([, ls]) => ls.size > 1).map(([place, ls]) => `${at}: ${place} is labeled ${[...ls].join(" and ")}`);
-    });
+    const problems = views.flatMap(({ hint, level, step, view }) => stackedLabels(view).map((stacked) => `hint ${hint}, level ${level}${step !== undefined ? `, step ${step}` : ""}: ${stacked}`));
     expect(problems).toEqual([]);
   });
 

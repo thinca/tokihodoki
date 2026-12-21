@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { findHint } from "../src/core/engine.ts";
+import { presentHint } from "../src/core/hint-presenter.ts";
 import { Grid } from "../src/core/grid.ts";
 import { evolmino } from "../src/puzzles/evolmino/index.ts";
-import { SQUARE, createEvolminoProblem, decodeEvolmino, encodeEvolmino } from "../src/puzzles/evolmino/model.ts";
+import { EMPTY, SQUARE, createEvolminoProblem, decodeEvolmino, encodeEvolmino } from "../src/puzzles/evolmino/model.ts";
 import { solveEvolmino } from "../src/puzzles/evolmino/solver.ts";
 import { evolminoExample, evolminoTechniques } from "../src/puzzles/evolmino/techniques.ts";
+import { stackedLabels } from "./hint-views.ts";
 
 /** The arrow along the middle row of a 5×5 board, from left to right. */
 const ROW: [number, number][][] = [[[2, 0], [2, 1], [2, 2], [2, 3], [2, 4]]];
@@ -280,5 +283,19 @@ describe("evolmino hints", () => {
     );
     const room = only.highlights.filter((h) => h.role === "room").map((h) => h.index).sort((a, b) => a - b);
     expect(room).toEqual([at(0, 4), at(0, 5), at(0, 6), at(0, 7), at(1, 4), at(1, 5), at(1, 6), at(1, 7), at(2, 4)]);
+  });
+
+  it("name an arrow cell a block reaches by what the hint decides of it, not by a letter too", () => {
+    const arrow: [number, number][][] = [[[5, 1], [4, 1], [3, 1], [2, 1], [2, 2]]];
+    const { problem, state } = evolminoExample(["xxxxxx", "x...xx", "x...xx", "x.o.xx", "xxxxxx", "xoxxxx"], arrow, []);
+    const hint = findHint(evolmino, problem, state);
+    if (hint.type !== "deduction") throw new Error(hint.type);
+    expect(hint.deduction.changes).toEqual([{ layer: "cells", index: problem.grid.cell(2, 1), value: EMPTY }]);
+    const views = [3, 4].map((level) => presentHint(evolmino, problem, state, hint, level));
+    expect(views.flatMap(stackedLabels)).toEqual([]);
+    expect(views[1].paragraphs[0]).toBe(
+      "A はまだ矢印のマスを含まないので、矢印のマスまで広げます。? までつなぐと、できるブロックの大きさや形が、同じ矢印の上のほかのブロックと合わなくなります。" +
+        "ほかに届く矢印のマスは B と C だけです。? に □ を置くと、B と C には □ を置けなくなります。",
+    );
   });
 });

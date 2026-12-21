@@ -173,6 +173,7 @@ The reason a hint gives must be true as stated, not just lead to the right concl
 - Give each label one place.
   When one cell has two roles (for example in two pairs), name the roles separately and do not stack letters on it.
   When choosing among places to label, avoid cells that already carry one.
+  Bad: an arrow cell lettered D as one a block cannot join, and marked `?` as what the hint decides. Name it `?` in both roles.
 
 ### Name techniques instead of quoting them
 
