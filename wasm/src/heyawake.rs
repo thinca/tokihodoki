@@ -1876,7 +1876,9 @@ fn beside_foot(h: &Heyawake, s: &State) -> Vec<Raw> {
             if h.beyond(ordered[0][0], ordered[1][0]).is_some() {
                 continue;
             }
-            let mut beside: Vec<usize> = ordered[..last].iter().flat_map(|row| [h.beyond(row[0], row[1]), h.beyond(row[1], row[0])]).flatten().collect();
+            // A cell beside a black cell already is white whichever way the room goes, which a simpler technique tells.
+            let free = |c: &usize| h.neighbors(*c).iter().all(|&n| s[n] != BLACK);
+            let mut beside: Vec<usize> = ordered[..last].iter().flat_map(|row| [h.beyond(row[0], row[1]), h.beyond(row[1], row[0])]).flatten().filter(free).collect();
             // Beside the far end, a black cell shuts in a white cell only where the board around
             // does, as along the border, so each way is tried.
             let far = &ordered[last];
@@ -1892,7 +1894,7 @@ fn beside_foot(h: &Heyawake, s: &State) -> Vec<Raw> {
                     tried[c] = BLACK;
                     !h.whites_connected(&tried)
                 };
-                if s[c] == UNKNOWN && ways.iter().all(|w| breaks(w)) {
+                if s[c] == UNKNOWN && free(&c) && ways.iter().all(|w| breaks(w)) {
                     beside.push(c);
                 }
             }

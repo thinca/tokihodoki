@@ -208,6 +208,15 @@ describe("heyawake patterns", () => {
     ]);
   });
 
+  it("leaves a cell beside a black cell already out of those a 2xn room whitens beside it", () => {
+    expect(deduce("heyawake.beside-foot", ["bbaabb", "bbaabb", "bbaabb", "bbbbbb"], [-1, 3], ["#.....", "......", "......", "......"])).toEqual([
+      "....o.",
+      ".o..o.",
+      "......",
+      "......",
+    ]);
+  });
+
   it("tells why the cells beside a room come out the same in each way", () => {
     const messageOf = (id: string, rows: string[], clues: number[]) => {
       const technique = heyawakeTechniques.find((t) => t.id === id)!;
