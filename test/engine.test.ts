@@ -129,3 +129,23 @@ it("letters a block that holds the assumed place among its cells, apart from tha
   expect(plainText(def, paragraphs[2])).toBe("矛盾: ブロック B をブロック C に □ を 1 つ加えた形にできません");
   expect(highlights.flatMap((h) => (h.label ? [`${h.label}${h.index}`] : []))).toEqual(["A2", "仮0", "B1", "C3"]);
 });
+
+it("tells a contradiction that fills cells after a last step that fills cells, not with it", () => {
+  const def = { techniques: [], describeValue: (_layer: string, value: number) => (value === 1 ? "□" : "・") } as unknown as PuzzleDefinition<Problem>;
+  const state: BoardState = { cells: [0, 0, 0, 0], edges: [], notes: [] };
+  const cell = (index: number, role: "room" | "shape" | "error" | "reason", label?: string) => ({ kind: "cell" as const, index, role, ...(label ? { label } : {}) });
+  const step: Deduction = { techniqueId: "t", reasons: [cell(2, "reason", "A"), cell(2, "room"), cell(3, "shape")], changes: [{ layer: "cells", index: 1, value: 1 }], guide: "", message: "A を見ると、? は「□」に決まります", tellsValue: true };
+  const contradiction = { message: "A の形は水色のマスに収まりません。", highlights: [cell(1, "error", "A"), cell(1, "shape"), cell(2, "room")] };
+  const hypothesis = { assumption: { layer: "cells" as const, index: 0, value: 1 }, steps: [step], contradiction, hypotheticalState: state, conclusion: [{ layer: "cells" as const, index: 0, value: 2 }] };
+  const hint = { type: "hypothesis" as const, hypothesis };
+  expect(hintSteps(hint, 3)).toBe(2);
+  const shown = (at: number) => {
+    const { paragraphs, highlights } = presentHint(def, {} as Problem, state, hint, 3, at);
+    return { texts: paragraphs.slice(1).map((p) => plainText(def, p)), drawn: highlights.map((h) => `${h.role}${h.label ?? ""}${h.index}`) };
+  };
+  expect(shown(1)).toEqual({ texts: ["1 手目: A を見ると、B は「□」に決まります。"], drawn: ["reasonA2", "room2", "shape3", "targetB1", "assume仮0"] });
+  expect(shown(2)).toEqual({
+    texts: ["矛盾: A の形は水色のマスに収まりません。", "したがって、仮 は「・」に決まります。"],
+    drawn: ["assume仮0", "errorA1", "shape1", "room2"],
+  });
+});

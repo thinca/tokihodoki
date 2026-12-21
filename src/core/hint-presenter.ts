@@ -69,7 +69,7 @@ function casesFrame(contradiction: Contradiction): Highlight[] {
 export function hintSteps(hint: Hint, level: number): number {
   if (hint.type === "hypothesis") {
     const { steps, contradiction } = hint.hypothesis;
-    return level === hintLevels(hint) ? stepViews(steps).length - 1 + contradictionViews(contradiction).length : 0;
+    return level === hintLevels(hint) ? stepViews(steps).length - 1 + contradictionViews(contradiction, steps.at(-1)).length : 0;
   }
   if (hint.type === "deduction" && casesOf(hint.deduction).length > 0) {
     return level === hintLevels(hint) - 1 ? casesOf(hint.deduction).length : 0;
@@ -96,11 +96,18 @@ export function stepViews(steps: Deduction[]): { played: number; reasonCase?: nu
 /**
  * What an assumption shows one at a time after its last step: the ways or cases its
  * contradiction is checked by, by their numbers, and for cases that are introduced, what
- * introduces them before and the contradiction they add up to after.
+ * introduces them before and the contradiction they add up to after. A contradiction that fills
+ * cells is told after a last step that fills cells too, not with it, as the fills of the two
+ * over the same cells would read as one.
  */
-function contradictionViews(contradiction: Contradiction): (number | "intro" | "told")[] {
+function contradictionViews(contradiction: Contradiction, last: Deduction | undefined): (number | "intro" | "told")[] {
   const cases = casesOf(contradiction).map((_, i) => i);
-  return !contradiction.cases?.length && cases.length > 0 && contradiction.reasonCasesIntro !== undefined ? ["intro", ...cases, "told"] : cases;
+  if (cases.length === 0) return last && fills(last.reasons) && fills(contradiction.highlights) ? ["told"] : [];
+  return !contradiction.cases?.length && contradiction.reasonCasesIntro !== undefined ? ["intro", ...cases, "told"] : cases;
+}
+
+function fills(highlights: Highlight[]): boolean {
+  return withoutFills(highlights).length < highlights.length;
 }
 
 /** The cases a reason is checked by with what introduces them as the first, to retell them alike, and back. */
@@ -597,7 +604,8 @@ export function presentHint(
       // further steps after the deductions.
       const cases = casesOf(hypothesis.contradiction);
       const views = stepViews(steps);
-      const after = contradictionViews(hypothesis.contradiction);
+      const after = contradictionViews(hypothesis.contradiction, steps.at(-1));
+      const apart = cases.length === 0 && after.length > 0;
       const total = views.length - 1 + after.length;
       const shown = Math.min(step ?? total, total);
       const { played, reasonCase, intro } = views[Math.min(shown, views.length - 1)];
@@ -675,7 +683,7 @@ export function presentHint(
       let lastMessage = lettered?.message ?? "";
       // A place the step decides that the contradiction names by a letter of its own is told by
       // that letter too, as one of what the step decides, as one place carries one label.
-      if (lettered && reached && cases.length === 0) {
+      if (lettered && reached && cases.length === 0 && !apart) {
         const decided = lettersOnlyAt(contradiction.highlights, new Set(lastTargets.filter((h) => h.label === lettered.letter).map(placeOf)));
         if (decided.length > 0) {
           const places = new Set(contradiction.highlights.filter((h) => h.label && decided.includes(h.label)).map(placeOf));
@@ -686,7 +694,7 @@ export function presentHint(
       }
       if (last) paragraphs.push([...techniqueLed(last, played), `: ${lastMessage}。`, ...(refuted?.text ?? [])]);
       const marked = marksError(contradiction.highlights);
-      const led = introduced !== undefined;
+      const led = introduced !== undefined || apart;
       if (afterSteps === "intro") paragraphs.push(`矛盾: ${contradictionIntro}。`);
       else if (led ? afterSteps === "told" : reached && (cases.length === 0 || shownCase)) paragraphs.push(`矛盾${marked && !shownCase ? `（盤面の ${CONTRADICTION_LABEL}）` : ""}: ${contradiction.message}`);
       // Ways of placing something are numbered, while cases that each tell their own value are not.
@@ -698,7 +706,7 @@ export function presentHint(
           : [...shownWithCase(contradiction.highlights, paragraphs), ...shownCase.highlights]
         : afterSteps === "intro"
           ? shownWithCase(contradiction.highlights, paragraphs)
-          : afterSteps === "told" || (reached && cases.length === 0)
+          : afterSteps === "told" || (reached && cases.length === 0 && !apart)
             ? labelFirstError(concluded === hypothesis.contradiction ? contradiction.highlights : withoutUnnamed(contradiction.highlights, paragraphs))
             : [];
       return {
