@@ -126,12 +126,12 @@ function labelFirstError(highlights: Highlight[]): Highlight[] {
 
 /**
  * Letters the places of the contradiction from the first letter the step shown with it leaves free,
- * in its message as well. A place of a letter naming several that the step names already is told by the step's
+ * in its message as well. A place of a letter naming several that the step or the assumption names already is told by that
  * name beside the letter, and a letter naming the one place a letter of the step names is told by
  * that letter, as one place carries one label.
  */
 function relabelApart(contradiction: Contradiction, shownWith: Highlight[]): Contradiction {
-  const named = new Map(shownWith.flatMap((h): [string, string][] => (h.label && /^[A-Z]$/.test(h.label) ? [[placeOf(h), h.label]] : [])));
+  const named = new Map(shownWith.flatMap((h): [string, string][] => (h.label && (/^[A-Z]$/.test(h.label) || h.label === ASSUMPTION_LABEL) ? [[placeOf(h), h.label]] : [])));
   const namesOne = (label: string) => new Set(shownWith.filter((h) => h.label === label).map(placeOf)).size === 1;
   const taken = new Set(shownWith.flatMap((h) => (h.label ? [h.label] : [])));
   const own = [...new Set(contradiction.highlights.flatMap((h) => (h.label && /^[A-Z]$/.test(h.label) ? [h.label] : [])))];
@@ -530,7 +530,7 @@ export function presentHint(
       let lastTargets = lettered?.targets ?? [];
       const refuted = last && lettered ? tellRefuted(def, last, lettered.letter, [...lastTargets, ...assumed]) : null;
       const lastReasons = [...(lastStep?.highlights ?? []), ...(refuted?.highlights ?? [])];
-      const contradiction = relabelApart(nameAssumed(hypothesis.contradiction, assumed), [...lastReasons, ...lastTargets]);
+      const contradiction = relabelApart(nameAssumed(hypothesis.contradiction, assumed), [...lastReasons, ...lastTargets, ...assumed]);
       let lastMessage = lettered?.message ?? "";
       // A place the step decides that the contradiction names by a letter of its own is told by
       // that letter too, as one of what the step decides, as one place carries one label.

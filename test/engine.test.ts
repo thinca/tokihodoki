@@ -73,3 +73,14 @@ it("letters the places a case names on its own apart from those of its step, and
   expect(shown(2)).toEqual({ text: "1 手目 ケース 2/2: A は 仮 と並びます。", labels: ["A1", "仮0"] });
   expect(shown(3)).toEqual({ text: "1 手目: A を見ると、C は「黒マス」に決まります。", labels: ["A1", "C2", "仮0"] });
 });
+
+it("calls the assumed place by its own label where a contradiction names it among places the step names", () => {
+  const def = { techniques: [], describeValue: (_layer: string, value: number) => (value === 1 ? "黒マス" : "白マス") } as unknown as PuzzleDefinition<Problem>;
+  const state: BoardState = { cells: [0, 0, 0, 0], edges: [], notes: [] };
+  const step: Deduction = { techniqueId: "t", reasons: [], changes: [{ layer: "cells", index: 3, value: 1 }], guide: "", message: "? は「黒マス」に決まります", tellsValue: true };
+  const contradiction = { message: "A の黒マスが隣り合っています", highlights: [0, 3].map((index) => ({ kind: "cell" as const, index, role: "error" as const, label: "A" })) };
+  const hypothesis = { assumption: { layer: "cells" as const, index: 0, value: 1 }, steps: [step], contradiction, hypotheticalState: state, conclusion: [{ layer: "cells" as const, index: 0, value: 2 }] };
+  const { paragraphs, highlights } = presentHint(def, {} as Problem, state, { type: "hypothesis", hypothesis }, 3, 1);
+  expect(plainText(def, paragraphs[2])).toBe("矛盾（盤面の !）: 仮 と A の黒マスが隣り合っています");
+  expect(highlights.flatMap((h) => (h.label ? [`${h.label}${h.index}`] : []))).toEqual(["A3", "仮0", "!0"]);
+});
