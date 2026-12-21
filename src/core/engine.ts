@@ -737,7 +737,32 @@ export function hintFromHypothesis<P extends Problem>(def: PuzzleDefinition<P>, 
 function shownHypothesis<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, hypothesis: Hypothesis): Hypothesis {
   const simplified = simplifyHypothesis(def, problem, state, hypothesis);
   const shortened = simplifyHypothesis(def, problem, state, shortcutHypothesis(def, problem, state, simplified));
-  return withObviousSteps(def, problem, state, shortened);
+  return withWholeDeductions(def, problem, state, withObviousSteps(def, problem, state, shortened));
+}
+
+/**
+ * Tells each step with every cell its deduction decides, as a player filling in by one reason
+ * fills in all it decides: dropping the steps the contradiction does not need leaves a step with
+ * only what it then had left to decide. What a step adds is left out of the steps after it, so
+ * that the steps are no more, and the contradiction still holds with more of the board decided.
+ */
+function withWholeDeductions<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, hypothesis: Hypothesis): Hypothesis {
+  const { assumption, steps } = hypothesis;
+  const board = cloneState(state);
+  board[assumption.layer][assumption.index] = assumption.value;
+  const kept: Deduction[] = [];
+  for (const step of steps) {
+    const pending = step.changes.filter((ch) => board[ch.layer][ch.index] !== ch.value);
+    if (pending.length === 0) continue;
+    const keys = new Set(pending.map(changeKey));
+    const technique = step.assumed ? undefined : def.techniques.find((t) => t.id === step.techniqueId);
+    const whole = technique && [...technique.find(problem, board)].find((d) => d.message === step.message && pending.every((ch) => d.changes.some((own) => changeKey(own) === changeKey(ch))));
+    const added = whole ? whole.changes.filter((ch) => board[ch.layer][ch.index] === 0 && !keys.has(changeKey(ch))) : [];
+    const changes = [...pending, ...added];
+    for (const ch of changes) board[ch.layer][ch.index] = ch.value;
+    kept.push({ ...step, changes });
+  }
+  return { ...hypothesis, steps: kept, hypotheticalState: board };
 }
 
 /** Deductions the value a deduction rules out may take to break, to be followed instead of the deduction. */
