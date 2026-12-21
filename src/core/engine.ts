@@ -744,7 +744,8 @@ function shownHypothesis<P extends Problem>(def: PuzzleDefinition<P>, problem: P
  * Tells each step with every cell its deduction decides, as a player filling in by one reason
  * fills in all it decides: dropping the steps the contradiction does not need leaves a step with
  * only what it then had left to decide. What a step adds is left out of the steps after it, so
- * that the steps are no more, and the contradiction still holds with more of the board decided.
+ * that the steps are no more. The contradiction is found again on the board they leave, as the
+ * cells added may change what it is: a block it tells to grow may already have grown.
  */
 function withWholeDeductions<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, hypothesis: Hypothesis): Hypothesis {
   const { assumption, steps } = hypothesis;
@@ -762,7 +763,8 @@ function withWholeDeductions<P extends Problem>(def: PuzzleDefinition<P>, proble
     for (const ch of changes) board[ch.layer][ch.index] = ch.value;
     kept.push({ ...step, changes });
   }
-  return { ...hypothesis, steps: kept, hypotheticalState: board };
+  const contradiction = detectContradiction(def, problem, board);
+  return contradiction ? { ...hypothesis, steps: kept, contradiction, hypotheticalState: board } : hypothesis;
 }
 
 /** Deductions the value a deduction rules out may take to break, to be followed instead of the deduction. */

@@ -23,10 +23,38 @@ const BROKEN_MESSAGES = [
 /** The place of the last of them, which is told by why no arrow cell takes the block where one reason each tells it. */
 const NO_FIT = BROKEN_MESSAGES.length - 1;
 
+/** The rule that a block on an arrow is the one before it with a square added, broken by two blocks. */
+const SHAPES = 4;
+
+/** The cells of two blocks split into the blocks, the one holding the first cell first. */
+function twoBlocks(problem: EvolminoProblem, cells: number[]): [number[], number[]] | null {
+  const left = new Set(cells);
+  const first: number[] = [];
+  const todo = [cells[0]];
+  left.delete(cells[0]);
+  while (todo.length > 0) {
+    const c = todo.pop()!;
+    first.push(c);
+    for (const n of problem.grid.cellNeighbors[c]) if (left.delete(n)) todo.push(n);
+  }
+  return left.size > 0 ? [first, [...left]] : null;
+}
+
+/** Names the two blocks a shape breaks the rule between, as a player has to see which they are. */
+function tellShapes(problem: EvolminoProblem, cells: number[]): Contradiction | null {
+  const blocks = twoBlocks(problem, cells);
+  if (!blocks) return null;
+  const [before, after] = blocks;
+  return {
+    message: "矢印で A のすぐ次のブロック B を、A に □ を 1 つ加えた形にできません。",
+    highlights: [...cellHighlights(before, "error").map((h, i) => (i === 0 ? { ...h, label: "A" } : h)), ...cellHighlights(after, "error").map((h, i) => (i === 0 ? { ...h, label: "B" } : h))],
+  };
+}
+
 function findContradiction(problem: EvolminoProblem, state: BoardState): Contradiction | null {
   const [rule, ...cells] = engineOf(problem).brokenBy(...boardOf(state));
   if (rule === undefined) return null;
-  const told = rule === NO_FIT ? tellNoFit(problem, state, cells, engineOf(problem).noFitWhy(...boardOf(state), cells[0])) : null;
+  const told = rule === NO_FIT ? tellNoFit(problem, state, cells, engineOf(problem).noFitWhy(...boardOf(state), cells[0])) : rule === SHAPES ? tellShapes(problem, cells) : null;
   return told ?? { message: BROKEN_MESSAGES[rule], highlights: cellHighlights(cells, "error") };
 }
 
