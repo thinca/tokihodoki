@@ -38,9 +38,10 @@ function compiled(
     const told = explain(...found);
     const cases = told.reasonCases;
     const intro = told.reasonCasesIntro;
+    const lead = told.reasonCasesLead;
     // Lettered as a step of an assumption is read, what introduces its cases, the cases and then its message,
     // so that a hint letters the places as that step does; the guide read before them lists its letters.
-    const read = [...(intro === undefined ? [] : [intro]), ...(cases ?? []).map((c) => c.message), ...(told.afterCases === undefined ? [] : [told.afterCases]), told.message, told.guide];
+    const read = [...(intro === undefined ? [] : [intro]), ...(lead === undefined ? [] : [lead]), ...(cases ?? []).map((c) => c.message), ...(told.afterCases === undefined ? [] : [told.afterCases]), told.message, told.guide];
     const { retell, relabel } = lettersAsRead(read, [...told.reasons, ...(cases ?? []).flatMap((c) => c.highlights)], true);
     return {
       ...told,
@@ -49,6 +50,7 @@ function compiled(
       reasons: relabel(told.reasons),
       ...(cases ? { reasonCases: cases.map((c) => ({ ...c, message: retell(c.message), highlights: relabel(c.highlights) })) } : {}),
       ...(intro === undefined ? {} : { reasonCasesIntro: retell(intro) }),
+      ...(lead === undefined ? {} : { reasonCasesLead: retell(lead) }),
       ...(told.afterCases === undefined ? {} : { afterCases: retell(told.afterCases) }),
     };
   });
@@ -925,7 +927,8 @@ class ReasonCases {
    * sentences, and which ways to join the cases cover. `after` is what the hint says once it has
    * gone through them, without what it has said before them.
    */
-  led(places: Places, premise: string, after: string): Pick<Deduction, "reasonCases" | "reasonCasesIntro" | "afterCases"> {
+  /** `subject` is what is joined, as 「A」, for what going through the cases does. */
+  led(places: Places, premise: string, after: string, subject: string): Pick<Deduction, "reasonCases" | "reasonCasesIntro" | "reasonCasesLead" | "afterCases"> {
     const names = places.forCases();
     const groups = this.told.filter((group) => group.count > 0);
     if (groups.length === 0) return {};
@@ -937,7 +940,8 @@ class ReasonCases {
         : this.count > 1
           ? `${groups[0].joining}にどうなるかを、${this.count} つのケースに分けて順に確かめます`
           : `${groups[0].joining}にどうなるかを、盤面に置いて確かめます`;
-    return { reasonCases, reasonCasesIntro: `${premise}${this.shapes ? CONTAINS : ""}${covered}`, afterCases: this.shapes ? after.replace(CONTAINS, "") : after };
+    const lead = `${subject}をどの矢印のマスにつなげるか、${this.count > 1 ? `${this.count} つのケースに分けて` : "盤面に置いて"}確かめます`;
+    return { reasonCases, reasonCasesIntro: `${premise}${this.shapes ? CONTAINS : ""}${covered}`, reasonCasesLead: lead, afterCases: this.shapes ? after.replace(CONTAINS, "") : after };
   }
 }
 
@@ -1013,14 +1017,15 @@ export function tellNoFit(
   const message = `${joins}${why.map(({ text }) => text).join("。")}。${fills.length > 0 ? `${FILLS}。` : ""}`;
   const direct = uncased(why);
   const joinsNone = `! のブロックは ${reached.length === 1 ? `${names[0]} とつなげません` : `${listed(names)} の${reached.length === 2 ? "どちら" : "どれ"}ともつなげません`}`;
-  const { reasonCases, reasonCasesIntro, afterCases } = cases.led(places, joins, `${direct}${cases.ruledOut(direct !== "")}ないので、${joinsNone}。`);
-  const read = [...(reasonCasesIntro === undefined ? [] : [reasonCasesIntro]), ...(reasonCases ?? []).map((c) => c.message), ...(afterCases === undefined ? [] : [afterCases]), message];
+  const { reasonCases, reasonCasesIntro, reasonCasesLead, afterCases } = cases.led(places, joins, `${direct}${cases.ruledOut(direct !== "")}ないので、${joinsNone}。`, "! のブロック");
+  const read = [...(reasonCasesIntro === undefined ? [] : [reasonCasesIntro]), ...(reasonCasesLead === undefined ? [] : [reasonCasesLead]), ...(reasonCases ?? []).map((c) => c.message), ...(afterCases === undefined ? [] : [afterCases]), message];
   const { retell, relabel } = lettersAsRead(read, [...places.highlights(), ...(reasonCases ?? []).flatMap((c) => c.highlights)], true);
   return {
     message: retell(message),
     highlights: [...fills, ...cellHighlights(piece, "error").map((h, i) => (i === 0 ? { ...h, label: "!" } : h)), ...relabel(places.highlights())],
     reasonCases: reasonCases?.map((c) => ({ ...c, message: retell(c.message), highlights: relabel(c.highlights) })),
     ...(reasonCasesIntro === undefined ? {} : { reasonCasesIntro: retell(reasonCasesIntro) }),
+    ...(reasonCasesLead === undefined ? {} : { reasonCasesLead: retell(reasonCasesLead) }),
     ...(afterCases === undefined ? {} : { afterCases: retell(afterCases) }),
   };
 }
@@ -1141,7 +1146,7 @@ const fittingAnchor = compiled(
     const guide =
       `まだ矢印のマスを含まないブロック A を${reached ? ` ${reached} ` : "矢印のマス"}までつないだとき、できるブロックの大きさや形が同じ矢印の上のほかのブロックと合うか` +
       `${compared.length > 0 ? `、${comparing(compared)}` : ""}確かめて、? がどうなるか考えてみましょう`;
-    return { pointers, reasons, guide, message, ...cases.led(places, grows, after) };
+    return { pointers, reasons, guide, message, ...cases.led(places, grows, after, told === 3 ? "? に □ を置いたブロック" : "A ") };
   },
 );
 
@@ -1200,7 +1205,7 @@ const noFit = compiled(
       reasons,
       guide: `${joins}。そうしてできるブロックの大きさや形を、${comparing(compared)}、同じ矢印の上のほかのブロックと合うか考えてみましょう`,
       message: `${joins}。${why}${fills.length > 0 ? `。${FILLS}` : ""}`,
-      ...cases.led(places, `${joins}。`, `${direct}${cases.ruledOut(direct !== "")}${joinsNone}`),
+      ...cases.led(places, `${joins}。`, `${direct}${cases.ruledOut(direct !== "")}${joinsNone}`, "? に □ を置いたブロック"),
     };
   },
 );

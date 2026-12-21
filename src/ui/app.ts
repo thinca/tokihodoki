@@ -1853,9 +1853,16 @@ export class App {
     back.disabled = hint.level === 1;
     back.addEventListener("click", () => this.previousHint());
     const controls = this.hintControls(levels > 1 ? `ヒント ${hint.level} / ${levels}` : "ヒント", back);
-    if (steps) controls.append(el("div", { class: "steps" }, el("span", {}, steps.caption ?? `${steps.current} / ${steps.total}`)));
     const copied = performance.now() < this.hintCopiedUntil ? [el("p", { class: "notice" }, "盤面とこのヒントを開く URL をコピーしました。")] : [];
-    panel.replaceChildren(controls, ...copied, ...this.hintText("h3", view.title), ...view.paragraphs.flatMap((p) => this.hintText("p", p)));
+    const lead = steps ? (view.lead ?? 0) : view.paragraphs.length;
+    const counted = steps
+      ? [
+          el("div", { class: "steps" }, el("span", {}, steps.caption ?? `${steps.current} / ${steps.total}`)),
+          ...(steps.within ? [...this.hintText("p", steps.within.lead), el("div", { class: "steps within" }, el("span", {}, steps.within.caption))] : []),
+        ]
+      : [];
+    const paragraphs = (ps: HintText[]) => ps.flatMap((p) => this.hintText("p", p));
+    panel.replaceChildren(controls, ...copied, ...this.hintText("h3", view.title), ...paragraphs(view.paragraphs.slice(0, lead)), ...counted, ...paragraphs(view.paragraphs.slice(lead)));
     panel.classList.add("visible", "showing-hint");
   }
 

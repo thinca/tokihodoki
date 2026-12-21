@@ -105,6 +105,8 @@ export interface Deduction {
    * and what they cover between them. The cases then tell only what each supposes.
    */
   reasonCasesIntro?: string;
+  /** What going through them does, in short and without its full stop, told above each of them. */
+  reasonCasesLead?: string;
   /**
    * What the hint says in place of `message` once it has gone through them, without its full stop:
    * what they lead to and the reasons told without cases, but nothing they or what introduces them
@@ -218,6 +220,8 @@ export interface Contradiction {
    * and what they cover between them. The cases then tell only what each supposes.
    */
   reasonCasesIntro?: string;
+  /** What going through them does, in short and without its full stop, told above each of them. */
+  reasonCasesLead?: string;
   /**
    * What the hint says in place of `message` once it has gone through them, with its full stop:
    * what they lead to and the reasons told without cases, but nothing they or what introduces them

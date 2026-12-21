@@ -69,8 +69,8 @@ it("letters the places a case names on its own apart from those of its step, and
     return { text: plainText(def, paragraphs[1]), labels: highlights.flatMap((h) => (h.label ? [`${h.label}${h.index}`] : [])) };
   };
   // What the step decides takes the letter after those of its cases.
-  expect(shown(1)).toEqual({ text: "1 手目 ケース 1/2: A は B と並びます。", labels: ["A1", "B3", "仮0"] });
-  expect(shown(2)).toEqual({ text: "1 手目 ケース 2/2: A は 仮 と並びます。", labels: ["A1", "仮0"] });
+  expect(shown(1)).toEqual({ text: "A は B と並びます。", labels: ["A1", "B3", "仮0"] });
+  expect(shown(2)).toEqual({ text: "A は 仮 と並びます。", labels: ["A1", "仮0"] });
   expect(shown(3)).toEqual({ text: "1 手目: A を見ると、C は「黒マス」に決まります。", labels: ["A1", "C2", "仮0"] });
 });
 
