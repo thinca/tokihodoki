@@ -159,6 +159,8 @@ export interface Technique<P extends Problem> {
    * them, as the board of its replay would look unlike the player's without them.
    */
   madeAtOnce?: boolean;
+  /** Whether its deductions come before key changes, as a player makes them first wherever they are. */
+  precedesKeyChanges?: boolean;
   /** Yields deductions available on the given state. Every change must target an undecided element. */
   find(problem: P, state: BoardState): Iterable<Deduction>;
 }
@@ -275,6 +277,11 @@ export interface PuzzleDefinition<P extends Problem = Problem> {
    * them, and otherwise the deductions that make one of them possible.
    */
   isKeyChange?(change: Change): boolean;
+  /**
+   * How much easier than the nearest key change a deduction must be to come before it anyway, as
+   * the step a player takes first. Deductions made at once after a move never come first so.
+   */
+  keyChangeLead?: number;
   findContradiction(problem: P, state: BoardState): Contradiction | null;
   check(problem: P, state: BoardState): CheckResult;
   assumptionCandidates(problem: P, state: BoardState): AssumptionCandidate[];

@@ -222,7 +222,15 @@ export function chooseDeduction<P extends Problem>(
   const key = all.find((c) => makesKeyChange(def, state, c.deduction));
   const easier = key ? all.filter((c) => c.technique.difficulty < key.technique.difficulty) : all;
   const onPath = easier.length > 0 ? onPathToKeyChange(def, problem, state, easier, key && key.technique.difficulty - 1) : null;
-  return onPath ?? (key && decidingReasonOf(state, key, easier)) ?? key ?? all[0] ?? null;
+  return onPath ?? (key && leadingKey(def, key, easier)) ?? (key && decidingReasonOf(state, key, easier)) ?? key ?? all[0] ?? null;
+}
+
+/** A deduction so much easier than `key`, or of a technique so plain, that a player takes it first. */
+function leadingKey<P extends Problem>(def: PuzzleDefinition<P>, key: Candidate<P>, easier: Candidate<P>[]): Candidate<P> | undefined {
+  const lead = def.keyChangeLead;
+  return easier.find(
+    (c) => c.technique.precedesKeyChanges || (lead !== undefined && !c.technique.madeAtOnce && c.technique.difficulty <= key.technique.difficulty - lead),
+  );
 }
 
 /**

@@ -208,6 +208,7 @@ export const heyawake: PuzzleDefinition<HeyawakeProblem> = {
   techniques: heyawakeTechniques,
   // The black cells solve the board, as the cells left undecided count as white.
   isKeyChange: (change) => change.layer === "cells" && change.value === BLACK,
+  keyChangeLead: 2,
   findContradiction,
   check,
   assumptionCandidates: search.candidates,

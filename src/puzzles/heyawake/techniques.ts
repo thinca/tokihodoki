@@ -54,6 +54,7 @@ const zero = compiled(
     example: () => heyawakeExample(["aab", "aab", "ccc"], { a: 0 }, ["bottom", "right"]),
     source: NIKOLI_HEYAWAKE,
     difficulty: 1,
+    precedesKeyChanges: true,
   },
   (problem, { facts: [[r]] }, lookFor) => {
     const room = problem.rooms[r];

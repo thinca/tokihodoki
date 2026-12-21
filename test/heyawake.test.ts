@@ -931,8 +931,18 @@ it("shades the last black cell before the white cells left, as the board is solv
   expect(hint.deduction.changes).toEqual([{ layer: "cells", index: problem.grid.cell(3, 2), value: BLACK }]);
 });
 
+it("whitens a 0 room before a black cell, as a player starts there", () => {
+  const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/6/6/iiqqqo07o00fg202g31#1IAzLT1cHp9p");
+  const hint = findHint(def, problem, state, { lastMove });
+  if (hint.type !== "deduction") throw new Error(hint.type);
+  expect(hint.technique.id).toBe("heyawake.zero");
+});
+
 it("whitens the cells next to a black cell before a room reasons from them as counted out", () => {
   const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/6/6/iiqqqo07o00fg202g31#1IAzLT1cHp9p");
+  const zero = findHint(def, problem, state, { lastMove });
+  if (zero.type !== "deduction") throw new Error(zero.type);
+  for (const ch of zero.deduction.changes) state[ch.layer][ch.index] = ch.value;
   const hint = findHint(def, problem, state, { lastMove });
   if (hint.type !== "deduction") throw new Error(hint.type);
   expect(hint.deduction.changes).toEqual([
