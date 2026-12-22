@@ -53,10 +53,12 @@ describe("saved puzzles", () => {
   it("forgets one puzzle, or all, without touching what others saved", () => {
     markMoved("slither/5/5/a", 1000);
     localStorage.setItem(savedKey("progress", "slither/5/5/a"), "{}");
+    localStorage.setItem(savedKey("hint", "slither/5/5/a"), "1");
     markOpened("nurikabe/5/5/b", 2000);
     localStorage.setItem("other-app:key", "1");
     forgetPuzzle("slither/5/5/a");
     expect(savedPuzzles().map((p) => p.query)).toEqual(["nurikabe/5/5/b"]);
+    expect(localStorage.getItem(savedKey("hint", "slither/5/5/a"))).toBeNull();
     forgetAllPuzzles();
     expect(savedPuzzles()).toEqual([]);
     expect(localStorage.getItem("other-app:key")).toBe("1");

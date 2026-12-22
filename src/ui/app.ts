@@ -253,6 +253,8 @@ export class App {
    * hint, so showing it again, even after closing it, raises the level recorded instead.
    */
   private shownHint: { move: Move; state: BoardState } | null = null;
+  /** The puzzle whose hint is searched for to be opened again. */
+  private reopeningHint: Session | null = null;
   private inputMode: InputMode = DEFAULT_INPUT_MODE;
   private noteMode = false;
   /** The cell whose panel of keys is open. */
@@ -537,7 +539,10 @@ export class App {
     if (sharedHistory && shared.hint) this.openSharedHint(this.session, shared.hint);
     if (record) this.startReplay(record.record, record.precision, record.code, replayed?.step);
     else if (replayed?.own && history.record.moves.length > 0) this.startReplay(history.record, "millisecond", null, replayed.step);
-    else this.render();
+    else {
+      if (!sharedHistory) this.reopenHint(this.session);
+      this.render();
+    }
     return true;
   }
 
@@ -578,7 +583,9 @@ export class App {
 
   /** Opens the hint shared with the board at the level and step it was shown at. */
   private openSharedHint(session: Session, shared: SharedHint): void {
+    this.reopeningHint = session;
     void this.searchHint(session).then((hint) => {
+      if (this.reopeningHint === session) this.reopeningHint = null;
       if (!hint || this.session !== session) return;
       const level = Math.min(shared.level, hintLevels(hint));
       const steps = hintSteps(hint, level);
@@ -586,6 +593,25 @@ export class App {
       this.recordHint(this.hint);
       this.render();
     });
+  }
+
+  /**
+   * Opens the hint the puzzle was left with. Not on another board, which another tab may have left,
+   * as a late level there would give away more than the player asked for.
+   */
+  private reopenHint(session: Session): void {
+    const code = this.restoreHint(session.url);
+    const kept = code ? decodeSharedBoard(session.def, session.problem, code) : null;
+    if (!kept?.hint || !statesEqual(kept.state, session.history.state)) return;
+    session.lastMove = kept.lastMove;
+    const shown = session.history.record.moves.at(-1);
+    if (shown?.kind === "hint") this.shownHint = { move: shown, state: cloneState(kept.state) };
+    this.openSharedHint(session, kept.hint);
+  }
+
+  private boardCode(session: Session): string {
+    const hint = this.hint;
+    return encodeBoard(session.def, session.problem, session.history.state, session.lastMove, hint ? { level: hint.level, step: hint.step } : undefined);
   }
 
   private shareLink(code: string): string {
@@ -726,7 +752,7 @@ export class App {
     const session = this.session;
     if (!session) return;
     const hint = this.hint;
-    const link = this.shareLink(encodeBoard(session.def, session.problem, session.history.state, session.lastMove, hint ? { level: hint.level, step: hint.step } : undefined));
+    const link = this.shareLink(this.boardCode(session));
     if (!hint) {
       await this.copyLink(link, "今の盤面を開く URL をコピーしました。");
       return;
@@ -761,6 +787,30 @@ export class App {
       return PlayHistory.restore(progress);
     } catch {
       return null;
+    }
+  }
+
+  private hintKey(url: PzprUrl): string {
+    return savedKey("hint", url.query);
+  }
+
+  private restoreHint(url: PzprUrl): string | null {
+    try {
+      return localStorage.getItem(this.hintKey(url));
+    } catch {
+      return null;
+    }
+  }
+
+  /** Saves the hint shown with its board, as shared. */
+  private saveHint(session: Session): void {
+    // What is saved stays while the hint is searched for again, so that leaving meanwhile keeps it.
+    if (this.reopeningHint === session) return;
+    try {
+      if (this.hint) localStorage.setItem(this.hintKey(session.url), this.boardCode(session));
+      else localStorage.removeItem(this.hintKey(session.url));
+    } catch {
+      // The hint can be asked for again; failing to persist it must not break solving.
     }
   }
 
@@ -1569,6 +1619,7 @@ export class App {
       this.renderReplay(session, this.replaying);
       return;
     }
+    this.saveHint(session);
     const view = this.currentHintView();
     const highlights = view?.highlights ?? this.notice?.highlights ?? [];
     const hypothetical = view?.hypotheticalState ?? this.notice?.board;

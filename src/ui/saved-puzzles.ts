@@ -4,8 +4,8 @@ import type { SavedTime } from "./play-timer.ts";
 export const STORAGE_PREFIX = "tokihodoki:";
 
 /** What is saved for each puzzle, under a key of the kind and the puzzle part of its URL. */
-type SavedKind = "progress" | "time" | "played";
-const SAVED_KINDS: SavedKind[] = ["progress", "time", "played"];
+type SavedKind = "progress" | "time" | "played" | "hint";
+const SAVED_KINDS: SavedKind[] = ["progress", "time", "played", "hint"];
 
 export function savedKey(kind: SavedKind, query: string): string {
   return `${STORAGE_PREFIX}${kind}:${query}`;
