@@ -29,31 +29,49 @@ export function evolminoExample(rows: string[], arrows: [number, number][][], op
   return { problem, state, open };
 }
 
+type Explained = Omit<Deduction, "techniqueId" | "changes">;
+
+/**
+ * Lettered as a step of an assumption is read, what introduces its cases, the cases and then its message,
+ * so that a hint letters the places as that step does; the guide read before them lists its letters.
+ */
+function lettered(told: Explained): Explained {
+  const cases = told.reasonCases;
+  const intro = told.reasonCasesIntro;
+  const lead = told.reasonCasesLead;
+  const read = [...(intro === undefined ? [] : [intro]), ...(lead === undefined ? [] : [lead]), ...(cases ?? []).map((c) => c.message), ...(told.afterCases === undefined ? [] : [told.afterCases]), told.message, told.guide];
+  const { retell, relabel } = lettersAsRead(read, [...told.reasons, ...(told.fills ?? []), ...(cases ?? []).flatMap((c) => c.highlights)], true);
+  return {
+    ...told,
+    guide: retell(told.guide),
+    message: retell(told.message),
+    reasons: relabel(told.reasons),
+    ...(told.fills ? { fills: relabel(told.fills) } : {}),
+    ...(cases ? { reasonCases: cases.map((c) => ({ ...c, message: retell(c.message), highlights: relabel(c.highlights) })) } : {}),
+    ...(intro === undefined ? {} : { reasonCasesIntro: retell(intro) }),
+    ...(lead === undefined ? {} : { reasonCasesLead: retell(lead) }),
+    ...(told.afterCases === undefined ? {} : { afterCases: retell(told.afterCases) }),
+  };
+}
+
 /** A technique whose deductions wasm/src/evolmino.rs finds. */
-function compiled(
+function compiled(technique: Omit<EvolminoTechnique, "find">, explain: (problem: EvolminoProblem, raw: RawDeduction, lookFor: string, state: BoardState) => Explained): EvolminoTechnique {
+  return compiledTechnique(engineOf, () => EvolminoEngine.techniqueIds(), technique, (...found) => lettered(explain(...found)));
+}
+
+/**
+ * Such a technique that tells some of the blocks it makes apart from the others, by how far they
+ * are to join or by what they would be one block with, when `apart`: `sorted` tells whether it
+ * did. What it then tells differs from board to board where the reasoning does not, so that its
+ * deductions are alike by what they tell without.
+ */
+function compiledApart(
   technique: Omit<EvolminoTechnique, "find">,
-  explain: (problem: EvolminoProblem, raw: RawDeduction, lookFor: string, state: BoardState) => Omit<Deduction, "techniqueId" | "changes">,
+  explain: (problem: EvolminoProblem, raw: RawDeduction, lookFor: string, state: BoardState, apart: boolean) => { told: Explained; sorted: boolean },
 ): EvolminoTechnique {
   return compiledTechnique(engineOf, () => EvolminoEngine.techniqueIds(), technique, (...found) => {
-    const told = explain(...found);
-    const cases = told.reasonCases;
-    const intro = told.reasonCasesIntro;
-    const lead = told.reasonCasesLead;
-    // Lettered as a step of an assumption is read, what introduces its cases, the cases and then its message,
-    // so that a hint letters the places as that step does; the guide read before them lists its letters.
-    const read = [...(intro === undefined ? [] : [intro]), ...(lead === undefined ? [] : [lead]), ...(cases ?? []).map((c) => c.message), ...(told.afterCases === undefined ? [] : [told.afterCases]), told.message, told.guide];
-    const { retell, relabel } = lettersAsRead(read, [...told.reasons, ...(told.fills ?? []), ...(cases ?? []).flatMap((c) => c.highlights)], true);
-    return {
-      ...told,
-      guide: retell(told.guide),
-      message: retell(told.message),
-      reasons: relabel(told.reasons),
-      ...(told.fills ? { fills: relabel(told.fills) } : {}),
-      ...(cases ? { reasonCases: cases.map((c) => ({ ...c, message: retell(c.message), highlights: relabel(c.highlights) })) } : {}),
-      ...(intro === undefined ? {} : { reasonCasesIntro: retell(intro) }),
-      ...(lead === undefined ? {} : { reasonCasesLead: retell(lead) }),
-      ...(told.afterCases === undefined ? {} : { afterCases: retell(told.afterCases) }),
-    };
+    const { told, sorted } = explain(...found, true);
+    return sorted ? { ...lettered(told), alike: lettered(explain(...found, false).told).message } : lettered(told);
   });
 }
 
@@ -778,6 +796,13 @@ class Places {
     return this.name(cells, "reason", false, true);
   }
 
+  /** Names cells the message alone speaks of: each by the name it has as a place of its own, and the others together. */
+  nameApart(cells: readonly number[]): string {
+    const own = (cell: number) => this.named.find((place) => place.cells.length === 1 && place.cells[0] === cell)?.label;
+    const rest = cells.filter((cell) => own(cell) === undefined);
+    return listed([...cells.flatMap((cell) => own(cell) ?? []), ...(rest.length > 0 ? [this.nameAside(rest)] : [])]);
+  }
+
   /** A block drawn as what breaks a rule carries its letter on one cell, as the cells beside it are plainly of it. */
   highlights(): Deduction["reasons"] {
     return this.named.flatMap(({ label, cells, role, whole, aside }) => (aside ? [] : role === "error" ? letteredOnce(cells, label, 0) : whole ? roomLabeled(label, cells) : labeled(label, cellHighlights(cells, role))));
@@ -1166,10 +1191,12 @@ const NEIGHBORED = "矢印の上にはブロックが 2 つ以上あり、続く
  * A block with no block right beside it where it has to have one: on the side a block is placed
  * on, or on either side as an arrow has two blocks. The blocks it names are drawn as `role`, and
  * a shape is filled against a room only when `fills` are free for it. `said` keeps what a hint
- * telling several has said already.
+ * telling several has said already. With `aside`, the blocks are named as places the message alone speaks of.
  */
-function tellBeside(rows: number[][], x: Subject, places: Places, role: Highlight["role"], fillsFree: boolean, said: Set<string>): ToldWhy {
+function tellBeside(rows: number[][], x: Subject, places: Places, role: Highlight["role"], fillsFree: boolean, said: Set<string>, aside = false): ToldWhy {
   const [[, side, least, most], , nearest, ...rest] = rows;
+  const name = (cells: readonly number[]) => (aside ? places.nameAside(cells) : places.name(cells, role));
+  const nameCells = (cells: readonly number[]) => (aside ? places.nameApart(cells) : places.name(cells));
   const others: (Partner & { clash: number[] })[] = [];
   for (let i = 0; i + 2 < rest.length; i += 3) others.push({ ...partnersOf([rest[i], rest[i + 1]])[0], clash: rest[i + 2] });
   const once = (text: string) => (said.has(text) ? "" : (said.add(text), text));
@@ -1177,22 +1204,22 @@ function tellBeside(rows: number[][], x: Subject, places: Places, role: Highligh
     side === 0
       ? `${once(NEIGHBORED)}${x.full}は ${sizeRange(least, most)}です`
       : side === 2
-        ? `矢印で${x.full}より後にブロック ${places.name(nearest, role)} があるので、${x.again}のすぐ後に、${x.again}に □ を 1 つ加えた形のブロックが必要です。${x.again}は ${sizeRange(least, most)}なので、すぐ後のブロックは ${sizeRange(least + 1, most + 1)}です`
-        : `矢印で${x.full}より前にブロック ${places.name(nearest, role)} があるので、${x.again}のすぐ前に、${x.again}から □ を 1 つ除いた形のブロックが必要です。${x.again}は ${sizeRange(least, most)}なので、すぐ前のブロックは ${sizeRange(Math.max(1, least - 1), most - 1)}です`;
+        ? `矢印で${x.full}より後にブロック ${name(nearest)} があるので、${x.again}のすぐ後に、${x.again}に □ を 1 つ加えた形のブロックが必要です。${x.again}は ${sizeRange(least, most)}なので、すぐ後のブロックは ${sizeRange(least + 1, most + 1)}です`
+        : `矢印で${x.full}より前にブロック ${name(nearest)} があるので、${x.again}のすぐ前に、${x.again}から □ を 1 つ除いた形のブロックが必要です。${x.again}は ${sizeRange(least, most)}なので、すぐ前のブロックは ${sizeRange(Math.max(1, least - 1), most - 1)}です`;
   const parts: string[] = [];
   let fills: Highlight[] = [];
   const all = (count: number) => (count === 2 ? "どちらも" : "どれも");
   if (others.some((o) => o.reason === "touch")) parts.push(`□ を置くと${x.again}とつながるマスには、別のブロックを置けません`);
-  const blockName = (o: Partner) => places.name(o.candidate.core, role);
+  const blockName = (o: Partner) => name(o.candidate.core);
   const sizedBlocks = others.filter((o) => o.reason === "size" && o.candidate.placed);
   if (sizedBlocks.length === 1) parts.push(`ブロック ${blockName(sizedBlocks[0])} は ${tellSizes(sizedBlocks[0].candidate.sizes, false)}で、その大きさになりません`);
   else if (sizedBlocks.length > 1) parts.push(`ブロック ${listed(sizedBlocks.map(blockName))} は、${all(sizedBlocks.length)}その大きさになりません`);
   const sizedCells = others.filter((o) => o.reason === "size" && !o.candidate.placed).map((o) => o.candidate.cell);
-  if (sizedCells.length > 0) parts.push(`矢印のマス ${places.name(sizedCells)} に □ を置いても、その大きさのブロックにはなりません`);
+  if (sizedCells.length > 0) parts.push(`矢印のマス ${nameCells(sizedCells)} に □ を置いても、その大きさのブロックにはなりません`);
   const shaped = others.filter((o) => o.reason === "shape");
   const [one] = shaped;
   const subject = (o: Partner): Subject => {
-    const made = o.candidate.placed ? `ブロック ${blockName(o)}` : `${places.name([o.candidate.cell])} に □ を置いてできるブロック`;
+    const made = o.candidate.placed ? `ブロック ${blockName(o)}` : `${nameCells([o.candidate.cell])} に □ を置いてできるブロック`;
     return { full: made, again: o.candidate.placed ? blockName(o) : made };
   };
   const self: Subject = /^[A-Z]$/.test(x.again) ? x : { full: x.again, again: x.again };
@@ -1203,7 +1230,7 @@ function tellBeside(rows: number[][], x: Subject, places: Places, role: Highligh
   } else if (shaped.length > 0) {
     const blocks = shaped.filter((o) => o.candidate.placed).map(blockName);
     const cells = shaped.filter((o) => !o.candidate.placed).map((o) => o.candidate.cell);
-    const named = [...(blocks.length > 0 ? [`ブロック ${listed(blocks)} `] : []), ...(cells.length > 0 ? [`矢印のマス ${places.name(cells)} に □ を置いてできるブロック`] : [])];
+    const named = [...(blocks.length > 0 ? [`ブロック ${listed(blocks)} `] : []), ...(cells.length > 0 ? [`矢印のマス ${nameCells(cells)} に □ を置いてできるブロック`] : [])];
     parts.push(`${named.join("や、")}は、大きさが合っても、${x.again}とは、片方をそのままずらしてもう片方に重ねられる形になりません`);
   }
   if (parts.length === 0) parts.push("矢印の上のほかのマスには、別のブロックを置けません");
@@ -1265,7 +1292,7 @@ function tellWindow(rows: number[][], first: Subject, second: Subject, by: Subje
  * cannot be a block of its arrow, from the rows `joinedWhy` of the compiled engine gives; null
  * when they tell nothing a hint can say of that block.
  */
-function tellJoined(rows: number[][], full: string, places: Places, fillsFree: boolean, said: Set<string>): ToldWhy | null {
+function tellJoined(rows: number[][], full: string, places: Places, fillsFree: boolean, said: Set<string>, aside = false): ToldWhy | null {
   if (rows.length === 0) return null;
   const made: Subject = { full, again: "そのブロック" };
   const block = (cells: number[]): Subject => {
@@ -1274,7 +1301,7 @@ function tellJoined(rows: number[][], full: string, places: Places, fillsFree: b
   };
   switch (WHYS[rows[0][0]]) {
     case "beside":
-      return tellBeside(rows, made, places, "reason", fillsFree, said);
+      return tellBeside(rows, made, places, "reason", fillsFree, said, aside);
     case "far": {
       const secondIsMade = rows[0][4] === 1;
       return tellFar(rows, secondIsMade ? block(rows[1]) : made, secondIsMade ? made : block(rows[2]), places, false);
@@ -1287,6 +1314,167 @@ function tellJoined(rows: number[][], full: string, places: Places, fillsFree: b
     default:
       return null;
   }
+}
+
+/**
+ * From how many cells more than the two it joins a block is told as far to join: by that count,
+ * with a way that short filled, in place of the shape it does not go with.
+ */
+// Not lower: a player judging 62 such blocks wanted none of 5 cells more or over checked, but 19 of the 32 with fewer. Provisional, as one player's judgement.
+const FAR_JOIN = 5;
+
+/**
+ * A block a hint makes by joining cells to the block of the arrow cell `anchor`, or of the block on
+ * an arrow that holds it: per cell the hint decides alike, the cells joined, the first of which
+ * is the one to reach.
+ */
+interface Join {
+  anchor: number;
+  taken: number[][];
+}
+
+/**
+ * The blocks made, among those of which a hint has no reason a player checks, that it tells
+ * without their shapes: those that would be one block with any block right before or right after
+ * them on their arrow, those far to join, with the cells the nearest of them has at least beyond
+ * the two it joins and which that is, and of the others those that go with none of these blocks
+ * by its size where they keep apart. Of those a hint tells by one name, all or none.
+ */
+interface Sorted {
+  touching: number[];
+  far: number[];
+  way: number[];
+  /** Whether that way takes in squares already on the board. */
+  takesIn: boolean;
+  nearest: number;
+  sized: number[];
+  /** Per block of those, what is told of the blocks that might go right beside it. */
+  beside: Map<number, Beside>;
+}
+
+/**
+ * What holds of the blocks that might go right beside a block made, none of which does: whether
+ * some would be one block with it, and whether a block on the arrow is among them, past which
+ * the cells of the arrow are not looked at.
+ */
+interface Beside {
+  touches: boolean;
+  placed: boolean;
+}
+
+const NONE_SORTED: Sorted = { touching: [], far: [], way: [], takesIn: false, nearest: -1, sized: [], beside: new Map() };
+
+function sortedJoins(problem: EvolminoProblem, state: BoardState, joins: Join[], among: number[], oneName: number[] = []): Sorted {
+  const engine = engineOf(problem);
+  const board = boardOf(state);
+  const beside = ({ anchor, taken }: Join): (Beside & { sized: boolean }) | null => {
+    const told = { touches: false, placed: false, sized: false };
+    for (const cells of taken) {
+      const [head, , , ...others] = engine.joinedWhy(...board, anchor, Uint32Array.from(cells)) as number[][];
+      if (!head || WHYS[head[0]] !== "beside" || head[1] !== 0 || others.length === 0) return null;
+      const partners = others.filter((_, i) => i % 3 === 0);
+      const reasons = partners.map((row) => MISMATCHES[row[2]]);
+      if (reasons.includes("shape")) return null;
+      told.touches ||= reasons.includes("touch");
+      told.sized ||= reasons.includes("size");
+      told.placed ||= partners.some((row) => row[0] === 1);
+    }
+    return told;
+  };
+  const shortest = ({ anchor, taken }: Join): number[] => {
+    let way: number[] | null = null;
+    for (const cells of taken) {
+      const [known, ...found] = engine.joinedWay(...board, anchor, Uint32Array.from(cells));
+      if (!known) return [];
+      if (!way || found.length < way.length) way = found;
+    }
+    return way ?? [];
+  };
+  // Those told by one name are told apart from the others only all together.
+  const whole = (found: number[]) => (oneName.every((i) => found.includes(i)) ? found : found.filter((i) => !oneName.includes(i)));
+  const besides = new Map(among.map((i) => [i, beside(joins[i])]));
+  const touching = whole(among.filter((i) => besides.get(i)?.sized === false));
+  const ways = new Map(among.filter((i) => !touching.includes(i)).map((i) => [i, shortest(joins[i])]));
+  const far = whole(among.filter((i) => (ways.get(i)?.length ?? 0) >= FAR_JOIN));
+  const nearest = far.reduce((best, i) => (best < 0 || ways.get(i)!.length < ways.get(best)!.length ? i : best), -1);
+  const sized = whole(among.filter((i) => besides.get(i)?.sized && !far.includes(i)));
+  const way = ways.get(nearest) ?? [];
+  return { touching, far, way, takesIn: way.some((cell) => state.cells[cell] === SQUARE), nearest, sized, beside: new Map([...touching, ...sized].map((i) => [i, besides.get(i)!])) };
+}
+
+/**
+ * What a hint says of the blocks far to join, in sentences without the last full stop: `names`
+ * tells them, `nearest` the nearest when they are several with names of their own, `joining`
+ * that they are joined, as 「A とつなぐと」, `joined` that they are once more, as 「A を B までつなぐと」,
+ * and `beside` the blocks that then have to go with them. The cells of the way filled are those the
+ * block made has beyond the two joined, the squares the way takes in among them (`takesIn`), which
+ * are not to place. That none goes with them is told as what holds, not as what their being far shows.
+ */
+function tellFarJoins(names: string, count: number, nearest: string | null, { way, takesIn }: Sorted, joining: string, joined: string, beside = "同じ矢印の上で前後に並ぶブロック"): string {
+  const least = count === 1 ? "" : `いちばん近い${nearest === null ? "もの" : ` ${nearest} `}でも、`;
+  return spaced(`${names}は、${joining}、${least}薄い黄色で示したように、${takesIn ? "すでにある □ も含めて" : ""}少なくとも ${way.length} マス増えます。${joined}、${beside}にも、それに合わせた大きさと形が要りますが、合うものはありません`);
+}
+
+/**
+ * What a hint says of the blocks that leave none to go right beside them, each kind in a sentence
+ * without its full stop: `joined` tells that those given are made in whichever way, as
+ * 「A を B までどうつないでも」. The arrow cells that may hold a square are all told of where no block
+ * on the arrow lies among those looked at, and only those up to such a block otherwise.
+ */
+function tellNoneBeside({ touching, sized, beside }: Sorted, joined: (among: number[], however: boolean) => string, left: number[] = []): Told[] {
+  const told = (text: string) => ({ cased: false, text: spaced(text) });
+  const bySize = sized.filter((i) => !left.includes(i));
+  const some = (holds: (told: Beside) => boolean) => bySize.some((i) => holds(beside.get(i)!));
+  const touches = some((b) => b.touches) ? "できるブロックに接するか、" : "";
+  const others = some((b) => b.placed)
+    ? `同じ矢印でそのすぐ前やすぐ後に来るブロックや □ を置けるマスは、${touches}1 マス違いの大きさのブロックにならない`
+    : `同じ矢印でほかに □ を置けるマスは、${touches}□ を置いても 1 マス違いの大きさのブロックにならない`;
+  return [
+    ...(touching.length === 0 ? [] : [told(`${joined(touching, true)}、できるブロックは同じ矢印でほかに □ を置けるマスすべてに接するので、前後に続くブロックを置けません`)]),
+    ...(bySize.length === 0 ? [] : [told(`${joined(bySize, true)}、${others}ので、前後に続くブロックを置けません`)]),
+  ];
+}
+
+/** Whether the blocks made are told apart from the others. */
+function sortsSome({ touching, far, sized }: Sorted): boolean {
+  return touching.length + far.length + sized.length > 0;
+}
+
+/** Those told with the others. */
+function unsorted(among: number[], { touching, far, sized }: Sorted): number[] {
+  return among.filter((i) => !touching.includes(i) && !far.includes(i) && !sized.includes(i));
+}
+
+/** Whether the reason tells only that the shape of the block does not go with the block right beside it, with no cases to check it by. */
+function unshaped({ kind, cases }: Refusal): boolean {
+  return kind === "not-next-shape" && cases.length === 0;
+}
+
+/** Whether the reason names the block that goes right beside the block made. */
+function namesNext({ kind, other }: Refusal): boolean {
+  return kind === "not-next-shape" && other.length > 0;
+}
+
+/** That something holds of any of several blocks just named, as 「どちらにつないでも」, with the particle of what they are joined by: in whichever way, with `however`. */
+function whicheverOf(count: number, by: string, however = false): string {
+  return `${count === 2 ? "どちら" : "どれ"}${by}${however ? "どう" : ""}つないでも`;
+}
+
+/**
+ * What goes right beside the blocks far to join, where the reason of each names it: the block
+ * for one, and for several a sentence telling first which go with which. `name` letters a block.
+ */
+function nextToFar(far: number[], why: Refusal[], names: string[], name: (cells: number[]) => string): { pairs: Told[]; beside?: string } {
+  if (far.length === 0 || !far.every((i) => namesNext(why[i]))) return { pairs: [] };
+  if (far.length === 1) return { pairs: [], beside: `矢印でそのすぐ${why[far[0]].numbers[0] ? "次" : "前"}のブロック ${name(why[far[0]].other)} ` };
+  const pairs = [...new Set(far.map((i) => [names[i], name(why[i].other)].sort().join(" と ")))];
+  return { pairs: [{ cased: false, text: `${pairs.join("、")} は、${pairs.length > 1 ? "それぞれ" : ""}同じ矢印の上で前後に続きます` }], beside: "前後に続く相手" };
+}
+
+/** Whether the rows `joinedWhy` gives tell of a block by the sizes of those that might go right beside it and by those it would be one block with, none by its shape. */
+function besideByCounts(rows: number[][]): boolean {
+  const [head, , , ...others] = rows;
+  return !!head && WHYS[head[0]] === "beside" && others.every((row, i) => i % 3 !== 0 || MISMATCHES[row[2]] !== "shape");
 }
 
 /**
@@ -1372,10 +1560,31 @@ export function tellNoFit(
   if (reached.length === 0) return null;
   const kinds = reached.every((x) => x.placed) ? "矢印のマスを含むブロック" : reached.some((x) => x.placed) ? "矢印のマスや、それを含むブロック" : "矢印のマス";
   const marked = cellHighlights(piece, "error").map((h, i) => (i === 0 ? { ...h, label: "!" } : h));
+  const joined = reached.map((x) => ({ anchor: x.cells[0], taken: [piece] }));
+  const all = reached.map((_, i) => i);
   if (reached.length > FEW_WAYS) {
+    // Too many to tell one by one, those told alike share a letter.
+    const sorted = sortedJoins(problem, state, joined, all);
+    const { far, touching, sized, way } = sorted;
+    const groups = [far, touching, sized, unsorted(all, sorted)].map((among, kind) => ({ among, kind })).filter(({ among }) => among.length > 0);
+    const letters = groups.map((_, k) => String.fromCharCode("A".charCodeAt(0) + k));
+    const told = groups.map(({ among, kind }, k) => {
+      const joined = (however: boolean) => (groups.length === 1 ? whicheverOf(3, "と", however) : among.length === 1 ? `${letters[k]} と${however ? "どうつないでも" : "つなぐと"}` : `${letters[k]} の${whicheverOf(3, "と", however)}`);
+      const any = joined(false);
+      const text =
+        kind === 0
+          ? tellFarJoins(`${letters[k]} `, among.length, null, sorted, "! のブロックとつなぐと", any)
+          : kind === 3
+            ? `${any}、できるブロックの${MISFIT}`
+            : tellNoneBeside({ ...sorted, touching: kind === 1 ? among : [], sized: kind === 2 ? among : [] }, (_, however) => joined(however))[0].text;
+      return k === 0 ? `しかし、${text}` : text;
+    });
+    // Told apart, each block carries its letter once: on all its cells, the letter would name the cell assumed with the block it is of.
+    const drawn = (k: number, cells: number[]) =>
+      groups.length === 1 ? labeled(letters[k], cellHighlights(cells, "reason")) : cellHighlights(cells, "reason").map((h, i) => (i > 0 ? h : { ...h, label: letters[k], ...(cells.length > 1 ? { rest: cells.slice(1) } : {}) }));
     return {
-      message: `! のブロックは、矢印のマスを含むまで広がるので、${kinds} A のどれかとつながります。しかし、どれとつないでも、できるブロックの${MISFIT}。`,
-      highlights: [...marked, ...labeled("A", cellHighlights(reached.flatMap((x) => x.cells), "reason"))],
+      message: spaced(`! のブロックは、矢印のマスを含むまで広がるので、${kinds} ${listed(letters)} のどれかとつながります。${told.join("。")}。`),
+      highlights: [...cellHighlights(way, "way"), ...marked, ...groups.flatMap(({ among }, k) => among.flatMap((i) => drawn(k, reached[i].cells)))],
     };
   }
   const refusals = found.map((refusal, i) => toldRefusal(problem, state, refusal, reached[i].cells[0], piece, -1, true));
@@ -1388,9 +1597,28 @@ export function tellNoFit(
   const fixed: Fixed = (cell) => (cell !== piece[0] ? undefined : piece.length === 1 ? "!" : null);
   const fills: Highlight[] = comparedFills(refusals, (i) => [...piece, ...reached[i].cells]);
   const compared = fills.length > 0;
-  const why = refusals.map((refusal, i) => {
-    if (refusal.kind === "no-partner" || refusal.kind === "untold") {
-      const told = tellJoined(engineOf(problem).joinedWhy(...boardOf(state), reached[i].cells[0], Uint32Array.from(piece)), `${names[i]} とつないだブロック`, places, fills.length === 0, said);
+  const alone = (refusal: Refusal) => refusal.kind === "no-partner" || refusal.kind === "untold";
+  const besides = refusals.map((refusal, i) => (alone(refusal) ? (engineOf(problem).joinedWhy(...boardOf(state), reached[i].cells[0], Uint32Array.from(piece)) as number[][]) : []));
+  const toldBeside = (i: number) => besides[i].length > 0 && ["beside", "far", "window"].includes(WHYS[besides[i][0][0]]);
+  const sorted = sortedJoins(problem, state, joined, all.filter((i) => (alone(refusals[i]) ? !toldBeside(i) : unshaped(refusals[i]))));
+  const next = nextToFar(sorted.far, refusals, names, (cells) => places.name(cells));
+  const any = (among: number[], however = false) =>
+    among.length === 1
+      ? `! のブロックを ${names[among[0]]} と${however ? "どうつないでも" : "つなぐと"}`
+      : among.length === reached.length
+        ? whicheverOf(among.length, "と", however)
+        : `${listed(among.map((i) => names[i]))} の${whicheverOf(among.length, "と", however)}`;
+  const dismissed: Told[] = [
+    ...next.pairs,
+    ...(sorted.far.length > 0
+      ? [{ cased: false, text: tellFarJoins(`${listed(sorted.far.map((i) => names[i]))} `, sorted.far.length, names[sorted.nearest], sorted, "! のブロックとつなぐと", sorted.far.length === 1 ? any(sorted.far) : whicheverOf(sorted.far.length, "と"), next.beside) }]
+      : []),
+    ...tellNoneBeside(sorted, any),
+  ];
+  const each = unsorted(all, sorted).map((i) => {
+    const refusal = refusals[i];
+    if (alone(refusal)) {
+      const told = tellJoined(besides[i], `${names[i]} とつないだブロック`, places, fills.length === 0, said);
       if (told) fills.push(...told.fills);
       return { cased: false, text: spaced(told ? told.text : `${names[i]} とつないだブロックは、同じ矢印の上のほかのブロックと、前のブロックに □ を 1 つ加えた形で続くように並べられません`) };
     }
@@ -1399,6 +1627,7 @@ export function tellNoFit(
     const cased = cases.add(refusal, `! のブロックを ${names[i]} とつなぐとき`, other, room, fixed);
     return { cased, text: tellRefusal(refusal, `${names[i]} とつないだブロック`, names[i], other, room, said, markBy(fixed, (cell) => places.name([cell]))) };
   });
+  const why = [...dismissed, ...each];
   const joins = `! のブロックは、矢印のマスを含むまで広がるので、${kinds} ${listed(names)} ${reached.length === 1 ? "" : reached.length === 2 ? "のどちらか" : "のどれか"}とつながります。`;
   const message = `${joins}${why.map(({ text }) => text).join("。")}。${compared ? `${FILLS}。` : ""}`;
   const direct = uncased(why);
@@ -1408,7 +1637,7 @@ export function tellNoFit(
   const { retell, relabel } = lettersAsRead(read, [...places.highlights(), ...(reasonCases ?? []).flatMap((c) => c.highlights)], true);
   return {
     message: retell(message),
-    highlights: [...fills, ...marked, ...relabel(places.highlights())],
+    highlights: [...fills, ...cellHighlights(sorted.way, "way"), ...marked, ...relabel(places.highlights())],
     reasonCases: reasonCases?.map((c) => ({ ...c, message: retell(c.message), highlights: relabel(c.highlights) })),
     ...(reasonCasesIntro === undefined ? {} : { reasonCasesIntro: retell(reasonCasesIntro) }),
     ...(reasonCasesLead === undefined ? {} : { reasonCasesLead: retell(reasonCasesLead) }),
@@ -1487,7 +1716,7 @@ export function tellClash(row: number[]): Pick<Contradiction, "message" | "highl
   };
 }
 
-const fittingAnchor = compiled(
+const fittingAnchor = compiledApart(
   {
     id: "evolmino.fitting-anchor",
     name: "ブロックをつなげる矢印のマス",
@@ -1501,7 +1730,7 @@ const fittingAnchor = compiled(
       "大きさや形を比べるまでもなく、届く矢印のマスが 1 つしかない場合が「届く矢印のマスが 1 つ」です。",
     difficulty: 5,
   },
-  (problem, { facts: [[told, fittings, ruleds], piece, ...rows], changes }, lookFor, state) => {
+  (problem, { facts: [[told, fittings, ruleds], piece, ...rows], changes }, lookFor, state, apart) => {
     const candidates = rows.slice(0, fittings + ruleds).map(([placed, ...cells]) => ({ placed: placed === 1, cells }));
     const refusals = rows.slice(fittings + ruleds).map(refusalOf);
     const fitting = candidates.slice(0, fittings);
@@ -1521,7 +1750,7 @@ const fittingAnchor = compiled(
     });
     const ruledNamed = ruledNames.filter((name) => name !== null);
     const ruledList = ruledNamed.length < ruled.length ? `${ruledNamed.length > 0 ? `${listed(ruledNamed)} や、` : ""}? のうち A から届く矢印のマス` : `${listed(ruledNamed)} `;
-    const whichever = (count: number) => (count === 2 ? "のどちらにつないでも" : "のどれにつないでも");
+    const whichever = (count: number, however = false) => `の${whicheverOf(count, "に", however)}`;
     const joinedTo = (x: { placed: boolean }, name: string) => `${name} ${x.placed ? "につないだ" : "までつないだ"}ブロック`;
     const joining = (x: { placed: boolean }, name: string) => `${name} ${x.placed ? "に" : "まで"}つなぐとき`;
     const cases = new ReasonCases();
@@ -1542,41 +1771,113 @@ const fittingAnchor = compiled(
       target < 0 || !concrete(grownFound)
         ? grownFound
         : grownFound.map((refusal, i) => (told === 4 ? toldRefusal(problem, state, refusal, fitting[i].cells[0], piece, target) : toldRefusal(problem, state, refusal, fitting[i].cells[0], [target])));
-    // Reasons too many to tell one by one are told together, those of a kind in a sentence, each with what the block made is compared with.
+    const indices = ruled.map((_, i) => i);
+    const allNamed = ruledNamed.length === ruled.length;
+    const measured = indices.filter((i) => measuredAlone(ruledFound[i]));
+    const alone = allNamed && measured.length <= FEW_WAYS ? measured : [];
+    // Arrow cells without names have none to be told apart by; a reason told of one alone keeps the places it names, as a hint is chosen by them.
+    // A reason told of one alone keeps the places it names, as a hint is chosen by them.
+    const unchecked = !apart ? [] : ruledTold ? indices.filter((i) => unshaped(ruledWhy[i])) : indices.filter((i) => !alone.includes(i));
+    // Arrow cells among several decided alike have one name between them.
+    const unnamed = indices.filter((i) => ruledNames[i] === null);
+    const sorted = unchecked.length > 0 ? sortedJoins(problem, state, ruled.map((x) => ({ anchor: x.cells[0], taken: [piece] })), unchecked, unnamed) : NONE_SORTED;
+    const listedRuled = (among: number[]) => {
+      const named = among.flatMap((i) => ruledNames[i] ?? []);
+      return named.length < among.length ? `${named.length > 0 ? `${listed(named)} や、` : ""}? のうち A から届く矢印のマス` : `${listed(named)} `;
+    };
+    const joinedAll = (among: number[], however = false) =>
+      among.length === 1 ? `A を ${listedRuled(among)}${ruled[among[0]].placed ? "に" : "まで"}${however ? "どうつないでも" : "つなぐと"}` : `A を ${listedRuled(among)}${whichever(among.length, however)}`;
+    const nextOf = (why: Refusal[]) => (i: number) => namesNext(why[i]);
+    // The block right beside one told alone is a reason of the hint, as that reason names it.
+    const nextTo = (i: number) => (ruledTold ? places.name(ruledWhy[i].other) : places.nameAside(ruledWhy[i].other));
+    const paired = (among: number[]) => {
+      const pairs = [...new Set(among.map((i) => [ruledNames[i]!, nextTo(i)].sort().join(" と ")))];
+      return `${pairs.join("、")} は、${pairs.length > 1 ? "それぞれ" : ""}同じ矢印の上で前後に続きます`;
+    };
+    const farPaired = allNamed && sorted.far.length > 1 && sorted.far.every(nextOf(ruledWhy));
+    const shaped = allNamed && !ruledTold ? indices.filter((i) => !sorted.far.includes(i) && nextOf(ruledWhy)(i)) : [];
+    const pairedFirst = farPaired ? [...sorted.far, ...(shaped.length > 1 ? shaped : [])].sort((a, b) => a - b) : [];
+    const farTold = (): Told[] => {
+      const { far, nearest } = sorted;
+      if (far.length === 0) return [];
+      const [only] = far;
+      const beside = farPaired ? "前後に続く相手" : far.length === 1 && nextOf(ruledWhy)(only) ? `矢印でそのすぐ${ruledWhy[only].numbers[0] ? "次" : "前"}のブロック ${nextTo(only)} ` : undefined;
+      return [{ cased: false, text: tellFarJoins(listedRuled(far), far.length, ruledNames[nearest], sorted, "A とつなぐと", far.length === 1 ? joinedAll(far) : whicheverOf(far.length, "に"), beside) }];
+    };
+    const told1 = (i: number) => tell(ruledWhy[i], `A を ${joinedTo(ruled[i], ruledNames[i]!)}`, ruledNames[i]!, `A を ${joining(ruled[i], ruledNames[i]!)}`, decided);
+    const left = indices.filter((i) => !sorted.far.includes(i) && !sorted.touching.includes(i));
+    // Those that the blocks which might go right beside them tell of by counts of cells, one by one where they are few.
+    // A cell the hint decides has a name that is no letter, which none naming those blocks gives.
+    const counted = unchecked
+      .filter((i) => !ruledTold && ruledNames[i] !== null && left.includes(i) && !shaped.includes(i))
+      .map((i): [number, number[][]] => [i, engineOf(problem).joinedWhy(...boardOf(state), ruled[i].cells[0], Uint32Array.from(piece))])
+      .filter(([, rows]) => besideByCounts(rows) && rows.slice(3).every((row, k) => k % 3 !== 0 || decided(row[3]) === undefined));
+    const beside = counted.length <= FEW_WAYS ? counted : [];
+    const besideOnes = beside.map(([i]) => i);
+    const dismissed: Told[] = [
+      ...(pairedFirst.length > 0 ? [{ cased: false, text: paired(pairedFirst) }] : []),
+      ...farTold(),
+      ...tellNoneBeside(sorted, joinedAll, besideOnes),
+    ];
     const together = (): Told[] => {
-      const indices = ruled.map((_, i) => i);
-      const measured = indices.filter((i) => measuredAlone(ruledFound[i]));
-      const alone = ruledNamed.length === ruled.length && measured.length <= FEW_WAYS ? measured : [];
-      const shaped = ruledNamed.length === ruled.length ? indices.filter((i) => ruledFound[i].kind === "not-next-shape" && ruledFound[i].other.length > 0) : [];
-      const rest = indices.filter((i) => !alone.includes(i) && !shaped.includes(i));
-      const names = (among: number[]) => listed(among.map((i) => ruledNamed[i]));
-      const beside = shaped.map((i) => places.nameAside(ruledFound[i].other));
-      const pairs = [...new Set(shaped.map((i, k) => [ruledNamed[i], beside[k]].sort().join(" と ")))];
+      const rest = left.filter((i) => !alone.includes(i) && !shaped.includes(i) && !sorted.sized.includes(i) && !besideOnes.includes(i));
       return [
-        ...alone.map((i) => tell(ruledFound[i], `A を ${joinedTo(ruled[i], ruledNamed[i])}`, ruledNamed[i], `A を ${joining(ruled[i], ruledNamed[i])}`, decided)),
+        ...alone.map(told1),
+        ...beside.map(([i, rows]) => ({ cased: false, text: spaced(tellJoined(rows, `A を ${joinedTo(ruled[i], ruledNames[i]!)}`, places, false, said, true)!.text) })),
         ...(shaped.length === 1
-          ? [{ cased: false, text: `A を ${joinedTo(ruled[shaped[0]], ruledNamed[shaped[0]])}は、矢印でそのすぐ${ruledFound[shaped[0]].numbers[0] ? "次" : "前"}のブロック ${beside[0]} と、1 マス違いの同じ形にできません` }]
+          ? [{ cased: false, text: `A を ${joinedTo(ruled[shaped[0]], ruledNames[shaped[0]]!)}は、矢印でそのすぐ${ruledFound[shaped[0]].numbers[0] ? "次" : "前"}のブロック ${nextTo(shaped[0])} と、1 マス違いの同じ形にできません` }]
           : shaped.length > 1
-            ? [{ cased: false, text: `${pairs.join("、")} は、${pairs.length > 1 ? "それぞれ" : ""}同じ矢印の上で前後に続きます。A を ${names(shaped)} ${whichever(shaped.length)}、できるブロックは、前後に続く相手と 1 マス違いの同じ形にできません` }]
+            ? [{ cased: false, text: `${pairedFirst.length > 0 ? "" : `${paired(shaped)}。`}A を ${listedRuled(shaped)}${whichever(shaped.length)}、できるブロックは、前後に続く相手と 1 マス違いの同じ形にできません` }]
             : []),
         ...(rest.length === 0
           ? []
           : rest.length < ruled.length
-            ? [{ cased: false, text: rest.length === 1 ? `A を ${joinedTo(ruled[rest[0]], ruledNamed[rest[0]])}の${MISFIT}` : `A を ${names(rest)} ${whichever(rest.length)}、できるブロックの${MISFIT}` }]
+            ? [
+                {
+                  cased: false,
+                  text:
+                    rest.length > 1
+                      ? `A を ${listedRuled(rest)}${whichever(rest.length)}、できるブロックの${MISFIT}`
+                      : ruledNames[rest[0]] === null
+                        ? `${listedRuled(rest)}までつなぐと、できるブロックの${MISFIT}`
+                        : `A を ${joinedTo(ruled[rest[0]], ruledNames[rest[0]]!)}の${MISFIT}`,
+                },
+              ]
             : [{ cased: false, text: ruled.length === 1 ? `${ruledList}までつなぐと、できるブロックの${MISFIT}` : `${ruledList}${whichever(ruled.length)}、できるブロックの${MISFIT}` }]),
       ];
     };
-    const misfits: Told[] = ruledTold ? ruled.map((x, i) => tell(ruledWhy[i], `A を ${joinedTo(x, ruledNamed[i])}`, ruledNamed[i], `A を ${joining(x, ruledNamed[i])}`, decided)) : together();
+    const misfits: Told[] = [...dismissed, ...(ruledTold ? indices.filter((i) => !sorted.far.includes(i)).map(told1) : together())];
     const ruledCases = cases.count;
     const names = listed(fittingNames);
+    const grownAll = fitting.map((_, i) => i);
+    // One way is filled, of the blocks the hint tells first.
+    const grownUnchecked = !apart || told !== 3 || sorted.far.length > 0 ? [] : concrete(grownWhy) ? grownAll.filter((i) => unshaped(grownWhy[i])) : grownAll;
+    const grownSorted = grownUnchecked.length > 0 ? sortedJoins(problem, state, fitting.map((x) => ({ anchor: x.cells[0], taken: changes.map((ch) => [ch.index]) })), grownUnchecked) : NONE_SORTED;
+    const grownTo = (among: number[], however = false) =>
+      among.length === 1
+        ? `それを ${fittingNames[among[0]]} ${fitting[among[0]].placed ? "に" : "まで"}${however ? "どうつないでも" : "つなぐと"}`
+        : `それを ${listed(among.map((i) => fittingNames[i]))} ${whichever(among.length, however)}`;
+    const grownFar = (): Told[] => {
+      const { far, nearest } = grownSorted;
+      if (far.length === 0) return [];
+      const { pairs, beside } = nextToFar(far, grownWhy, fittingNames, (cells) => (concrete(grownWhy) ? places.name(cells) : places.nameAside(cells)));
+      return [...pairs, { cased: false, text: tellFarJoins(`${listed(far.map((i) => fittingNames[i]))} `, far.length, fittingNames[nearest], grownSorted, "そのブロックとつなぐと", far.length === 1 ? grownTo(far) : whicheverOf(far.length, "に"), beside) }];
+    };
+    const grownLeft = unsorted(grownAll, grownSorted);
+    const grownDismissed: Told[] = [...grownFar(), ...tellNoneBeside(grownSorted, grownTo)];
     const grown: Told[] =
       told === 4
         ? [tell(grownWhy[0], `? を通らずに A を ${joinedTo(fitting[0], names)}`, names, `? を通らずに A を ${joining(fitting[0], names)}`, ofOne)]
         : told !== 3
           ? []
           : concrete(grownWhy)
-            ? fitting.map((x, i) => tell(grownWhy[i], `それを ${joinedTo(x, fittingNames[i])}`, fittingNames[i], `? に □ を置いて A とつなげ、それを ${joining(x, fittingNames[i])}`, ofOne))
-            : [{ cased: false, text: fitting.length === 1 ? `それを ${listed(fittingNames)} までつないだブロックの${MISFIT}` : `それを ${listed(fittingNames)} ${whichever(fitting.length)}、できるブロックの${MISFIT}` }];
+            ? [...grownDismissed, ...grownLeft.map((i) => tell(grownWhy[i], `それを ${joinedTo(fitting[i], fittingNames[i])}`, fittingNames[i], `? に □ を置いて A とつなげ、それを ${joining(fitting[i], fittingNames[i])}`, ofOne))]
+            : [
+                ...grownDismissed,
+                ...(grownLeft.length === 0
+                  ? []
+                  : [{ cased: false, text: grownLeft.length === 1 ? `それを ${fittingNames[grownLeft[0]]} までつないだブロックの${MISFIT}` : `それを ${listed(grownLeft.map((i) => fittingNames[i]))} ${whichever(grownLeft.length)}、できるブロックの${MISFIT}` }]),
+              ];
     const pointers = pointTo(lookFor, cellHighlights(piece, "focus"), "枠で囲んだブロックが届く矢印のマスそれぞれについて、そこまで広げたブロックの大きさと形を考えてみましょう。");
     const grows = "A はまだ矢印のマスを含まないので、矢印のマスまで広げます。";
     const others = ruled.length > 0 ? "ほかに届く矢印のマス" : "届く矢印のマス";
@@ -1626,11 +1927,15 @@ const fittingAnchor = compiled(
     const guide =
       `まだ矢印のマスを含まないブロック A を${reached ? ` ${reached} ${lettered > 1 ? "のそれぞれ" : ""}` : "矢印のマス"}までつないだとき、できるブロックの大きさや形が同じ矢印の上のほかのブロックと合うか` +
       `${compared.length > 0 ? `、${comparing(compared)}` : ""}確かめて、? がどうなるか考えてみましょう`;
-    return { pointers, reasons, guide, message, ...(places.aside().length > 0 ? { fills: places.aside() } : {}), ...cases.led(places, grows, after, told === 3 ? "? に □ を置いたブロック" : "A ") };
+    const shown = [...places.aside(), ...cellHighlights([...sorted.way, ...grownSorted.way], "way")];
+    return {
+      told: { pointers, reasons, guide, message, ...(shown.length > 0 ? { fills: shown } : {}), ...cases.led(places, grows, after, told === 3 ? "? に □ を置いたブロック" : "A ") },
+      sorted: sortsSome(sorted) || sortsSome(grownSorted) || beside.length > 0,
+    };
   },
 );
 
-const noFit = compiled(
+const noFit = compiledApart(
   {
     id: "evolmino.no-fit",
     name: "どの矢印にもつなげないマス",
@@ -1643,7 +1948,7 @@ const noFit = compiled(
       "ブロックの大きさの限度だけで分かる場合が「大きさが足りず届かないマス」です。",
     difficulty: 6,
   },
-  (problem, { facts: [[beside, count], ...rows], changes }, lookFor, state) => {
+  (problem, { facts: [[beside, count], ...rows], changes }, lookFor, state, apart) => {
     const reached = rows.slice(0, count).map(([placed, ...cells]) => ({ placed: placed === 1, cells }));
     const found = rows.slice(count).map(refusalOf);
     // Each of several cells decided alike is of a block of its own, which no cases of one tell.
@@ -1676,18 +1981,41 @@ const noFit = compiled(
     const joins = beside
       ? "? に □ を置くと、矢印のマスを含むブロック A とつながります"
       : `? に □ を置くと、そのブロックは矢印のマスを含むまで広がるので、${reached.every((x) => x.placed) ? "矢印のマスを含むブロック" : reached.some((x) => x.placed) ? "矢印のマスや、それを含むブロック" : "矢印のマス"} ${listed(names)} ${reached.length === 1 ? "" : reached.length === 2 ? "のどちらか" : "のどれか"}とつながります`;
-    const told = tellable ? reached.map((_, i) => tell(i, made(i))) : [];
-    const why = tellable
-      ? told.map(({ text }) => text).join("。")
-      : beside
-        ? `そうしてできるブロックは、${MISFIT}`
-        : `しかし、${reached.length === 1 ? `${names[0]} とつなぐと` : `${reached.length === 2 ? "どちら" : "どれ"}とつないでも`}、できるブロックの${MISFIT}`;
+    const all = reached.map((_, i) => i);
+    const unchecked = !apart ? [] : tellable ? all.filter((i) => !besides[i] && unshaped(refusals[i])) : all;
+    const sorted = unchecked.length > 0 ? sortedJoins(problem, state, reached.map((x) => ({ anchor: x.cells[0], taken: changes.map((ch) => [ch.index]) })), unchecked) : NONE_SORTED;
+    const left = unsorted(all, sorted);
+    const joinedAll = (among: number[], however = false) =>
+      beside
+        ? `そうすると${however ? "、どう広がっても" : ""}`
+        : among.length === 1
+          ? `${names[among[0]]} と${however ? "どうつないでも" : "つなぐと"}`
+          : among.length === reached.length
+            ? whicheverOf(among.length, "と", however)
+            : `${listed(among.map((i) => names[i]))} の${whicheverOf(among.length, "と", however)}`;
+    const farTold = (): Told[] => {
+      const { far, nearest } = sorted;
+      if (far.length === 0) return [];
+      const { pairs, beside: next } = nextToFar(far, refusals, names, (cells) => (tellable ? places.name(cells) : places.nameAside(cells)));
+      const from = changes.length === 1 ? "? とつなぐと" : "? のどのマスとつないでも";
+      return [...pairs, { cased: false, text: tellFarJoins(`${listed(far.map((i) => names[i]))} `, far.length, names[nearest], sorted, from, far.length === 1 ? joinedAll(far) : whicheverOf(far.length, "と"), next) }];
+    };
+    const dismissed: Told[] = [...farTold(), ...tellNoneBeside(sorted, joinedAll)];
+    const told = tellable ? [...dismissed, ...left.map((i) => tell(i, made(i)))] : dismissed;
+    const misfit = beside
+      ? `そうしてできるブロックは、${MISFIT}`
+      : left.length === reached.length
+        ? `しかし、${reached.length === 1 ? `${names[0]} とつなぐと` : `${reached.length === 2 ? "どちら" : "どれ"}とつないでも`}、できるブロックの${MISFIT}`
+        : `${joinedAll(left)}、できるブロックの${MISFIT}`;
+    const untold = [...dismissed.map(({ text }, i) => (i === 0 && !beside ? `しかし、${text}` : text)), ...(left.length > 0 ? [misfit] : [])];
+    const why = tellable ? told.map(({ text }) => text).join("。") : untold.join("。");
     const fills = tellable ? comparedFills(refusals, (i) => [...(changes.length === 1 ? [changes[0].index] : []), ...reached[i].cells]) : [];
+    const shown = [...places.aside(), ...cellHighlights(sorted.way, "way")];
     const reasons = [...fills, ...places.highlights()];
     const compared = [...new Set(places.highlights().map((h) => h.label!))].slice(names.length);
     const direct = uncased(told);
     const joinsNone = reached.length === 1 ? "ません" : `ないので、? に □ を置くと、${listed(names)} の${reached.length === 2 ? "どちら" : "どれ"}ともつなげません`;
-    return {
+    const explained: Explained = {
       pointers: pointTo(
         lookFor,
         cellHighlights(cells, "focus"),
@@ -1696,8 +2024,10 @@ const noFit = compiled(
       reasons,
       guide: `${joins}。そうしてできるブロックの大きさや形を、${comparing(compared)}、同じ矢印の上のほかのブロックと合うか考えてみましょう`,
       message: `${joins}。${why}${fills.length > 0 ? `。${FILLS}` : ""}`,
+      ...(shown.length > 0 ? { fills: shown } : {}),
       ...cases.led(places, `${joins}。`, `${direct}${cases.ruledOut(direct !== "")}${joinsNone}`, "? に □ を置いたブロック"),
     };
+    return { told: explained, sorted: sortsSome(sorted) };
   },
 );
 

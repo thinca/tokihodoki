@@ -96,6 +96,17 @@ The reason a hint gives must be true as stated, not just lead to the right concl
   Reasons too many to tell one by one are told together, those of a kind in one sentence that names what each place is compared with.
   Bad: 「B、C、D、E、F、G と H までつなぐと、できるブロックの大きさや形が、同じ矢印の上のほかのブロックと合わなくなります」, which leaves the player to find the other block for each of the seven.
   Instead: 「B と C、D と E、F と G、H と I は、それぞれ同じ矢印の上で前後に続きます。A を B、C、D、E、F、G、I のどれにつないでも、できるブロックは、前後に続く相手と 1 マス違いの同じ形にできません」.
+  Places a player sets aside at a glance are told together by what makes them do so, with what holds of them told as such and not as following from it: far apart is no proof.
+  Bad: 「A を F と G のどちらにつないでも、できるブロックは、前後に続く相手と 1 マス違いの同じ形にできません」 of blocks ten cells away, which sends the player to check shapes they would never try.
+  Bad: 「F と G は遠いので、つなげません」, as a block that far may well fit.
+  Instead, fill a shortest way to the nearest of them and count it, then tell what a block that large asks of its arrow and that nothing gives it: 「B、C、F、G、I は、A とつなぐと、いちばん近い I でも、薄い黄色で示したように、すでにある □ も含めて少なくとも 6 マス増えます。どれにつないでも、前後に続く相手にも、それに合わせた大きさと形が要りますが、合うものはありません」.
+  A block counts as far from `FAR_JOIN` cells more than the two it joins, the squares it takes in on the way among them.
+  The count is told as what the block grows by, and the squares among them as on the board already, where there are any.
+  Bad: 「最短であと 6 マスが必要です」 of a way that takes in two squares, which reads as six cells to place.
+  A block that the blocks which might go right beside it rule out without their shapes is told by that, however near, in as few words as are true of what was checked: 「A を B までどうつないでも、できるブロックは同じ矢印でほかに □ を置けるマスすべてに接するので、前後に続くブロックを置けません」, or 「A を B までどうつないでも、同じ矢印でほかに □ を置けるマスは、できるブロックに接するか、□ を置いても 1 マス違いの大きさのブロックにならないので、前後に続くブロックを置けません」.
+  Bad: 「できるブロックは、つなぎ方によらず、同じ矢印の上でそのすぐ前やすぐ後に置けるブロックのどれともつながってしまうので、前後に続くブロックがなくなります」, which takes three turns to say that it touches them.
+  Where a block on the arrow lies among them, the cells past it are not looked at, and the hint speaks of 「そのすぐ前やすぐ後に来るブロックや □ を置けるマス」 and not of every cell of the arrow.
+  A few such are told one by one with their sizes: 「A を C までつないだブロックは 6〜9 マスです。しかし、□ を置くとそのブロックとつながるマスには、別のブロックを置けません。矢印のマス B と D に □ を置いても、その大きさのブロックにはなりません」.
 - A step concluded from assuming further inside an assumption tells the rule that further assumption breaks, and where.
   Bad: 「A をさらに「□」と仮定すると、すぐに矛盾が見つかるので、…」 with no word of the contradiction.
 
@@ -163,6 +174,9 @@ The reason a hint gives must be true as stated, not just lead to the right concl
   - Decide every cell a room settles the same way in both ways the hint compares, and the cells beside both ends of a room when both ends stand alike.
 - Leave out what another clue or an easier technique decides, even if right after.
   - A cell that is white because its room's number is reached is not decided by 「黒マスのとなりは白」 of a black cell next to it.
+- A message that tells what differs from board to board where the reasoning does not, as how many cells apart two blocks lie, gives what it reads as without that (`alike`).
+  Steps of an assumption are found again on boards without the steps left out, and those reading alike are told as one.
+  Bad: two cells that no arrow cell takes, told in two steps because one lies 5 cells from the nearest block and the other 6.
 
 ### Tell a step that repeats once
 
