@@ -2,7 +2,7 @@ import { Grid } from "../../core/grid.ts";
 import { compiledTechnique, reasonsOf, type RawDeduction } from "../../core/native.ts";
 import type { BoardState, Deduction, Highlight, Side, Technique, TechniqueExample } from "../../core/types.ts";
 import { HashiEngine } from "../../native/tokihodoki_engine.js";
-import { cellHighlights, labeled, pointTo } from "../common.ts";
+import { cellHighlights, labeled, listed, pointTo } from "../common.ts";
 import { BRIDGE, UNKNOWN, clueOf, createHashiProblem, drawn, drawnAt, engineOf, firstOf, linkOf, secondOf, type HashiProblem } from "./model.ts";
 
 type HashiTechnique = Technique<HashiProblem>;
@@ -304,8 +304,8 @@ const countApart = compiled(
           ? `A の ? には${bridgeCount(needs.get(raw.facts[0][1]) ?? need)}、${farLabel} の ? には${bridgeCount([...farNeeds][0])}の橋が必要です`
           : "? にはそれぞれ数字に足りない分の橋が必要です";
     const group = single
-      ? `${closedLabels.length === 1 ? "A と " : "A、"}${closedLabels.join(" と ")} の島`
-      : `A と、${closedLabels.join(" と ")} のうちそれでつながる島`;
+      ? `${listed(["A", ...closedLabels])} の島`
+      : `A と、${listed(closedLabels)} のうちそれでつながる島`;
     const fromOthersOfBoth = farOthers.every((o) => o === others)
       ? `${both}に、それぞれ ? 以外の方向からかけられる橋は多くても ${others} 本なので`
       : far.length === 1 && farOthers.length === 1

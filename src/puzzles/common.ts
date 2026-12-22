@@ -29,6 +29,14 @@ export function cellHighlights(cells: Iterable<number>, role: Highlight["role"])
   return [...cells].map((index) => ({ kind: "cell", index, role }));
 }
 
+/**
+ * The names in a row, as 「A と B」 and 「A、B、C」. と before the last of three or more alone
+ * would set it apart from the others, as 「A、B と C」 reads as A and B on one side and C on the other.
+ */
+export function listed(names: string[], separator = "、"): string {
+  return names.length === 2 ? names.join(" と ") : names.join(separator);
+}
+
 /** Names the highlights on the board, so that the message can refer to them. */
 export function labeled(label: string, highlights: Highlight[]): Highlight[] {
   return highlights.map((h) => ({ ...h, label }));

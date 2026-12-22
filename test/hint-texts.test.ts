@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FEW_WAYS } from "../src/puzzles/common.ts";
+import { FEW_WAYS, listed } from "../src/puzzles/common.ts";
 import { puzzles } from "../src/puzzles/registry.ts";
 import { explainDeduction } from "../src/core/hint-presenter.ts";
 import { needlessStep } from "../scripts/check-hints.ts";
@@ -85,5 +85,14 @@ describe.each(puzzles)("$name techniques", (def) => {
 
   it("words its descriptions as docs/hint-guidelines.md asks", () => {
     expect(def.techniques.flatMap((t) => [t.lookFor, t.description].flatMap((text) => wordingProblems(text, FEW_WAYS)))).toEqual([]);
+  });
+});
+
+describe("names in a row", () => {
+  it("are joined by と only where they are two, as と before the last of more sets it apart from the others", () => {
+    expect([["A"], ["A", "B"], ["A", "B", "C"], ["A", "B", "C", "D"]].map((names) => listed(names))).toEqual(["A", "A と B", "A、B、C", "A、B、C、D"]);
+    expect(listed(["?", "A", "B"], "・")).toBe("?・A・B");
+    expect(wordingProblems("B、C と D までつなぐと、合わなくなります。", FEW_WAYS)).toHaveLength(1);
+    expect(wordingProblems("B、C、D のどれにつないでも、合わなくなります。B と C、D と E は続きます。", FEW_WAYS)).toEqual([]);
   });
 });

@@ -176,7 +176,7 @@ describe("evolmino rules", () => {
   it("names the blocks of an arrow that no reason is told of", () => {
     const { problem } = evolminoExample(["o.o.o", ".....", ".....", ".....", "....."], ROW, []);
     expect(tellArrow(problem, [[5, 0], [0], [2], [4]])).toEqual({
-      message: "矢印の上のブロック A、B と C の間やその前後に □ をどう置いても、前のブロックに □ を 1 つ加えた形で続くように並べられません。",
+      message: "矢印の上のブロック A、B、C の間やその前後に □ をどう置いても、前のブロックに □ を 1 つ加えた形で続くように並べられません。",
       highlights: [0, 2, 4].map((index, i) => ({ kind: "cell", index, role: "error", label: "ABC"[i] })),
     });
   });

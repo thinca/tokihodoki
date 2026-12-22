@@ -181,6 +181,9 @@ The reason a hint gives must be true as stated, not just lead to the right concl
 ### Wording
 
 - Write full sentences in the polite form (です／ます), in the same voice across puzzles.
+- List two names as 「A と B」 and more as 「A、B、C」 (`listed` in `src/puzzles/common.ts`).
+  Bad: 「B、C と D」, which reads as B and C on one side and D on the other.
+  Tell that something holds of any of them as such: 「B、C、D のどれにつないでも」, not 「B、C、D までつなぐと」.
 - Use Nikoli's terms, or the names commonly used among solvers when Nikoli has none.
 - Link the explanation a name and idea come from (`source`). Mark links that download a file, such as （PDF）.
 - Tell a technique that is a case of a more general one as such (`principles`), and name the case in the general one's description.

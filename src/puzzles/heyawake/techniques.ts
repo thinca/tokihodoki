@@ -2,7 +2,7 @@ import { Grid } from "../../core/grid.ts";
 import { compiledTechnique, type RawDeduction } from "../../core/native.ts";
 import type { BoardState, Change, ContradictionCase, Deduction, Highlight, Side, Technique, TechniqueExample, TechniqueSource } from "../../core/types.ts";
 import { HeyawakeEngine } from "../../native/tokihodoki_engine.js";
-import { cellHighlights, labeled, pointTo } from "../common.ts";
+import { cellHighlights, labeled, listed, pointTo } from "../common.ts";
 import { BLACK, UNKNOWN, WHITE, createHeyawakeProblem, engineOf, type HeyawakeProblem } from "./model.ts";
 
 type HeyawakeTechnique = Technique<HeyawakeProblem>;
@@ -460,7 +460,7 @@ function shutIn([[border], whites, walls]: number[][], around: [string, number[]
     ? labels.length > 0
       ? ` ${labels.join("・")} ${border === 2 ? "や" : "と"}盤面の端`
       : "盤面の端"
-    : ` ${labels.length > 1 ? `${labels.slice(0, -1).join("・")} と ${labels[labels.length - 1]}` : labels[0]} `;
+    : ` ${listed(labels, "・")} `;
   return {
     words: `白マス ${white} が${by}に囲まれて分断される`,
     highlights: [...labeled(white, cellHighlights(whites, "reason")), ...labeled(wall, cellHighlights(others, "reason"))],

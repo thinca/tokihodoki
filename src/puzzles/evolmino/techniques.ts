@@ -3,7 +3,7 @@ import { lettersAsRead } from "../../core/hint-presenter.ts";
 import { boardOf, compiledTechnique, type RawDeduction } from "../../core/native.ts";
 import { EvolminoEngine } from "../../native/tokihodoki_engine.js";
 import type { BoardState, Contradiction, ContradictionCase, Deduction, Highlight, Side, Technique, TechniqueExample } from "../../core/types.ts";
-import { FEW_WAYS, cellHighlights, labeled, pointTo } from "../common.ts";
+import { FEW_WAYS, cellHighlights, labeled, listed, pointTo } from "../common.ts";
 import { EMPTY, SQUARE, UNKNOWN, createEvolminoProblem, engineOf, type EvolminoProblem } from "./model.ts";
 
 type EvolminoTechnique = Technique<EvolminoProblem>;
@@ -1086,11 +1086,6 @@ function comparedFills(refusals: Refusal[], made: (i: number) => number[]): Dedu
   return [...cellHighlights(room, "room"), ...cellHighlights(numbers[0] ? made(first) : other, "shape")];
 }
 
-/** The names in a row, as 「B、C と D」. */
-function listed(names: string[]): string {
-  return names.length > 1 ? `${names.slice(0, -1).join("、")} と ${names.at(-1)}` : names[0];
-}
-
 /** What a guide asks to compare the block made with: the places its reasons name beyond the blocks it may join. */
 function comparing(names: string[]): string {
   return names.length > 0 ? `矢印の上のブロックやその広がれるマス（${names.join("、")}）と比べて` : "広がれるマスの数と比べて";
@@ -1502,6 +1497,7 @@ const fittingAnchor = compiled(
     });
     const ruledNamed = ruledNames.filter((name) => name !== null);
     const ruledList = ruledNamed.length < ruled.length ? `${ruledNamed.length > 0 ? `${listed(ruledNamed)} や、` : ""}? のうち A から届く矢印のマス` : `${listed(ruledNamed)} `;
+    const whichever = (count: number) => (count === 2 ? "のどちらにつないでも" : "のどれにつないでも");
     const joinedTo = (x: { placed: boolean }, name: string) => `${name} ${x.placed ? "につないだ" : "までつないだ"}ブロック`;
     const joining = (x: { placed: boolean }, name: string) => `${name} ${x.placed ? "に" : "まで"}つなぐとき`;
     const cases = new ReasonCases();
@@ -1524,7 +1520,7 @@ const fittingAnchor = compiled(
         : grownFound.map((refusal, i) => (told === 4 ? toldRefusal(problem, state, refusal, fitting[i].cells[0], piece, target) : toldRefusal(problem, state, refusal, fitting[i].cells[0], [target])));
     const misfits: Told[] = ruledTold
       ? ruled.map((x, i) => tell(ruledWhy[i], `A を ${joinedTo(x, ruledNamed[i])}`, ruledNamed[i], `A を ${joining(x, ruledNamed[i])}`, decided))
-      : [{ cased: false, text: `${ruledList}までつなぐと、できるブロックの${MISFIT}` }];
+      : [{ cased: false, text: ruled.length === 1 ? `${ruledList}までつなぐと、できるブロックの${MISFIT}` : `${ruledList}${whichever(ruled.length)}、できるブロックの${MISFIT}` }];
     const ruledCases = cases.count;
     const names = listed(fittingNames);
     const grown: Told[] =
@@ -1534,7 +1530,7 @@ const fittingAnchor = compiled(
           ? []
           : concrete(grownWhy)
             ? fitting.map((x, i) => tell(grownWhy[i], `それを ${joinedTo(x, fittingNames[i])}`, fittingNames[i], `? に □ を置いて A とつなげ、それを ${joining(x, fittingNames[i])}`, ofOne))
-            : [{ cased: false, text: `それを ${listed(fittingNames)} までつないだブロックの${MISFIT}` }];
+            : [{ cased: false, text: fitting.length === 1 ? `それを ${listed(fittingNames)} までつないだブロックの${MISFIT}` : `それを ${listed(fittingNames)} ${whichever(fitting.length)}、できるブロックの${MISFIT}` }];
     const pointers = pointTo(lookFor, cellHighlights(piece, "focus"), "枠で囲んだブロックが届く矢印のマスそれぞれについて、そこまで広げたブロックの大きさと形を考えてみましょう。");
     const grows = "A はまだ矢印のマスを含まないので、矢印のマスまで広げます。";
     const others = ruled.length > 0 ? "ほかに届く矢印のマス" : "届く矢印のマス";
@@ -1582,7 +1578,7 @@ const fittingAnchor = compiled(
     const reached = listed(labels.slice(1, 1 + lettered));
     const compared = labels.slice(1 + lettered);
     const guide =
-      `まだ矢印のマスを含まないブロック A を${reached ? ` ${reached} ` : "矢印のマス"}までつないだとき、できるブロックの大きさや形が同じ矢印の上のほかのブロックと合うか` +
+      `まだ矢印のマスを含まないブロック A を${reached ? ` ${reached} ${lettered > 1 ? "のそれぞれ" : ""}` : "矢印のマス"}までつないだとき、できるブロックの大きさや形が同じ矢印の上のほかのブロックと合うか` +
       `${compared.length > 0 ? `、${comparing(compared)}` : ""}確かめて、? がどうなるか考えてみましょう`;
     return { pointers, reasons, guide, message, ...cases.led(places, grows, after, told === 3 ? "? に □ を置いたブロック" : "A ") };
   },

@@ -155,7 +155,7 @@ it("tells the most the other links of an island can take and what the link needs
   if (hint.type !== "deduction") throw new Error(hint.type);
   expect(hint.deduction.techniqueId).toBe("hashi.count-apart");
   expect(hint.deduction.message).toBe(
-    "B に 2 本の橋をかけると、A、C と D の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、B には多くても 1 本しかかけられません。そのため、A の 2 に ? 以外の方向からかけられる橋は多くても 1 本、D の 3 には多くても 2 本なので、? にはそれぞれ少なくとも 1 本の橋が必要です",
+    "B に 2 本の橋をかけると、A、C、D の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、B には多くても 1 本しかかけられません。そのため、A の 2 に ? 以外の方向からかけられる橋は多くても 1 本、D の 3 には多くても 2 本なので、? にはそれぞれ少なくとも 1 本の橋が必要です",
   );
 });
 
@@ -181,7 +181,7 @@ it("decides by counting apart what the same caps give at the other end of the ca
   const capped = decided("hashikake/10/10/g2i3h3r3g1w3i5h5g2k2j1g1r4g4g4h4g3g1j1g2g2g2g#1BW_zKZU6AQt9e5YQL1");
   expect(capped.links).toEqual(["r1c2-r1c6", "r3c2-r5c2"]);
   expect(capped.guide).toBe(
-    "B に何本かけると、A、C と D の島が孤立してしまうか考えて、A の 2 と D の 3 に、それぞれ ? 以外の方向から何本の橋をかけられるか数えてみましょう",
+    "B に何本かけると、A、C、D の島が孤立してしまうか考えて、A の 2 と D の 3 に、それぞれ ? 以外の方向から何本の橋をかけられるか数えてみましょう",
   );
   expect(decided("hashikake/10/10/g2i3h3r3g1w3i5h5g2k2j1g1r4g4g4h4g3g1j1g2g2g2g#1eZ71Jmc6q9-xDkGZ5").links).toEqual(["r5c6-r9c6", "r7c4-r9c4"]);
 });
@@ -193,7 +193,7 @@ it("labels the whole group a link counting apart would close off, not only its t
   if (hint.type !== "deduction") throw new Error(hint.type);
   expect(hint.deduction.techniqueId).toBe("hashi.count-apart");
   expect(hint.deduction.message).toBe(
-    "B にはすでに 1 本かかっていて、2 本目をかけると、A、C と D の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、B にはこれ以上かけられません。そのため、A の 4 と D の 2 は、どちらも ? 以外の方向にかけられる橋がすでにすべてかかっているので、? にはそれぞれ 1 本の橋が必要です",
+    "B にはすでに 1 本かかっていて、2 本目をかけると、A、C、D の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、B にはこれ以上かけられません。そのため、A の 4 と D の 2 は、どちらも ? 以外の方向にかけられる橋がすでにすべてかかっているので、? にはそれぞれ 1 本の橋が必要です",
   );
   const at = (label: string) =>
     hint.deduction.reasons
@@ -213,7 +213,7 @@ it("labels the other end of the capped link apart from the islands bridges join,
   if (hint.type !== "deduction") throw new Error(hint.type);
   expect(hint.deduction.techniqueId).toBe("hashi.count-apart");
   expect(hint.deduction.guide).toBe(
-    "B に何本かけると、A、C と D の島が孤立してしまうか考えて、A の 2 と D の 4 に、それぞれ ? 以外の方向から何本の橋をかけられるか数えてみましょう",
+    "B に何本かけると、A、C、D の島が孤立してしまうか考えて、A の 2 と D の 4 に、それぞれ ? 以外の方向から何本の橋をかけられるか数えてみましょう",
   );
   const at = (label: string) =>
     hint.deduction.reasons
@@ -406,7 +406,7 @@ it("tells a capped link that already has its bridges as taking no more, and link
   if (hint.type !== "deduction") throw new Error(hint.type);
   expect(hint.deduction.techniqueId).toBe("hashi.count-apart");
   expect(hint.deduction.message).toBe(
-    "B にはすでに 1 本かかっていて、2 本目をかけると、A、C と D の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、B にはこれ以上かけられません。そのため、A の 4 と D の 2 は、どちらも ? 以外の方向にかけられる橋がすでにすべてかかっているので、? にはそれぞれ 1 本の橋が必要です",
+    "B にはすでに 1 本かかっていて、2 本目をかけると、A、C、D の島の数字がどれも満たされて、そのまとまりが孤立してしまうので、B にはこれ以上かけられません。そのため、A の 4 と D の 2 は、どちらも ? 以外の方向にかけられる橋がすでにすべてかかっているので、? にはそれぞれ 1 本の橋が必要です",
   );
 });
 
