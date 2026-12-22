@@ -106,7 +106,18 @@ The reason a hint gives must be true as stated, not just lead to the right concl
   A block that the blocks which might go right beside it rule out without their shapes is told by that, however near, in as few words as are true of what was checked: 「A を B までどうつないでも、できるブロックは同じ矢印でほかに □ を置けるマスすべてに接するので、前後に続くブロックを置けません」, or 「A を B までどうつないでも、同じ矢印でほかに □ を置けるマスは、できるブロックに接するか、□ を置いても 1 マス違いの大きさのブロックにならないので、前後に続くブロックを置けません」.
   Bad: 「できるブロックは、つなぎ方によらず、同じ矢印の上でそのすぐ前やすぐ後に置けるブロックのどれともつながってしまうので、前後に続くブロックがなくなります」, which takes three turns to say that it touches them.
   Where a block on the arrow lies among them, the cells past it are not looked at, and the hint speaks of 「そのすぐ前やすぐ後に来るブロックや □ を置けるマス」 and not of every cell of the arrow.
-  A few such are told one by one with their sizes: 「A を C までつないだブロックは 6〜9 マスです。しかし、□ を置くとそのブロックとつながるマスには、別のブロックを置けません。矢印のマス B と D に □ を置いても、その大きさのブロックにはなりません」.
+  A few such are told one by one with their sizes, each in a sentence: 「A を C までつないだブロックは 6〜9 マスですが、□ を置くとそのブロックとつながるマスには、別のブロックを置けず、矢印のマス B と D に □ を置いても、1 マス違いの大きさのブロックにはなりません」.
+  A block near enough to try that no one reason is told of is told by a count where one tells of it (`Counts`): how many cells it has, or how many rows or columns it spans, or cells it has on end, against those the block right beside it may spread over.
+  It takes a sentence or two of the hint's own text, with no fills and no cases: 「A を F までつなぐと、できるブロックは少なくとも横に 3 マス分の幅があります。前後に続くブロックを置ける矢印のマスは、それより後にある C と D だけですが、どちらに置いても横に 2 マス分までしか広がれません」, or of a block on the arrow 「A を C までつないだブロックは、□ を 1 つ除いても縦に 4 マス分の高さがありますが、矢印ですぐ前のブロック B は縦に 3 マス分までしか広がれません」.
+  The cells that touch the block made or go with it by no size are spoken of only as not among those that may hold the block beside it, and the side is told, as the later block holds the shape of the earlier.
+  The cells it names are drawn with the message alone, so that the hint rests on the same reasons with or without them.
+  Bad: laying the block made over the block beside it in each place it might lie, one case a place, which takes some twenty lines a block and three fills over one another. A block that only this tells of keeps the bare claim.
+  Blocks whose reasons are alike but for a count are told together, by the count that holds of all.
+  Bad: 「A を D までつないだブロックは 5 マス以上になるので、矢印でそれより後にあるブロック E は、6 マス以上になるはずです。しかし、E は広がっても 4 マスまでです。A を F までつないだブロックは 4 マス以上になるので、…」 for five blocks.
+  Instead: 「A を D、F、G、H、I のどれにつないでも、できるブロックは 4 マス以上になるので、矢印でそれより後にあるブロック E は、5 マス以上になるはずです。しかし、E は広がっても 4 マスまでです」.
+  A rule of the puzzle that such a reason rests on is told where the technique is described, not with each reason.
+  Bad: 「矢印の上にはブロックが 2 つ以上あり、続くブロックは 1 マスずつ大きくなるので、どのブロックにも、すぐ前に 1 マス小さいブロックか、すぐ後に 1 マス大きいブロックが必要です。A を C までつないだブロックは 6〜9 マスです。…」 in a hint that goes on to three more blocks.
+  A contradiction, which names no technique, tells the rule once.
 - A step concluded from assuming further inside an assumption tells the rule that further assumption breaks, and where.
   Bad: 「A をさらに「□」と仮定すると、すぐに矛盾が見つかるので、…」 with no word of the contradiction.
 

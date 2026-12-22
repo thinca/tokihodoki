@@ -12,6 +12,30 @@ import { stackedLabels } from "./hint-views.ts";
 /** The arrow along the middle row of a 5×5 board, from left to right. */
 const ROW: [number, number][][] = [[[2, 0], [2, 1], [2, 2], [2, 3], [2, 4]]];
 
+/** A block in the third column that reaches the arrow down the first: joined to either of its first two cells, it is wider than the block of the last may be. */
+const SPANNED = ["......", "..x...", "..o.o.", "..x..o", "..x.o.", "..#..."];
+
+/**
+ * The cells the block of an arrow cell may spread over beside a block made of the cells given:
+ * those it reaches without passing an arrow, a cell marked empty, or a cell of that block or next to one.
+ */
+function roomBeside(problem: ReturnType<typeof evolminoExample>["problem"], state: ReturnType<typeof evolminoExample>["state"], cell: number, made: number[]): number[] {
+  const { grid } = problem;
+  const beside = (c: number) => {
+    const { r, c: k } = grid.cellPosition(c);
+    return [[r - 1, k], [r + 1, k], [r, k - 1], [r, k + 1]].filter(([y, x]) => y >= 0 && y < grid.rows && x >= 0 && x < grid.cols).map(([y, x]) => grid.cell(y, x));
+  };
+  const kept = new Set([...made, ...made.flatMap(beside)]);
+  const room = [cell];
+  for (const at of room) {
+    for (const next of beside(at)) {
+      if (room.includes(next) || kept.has(next) || state.cells[next] === EMPTY || problem.arrowOf[next] >= 0) continue;
+      room.push(next);
+    }
+  }
+  return room;
+}
+
 /** The board with what the technique decides: "o" a square, "x" empty. */
 function deduce(id: string, rows: string[], arrows: [number, number][][]): string[] {
   const { problem, state } = evolminoExample(rows, arrows, []);
@@ -666,11 +690,72 @@ describe("evolmino hints", () => {
     expect(deduction.message).toBe(
       "A はまだ矢印のマスを含まないので、矢印のマスまで広げます。B は、A とつなぐと、薄い黄色で示したように、少なくとも 6 マス増えます。" +
         "A を B までつなぐと、同じ矢印の上で前後に並ぶブロックにも、それに合わせた大きさと形が要りますが、合うものはありません。" +
-        "矢印の上にはブロックが 2 つ以上あり、続くブロックは 1 マスずつ大きくなるので、どのブロックにも、すぐ前に 1 マス小さいブロックか、すぐ後に 1 マス大きいブロックが必要です。" +
-        "A を C までつないだブロックは 6〜9 マスです。しかし、□ を置くとそのブロックとつながるマスには、別のブロックを置けません。矢印のマス B と D に □ を置いても、その大きさのブロックにはなりません。" +
+        "A を C までつないだブロックは 6〜9 マスですが、□ を置くとそのブロックとつながるマスには、別のブロックを置けず、矢印のマス B と D に □ を置いても、1 マス違いの大きさのブロックにはなりません。" +
         "ほかに届く矢印のマスは D と E だけで、どちらにつなぐにも ? を通るしかありません",
     );
     expect(deduction.reasons.flatMap((h) => (h.label ? [`${h.label}${h.index}`] : [])).join(" ")).toBe("A19 E4 D6 B0 C2");
     expect(deduction.fills!.map((h) => `${h.role}${h.label ?? ""}${h.index}`).join(" ")).toBe("way7 way8 way9 way10 way11 way12");
+    // That a block has one right beside it, a cell smaller or larger, is told where the technique is described.
+    expect(evolminoTechniques.find((t) => t.id === "evolmino.fitting-anchor")!.description).toContain("どのブロックにも、すぐ前に 1 マス小さいブロックか、すぐ後に 1 マス大きいブロックが必要です。");
+  });
+
+  it("tell blocks near to join by the columns they span, against those the one cell that might hold the block after them spreads over", () => {
+    const { problem, state } = evolminoExample(SPANNED, [[[0, 0], [1, 0], [2, 0], [3, 0]]], []);
+    const [deduction] = [...evolminoTechniques.find((t) => t.id === "evolmino.fitting-anchor")!.find(problem, state)];
+    expect(deduction.message).toBe(
+      "A はまだ矢印のマスを含まないので、矢印のマスまで広げます。" +
+        "A を B と C のどちらにつないでも、できるブロックは少なくとも横に 3 マス分の幅があります。" +
+        "前後に続くブロックを置ける矢印のマスは、それより後にある D だけですが、そこに置いても横に 2 マス分までしか広がれません。" +
+        "ほかに届く矢印のマスは D と E だけで、どちらにつなぐにも ? を通るしかありません",
+    );
+    expect(deduction.reasonCases).toBeUndefined();
+    expect(deduction.reasons.some((h) => h.role === "room" || h.role === "shape")).toBe(false);
+    // Counted on the board: A in the third column with B or C in the first spans three, and joined to either it leaves the block of D the first two columns below it.
+    const at = (r: number, c: number) => problem.grid.cell(r, c);
+    const columns = (cells: number[]) => new Set(cells.map((cell) => problem.grid.cellPosition(cell).c)).size;
+    for (const joined of [at(0, 0), at(1, 0)]) {
+      const made = [at(2, 2), joined];
+      expect(columns([...made, at(joined === at(0, 0) ? 0 : 1, 1)])).toBe(3);
+      expect(columns(roomBeside(problem, state, at(3, 0), made))).toBe(2);
+    }
+  });
+
+  it("tell a block near to join by the columns it spans less a square, against those the cell that might hold the block before it spreads over", () => {
+    const { problem, state } = evolminoExample(["..x...", ".....o", "...o#o", "..x...", "...x..", "....xo"], [[[3, 5], [3, 4], [3, 3], [3, 2], [3, 1], [3, 0]], [[1, 1], [1, 2], [1, 3]]], []);
+    const deduction = [...evolminoTechniques.find((t) => t.id === "evolmino.fitting-anchor")!.find(problem, state)].find((d) => d.message.includes("□ を 1 つ除いても"))!;
+    expect(deduction.message).toBe(
+      "A はまだ矢印のマスを含まないので、矢印のマスまで広げます。" +
+        "A を B までつなぐと、できるブロックは、□ を 1 つ除いても横に 3 マス分の幅があります。" +
+        "前後に続くブロックを置ける矢印のマスは、それより前にある C だけですが、そこに置いても横に 2 マス分までしか広がれません。" +
+        "ほかに届く矢印のマスは ? だけです",
+    );
+    // The cell before is named with the message alone, as a reason more would change which hint follows a move.
+    expect(deduction.reasons.flatMap((h) => (h.label ? [`${h.label}${h.index}`] : [])).join(" ")).toBe("A11 A17 B9");
+    expect(deduction.fills!.map((h) => `${h.role}${h.label ?? ""}${h.index}`).join(" ")).toBe("reasonC7");
+    // Counted on the board: A in the last column joined to B in the fourth passes the fifth, so that it spans three whichever square is taken away.
+    const at = (r: number, c: number) => problem.grid.cell(r, c);
+    const columns = (cells: number[]) => new Set(cells.map((cell) => problem.grid.cellPosition(cell).c)).size;
+    expect(columns(roomBeside(problem, state, at(1, 1), [at(1, 5), at(2, 5), at(1, 3), at(2, 3)]))).toBe(2);
+  });
+
+  it("tell a block near to join by the rows it spans less a square, against those the block right before it spreads over", () => {
+    const { problem, state } = evolminoExample([".xoo..", ".....x", "..x..x", ".o.o..", ".x....", ".oo.o."], [[[5, 2], [4, 2], [3, 2], [2, 2], [1, 2]]], []);
+    const deduction = [...evolminoTechniques.find((t) => t.id === "evolmino.fitting-anchor")!.find(problem, state)].find((d) => d.message.includes("すぐ前のブロック"))!;
+    expect(deduction.message).toBe(
+      "A はまだ矢印のマスを含まないので、矢印のマスまで広げます。" +
+        "A を B にどうつないでも、できるブロックは同じ矢印でほかに □ を置けるマスすべてに接するので、前後に続くブロックを置けません。" +
+        "A を C までつないだブロックは、□ を 1 つ除いても縦に 4 マス分の高さがありますが、矢印ですぐ前のブロック B は縦に 3 マス分までしか広がれません。" +
+        "ほかに届く矢印のマスは ? だけです",
+    );
+  });
+
+  it("tell the blocks whose reasons are alike but for a count together, by the count that holds of all", () => {
+    const { problem, state } = evolminoExample([".x..#.", ".x.o..", ".o....", "......", "xx...x", "..ox.."], [[[0, 2], [1, 2], [2, 2], [3, 2], [4, 2], [5, 2]]], []);
+    const deduction = [...evolminoTechniques.find((t) => t.id === "evolmino.fitting-anchor")!.find(problem, state)].find((d) => d.message.includes("どれにつないでも"))!;
+    expect(deduction.message).toBe(
+      "A はまだ矢印のマスを含まないので、矢印のマスまで広げます。" +
+        "A を B、C、D のどれにつないでも、できるブロックは 3 マス以上になるので、矢印でそれより後にあるブロック E は、4 マス以上になるはずです。しかし、E は広がっても 3 マスまでです。" +
+        "ほかに届く矢印のマスは ? だけです",
+    );
   });
 });
