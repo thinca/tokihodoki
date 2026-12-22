@@ -20,10 +20,12 @@ export function drawHighlights(svg: SvgBuilder, geometry: BoardGeometry, highlig
   if (focus.length > 0) drawFocusFrame(svg, geometry, focus);
   const labels: [Highlight, string][] = [];
   svg.group("highlight-marks", () => {
-    for (const cells of cellGroups(grid, marks)) {
+    const groups = cellGroups(grid, marks);
+    const lettered = letteredGroups(groups);
+    for (const cells of groups) {
       drawOutline(svg, grid, cells.map((h) => h.index));
       const label = cells.find((h) => h.label)?.label;
-      if (label) labels.push([labelPlace(cells, highlights), label]);
+      if (label && lettered.has(cells)) labels.push([labelPlace(cells, highlights), label]);
     }
     // Lines and points that are reasons are already visible on the board; unless the text names
     // them, marking them only adds clutter.
@@ -163,8 +165,23 @@ export function labelPlace(cells: Highlight[], highlights: Highlight[]): Highlig
   return cells.find((h) => !others.has(h.index)) ?? cells[0];
 }
 
+/**
+ * The groups that carry their label: of the parts of one place lying apart (`whole`), the
+ * largest alone, the first of those as large, while places sharing a letter carry it each.
+ */
+export function letteredGroups(groups: Highlight[][]): Set<Highlight[]> {
+  const largest = new Map<string, Highlight[]>();
+  for (const group of groups) {
+    const { role, label, whole } = group[0];
+    if (!label || !whole) continue;
+    const key = `${role}|${label}`;
+    if ((largest.get(key)?.length ?? 0) < group.length) largest.set(key, group);
+  }
+  return new Set(groups.filter((group) => group[0].label && (!group[0].whole || largest.get(`${group[0].role}|${group[0].label}`) === group)));
+}
+
 /** Connected cells sharing role and label, each group sorted from the top-left. */
-function cellGroups(grid: Grid, highlights: Highlight[]): Highlight[][] {
+export function cellGroups(grid: Grid, highlights: Highlight[]): Highlight[][] {
   const byKey = new Map<string, Map<number, Highlight>>();
   for (const h of highlights) {
     if (h.kind !== "cell") continue;

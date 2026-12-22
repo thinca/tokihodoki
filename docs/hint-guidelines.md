@@ -207,6 +207,9 @@ The reason a hint gives must be true as stated, not just lead to the right concl
 - Every label drawn must be named in the text, and every label in the text must be drawn.
 - Give each label one place.
   When one cell has two roles (for example in two pairs), name the roles separately and do not stack letters on it.
+  Cells a step of an assumption decides apart from each other, which only the sentence telling what they become names, get a letter for each group: 「D と E は盤面に示したとおりに決まります」.
+  Bad: 「C は盤面に示したとおりに決まります」 with C drawn at two places, which reads as two places of one name.
+  One place lying in parts, as the cells a block may spread over on both sides of it, carries its letter once, on the largest part (`whole`).
   When choosing among places to label, avoid cells that already carry one.
   Bad: an arrow cell lettered D as one a block cannot join, and marked `?` as what the hint decides. Name it `?` in both roles.
 

@@ -58,6 +58,12 @@ export interface Highlight {
    * its own without the label: a block lettered on one of its cells, as the cells beside it are plainly of it.
    */
   rest?: number[];
+  /**
+   * Whether the highlights sharing its label are one place, though they may lie apart, as the
+   * cells a block may spread over on both sides of it: the label is then drawn once, where a
+   * letter on each part would read as places sharing a name.
+   */
+  whole?: boolean;
 }
 
 export interface Problem {

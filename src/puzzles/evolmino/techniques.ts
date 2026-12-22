@@ -609,7 +609,7 @@ const overlay = compiled(
       (single ? `そのとき${same}ります` : decided);
     return {
       pointers: pointTo(lookFor, cellHighlights([...before, ...after], "focus"), "枠で囲んだ 2 つのブロックで、前のブロックをそのままずらして後のブロックに重ねられる場所を探してみましょう。"),
-      fills: [...(single ? laidOver(one) : []), ...(spreads ? labeled("D", cellHighlights(spread, "reason")) : [])],
+      fills: [...(single ? laidOver(one) : []), ...(spreads ? roomLabeled("D", spread) : [])],
       reasons: [
         ...labeled("A", cellHighlights(before, "reason")),
         ...labeled("B", cellHighlights(after, "reason")),
@@ -746,27 +746,33 @@ function letteredOnce(cells: number[], label: string, at: number): Deduction["re
   return cellHighlights(cells, "error").map((h, i) => (i === at ? { ...h, label, ...(rest.length > 0 ? { rest } : {}) } : h));
 }
 
+/** The cells a block may spread over, lettered as one place: its squares may part them. */
+function roomLabeled(label: string, cells: number[]): Highlight[] {
+  return labeled(label, cellHighlights(cells, "reason")).map((h) => ({ ...h, whole: true }));
+}
+
 /** Letters for the places a hint names, one per place, in the order they are first named. */
 class Places {
-  private readonly named: { key: string; label: string; cells: number[]; role: Highlight["role"] }[] = [];
+  private readonly named: { key: string; label: string; cells: number[]; role: Highlight["role"]; whole: boolean }[] = [];
   private code: number;
 
   constructor(first: string) {
     this.code = first.charCodeAt(0);
   }
 
-  name(cells: readonly number[], role: Highlight["role"] = "reason"): string {
+  /** `whole` for cells that are one place though they may lie apart, as the room of a block. */
+  name(cells: readonly number[], role: Highlight["role"] = "reason", whole = false): string {
     const key = [...cells].sort((a, b) => a - b).join(",");
     const known = this.named.find((place) => place.key === key);
     if (known) return known.label;
     const label = String.fromCharCode(this.code++);
-    this.named.push({ key, label, cells: [...cells], role });
+    this.named.push({ key, label, cells: [...cells], role, whole });
     return label;
   }
 
   /** A block drawn as what breaks a rule carries its letter on one cell, as the cells beside it are plainly of it. */
   highlights(): Deduction["reasons"] {
-    return this.named.flatMap(({ label, cells, role }) => (role === "error" ? letteredOnce(cells, label, 0) : labeled(label, cellHighlights(cells, role))));
+    return this.named.flatMap(({ label, cells, role, whole }) => (role === "error" ? letteredOnce(cells, label, 0) : whole ? roomLabeled(label, cells) : labeled(label, cellHighlights(cells, role))));
   }
 
   /**
@@ -849,7 +855,7 @@ function roomName(places: Places, rooms: Rooms, refusal: Refusal, later: string)
     rooms.of.set(later, key);
     for (const c of cells) rooms.cells.add(c);
   }
-  return ` ${places.name(cells)} `;
+  return ` ${places.name(cells, "reason", true)} `;
 }
 
 /**
@@ -1455,7 +1461,7 @@ export function tellClash(row: number[]): Pick<Contradiction, "message" | "highl
   return {
     message,
     highlights: [
-      ...(filled ? [...cellHighlights(room, "room"), ...cellHighlights(shape, "shape"), ...(closed ? [] : labeled("C", cellHighlights(spread, "reason")))] : []),
+      ...(filled ? [...cellHighlights(room, "room"), ...cellHighlights(shape, "shape"), ...(closed ? [] : roomLabeled("C", spread))] : []),
       ...block(earlier, "A"),
       ...block(later, "B"),
       ...named.flatMap((label, i) => labeled(label, cellHighlights([marks[i]], "reason"))),

@@ -436,18 +436,42 @@ function stepDecides(def: PuzzleDefinition<Problem>, step: Deduction, message: s
   return [decidedSentence([...new Set(step.changes.map((ch) => describe(def, ch.layer, ch.value)))])];
 }
 
+/** The cells in groups of cells side by side, each from its first cell, in the order of their first cells. */
+function cellGroups(problem: Problem, cells: number[]): number[][] {
+  const left = new Set(cells);
+  const groups: number[][] = [];
+  for (const start of [...cells].sort((a, b) => a - b)) {
+    if (!left.delete(start)) continue;
+    const group = [start];
+    for (let i = 0; i < group.length; i++) {
+      for (const n of problem.grid.cellNeighbors[group[i]]) if (left.delete(n)) group.push(n);
+    }
+    groups.push(group);
+  }
+  return groups;
+}
+
+/** Labels in a row, as 「C と D」 and 「C、D、E」. */
+function listedLabels(labels: string[]): string {
+  return labels.length === 2 ? labels.join(" と ") : labels.join("、");
+}
+
 /**
  * The step of an assumption with what it decides named by a letter rather than `?`, the first its
  * reasons, cases and words leave free. `?` asks what a place becomes before the answer is told,
- * while the step is told with its answer already on the board.
+ * while the step is told with its answer already on the board. Cells decided apart from each other
+ * that only the sentence telling what they become names are lettered group by group, as a letter
+ * drawn in two places reads as two places of one name.
  */
 function letterTargets(
   def: PuzzleDefinition<Problem>,
+  problem: Problem,
   step: Deduction,
   told: { message: string; highlights: Highlight[]; reasonCases?: ContradictionCase[] },
   concludes: boolean,
-): { message: string; targets: Highlight[]; letter: string } {
-  const message = `${told.message}。${stepDecides(def, step, told.message, concludes).join("")}`.replace(/。$/, "");
+): { message: string; targets: Highlight[]; letters: string[] } {
+  const decides = stepDecides(def, step, told.message, concludes).join("");
+  const message = `${told.message}。${decides}`.replace(/。$/, "");
   const targets = targetsOf(step);
   const asked = new Set(targets.filter((h) => h.label === TARGET_LABEL).map(placeOf));
   const placesOf = (l: string) => new Set(told.highlights.filter((h) => h.label === l).map(placeOf));
@@ -459,12 +483,19 @@ function letterTargets(
   let code = "A".charCodeAt(0);
   const inCases = new Set((told.reasonCases ?? []).flatMap((c) => c.highlights.flatMap((h) => (h.label ? [h.label] : []))));
   const used = (l: string) => placesOf(l).size > 0 || inCases.has(l) || replaceLabel(message, l, () => "") !== message;
-  while (!same && used(String.fromCharCode(code))) code++;
-  const letter = same ?? String.fromCharCode(code);
+  const free = () => {
+    while (used(String.fromCharCode(code))) code++;
+    return String.fromCharCode(code++);
+  };
+  const cells = targets.filter((h) => h.label === TARGET_LABEL && h.kind === "cell").map((h) => h.index);
+  const apart = !same && decides !== "" && cells.length === asked.size && replaceLabel(told.message, TARGET_LABEL, () => "") === told.message;
+  const groups = apart && cells.length > 1 ? cellGroups(problem, cells) : [];
+  const letters = same ? [same] : groups.length > 1 ? groups.map(free) : [free()];
+  const letterOf = new Map(groups.flatMap((group, i) => group.map((cell): [number, string] => [cell, letters[i] ?? letters[0]])));
   return {
-    message: replaceLabel(message, TARGET_LABEL, () => letter),
-    targets: targets.map((h) => (h.label !== TARGET_LABEL ? h : same ? { ...h, label: undefined } : { ...h, label: letter })),
-    letter,
+    message: replaceLabel(message, TARGET_LABEL, () => listedLabels(letters)),
+    targets: targets.map((h) => (h.label !== TARGET_LABEL ? h : same ? { ...h, label: undefined } : { ...h, label: letterOf.get(h.index) ?? letters[0] })),
+    letters,
   };
 }
 
@@ -639,14 +670,14 @@ export function presentHint(
       const lettering = (s: Deduction) => {
         const concluded = afterCases(s);
         const named = nameAssumed({ message: concluded.message, highlights: [...s.reasons, ...letteredFills(s.fills)], reasonCases: withIntro(s.reasonCases, s.reasonCasesIntro, s.reasonCasesLead) }, assumed);
-        const { message, targets, letter } = letterTargets(def, s, named, concluded !== s);
-        const read = (named.reasonCases ?? []).map((c) => ({ ...c, message: replaceLabel(c.message, TARGET_LABEL, () => letter) }));
+        const { message, targets, letters } = letterTargets(def, problem, s, named, concluded !== s);
+        const read = (named.reasonCases ?? []).map((c) => ({ ...c, message: replaceLabel(c.message, TARGET_LABEL, () => listedLabels(letters)) }));
         const { retell, relabel, rename } = lettersAsRead([...read.map((c) => c.message), message], [...named.highlights, ...targets, ...read.flatMap((c) => c.highlights)]);
         const retold = withoutIntro(read.map((c) => ({ ...c, message: retell(c.message), highlights: relabel(c.highlights) })), s.reasonCasesIntro, s.reasonCasesLead);
         const reasons = relabel(named.highlights);
         return {
           told: { highlights: reasons, reasonCases: retold.cases, intro: retold.intro, lead: retold.lead },
-          lettered: { message: retell(message), targets: relabel(targets), letter: rename(letter), reasons: [...(s.fills ?? []).filter((h) => !h.label), ...(concluded === s ? reasons : withoutUnnamed(reasons, [retell(message)]))] },
+          lettered: { message: retell(message), targets: relabel(targets), letters: letters.map(rename), reasons: [...(s.fills ?? []).filter((h) => !h.label), ...(concluded === s ? reasons : withoutUnnamed(reasons, [retell(message)]))] },
         };
       };
       if (reasonCase !== undefined || intro) {
@@ -676,7 +707,7 @@ export function presentHint(
       const last = afterSteps === undefined && played > 0 ? steps[played - 1] : undefined;
       const lettered = last ? lettering(last).lettered : undefined;
       let lastTargets = lettered?.targets ?? [];
-      const refuted = last && lettered ? tellRefuted(def, last, lettered.letter, [...lastTargets, ...assumed]) : null;
+      const refuted = last && lettered ? tellRefuted(def, last, lettered.letters[0], [...lastTargets, ...assumed]) : null;
       const lastReasons = [...(lettered?.reasons ?? []), ...(refuted?.highlights ?? [])];
       const introduced = after[0] === "intro" ? hypothesis.contradiction.reasonCasesIntro : undefined;
       const leading = introduced !== undefined ? hypothesis.contradiction.reasonCasesLead : undefined;
@@ -691,12 +722,13 @@ export function presentHint(
       // A place the step decides that the contradiction names by a letter of its own is told by
       // that letter too, as one of what the step decides, as one place carries one label.
       if (lettered && reached && cases.length === 0 && !apart) {
-        const decided = lettersOnlyAt(contradiction.highlights, new Set(lastTargets.filter((h) => h.label === lettered.letter).map(placeOf)));
-        if (decided.length > 0) {
+        for (const letter of lettered.letters) {
+          const decided = lettersOnlyAt(contradiction.highlights, new Set(lastTargets.filter((h) => h.label === letter).map(placeOf)));
+          if (decided.length === 0) continue;
           const places = new Set(contradiction.highlights.filter((h) => h.label && decided.includes(h.label)).map(placeOf));
           lastTargets = lastTargets.map((h) => (places.has(placeOf(h)) ? { ...h, label: undefined } : h));
-          const names = [...(lastTargets.some((h) => h.label === lettered.letter) ? [lettered.letter] : []), ...decided];
-          lastMessage = replaceLabel(lastMessage, lettered.letter, () => names.join(" と "), true);
+          const names = [...(lastTargets.some((h) => h.label === letter) ? [letter] : []), ...decided];
+          lastMessage = replaceLabel(lastMessage, letter, () => names.join(lettered.letters.length > 2 ? "、" : " と "), true);
         }
       }
       if (last) paragraphs.push([...techniqueLed(last, played), `: ${lastMessage}。`, ...(refuted?.text ?? [])]);
