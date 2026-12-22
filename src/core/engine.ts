@@ -214,7 +214,9 @@ const KEY_LOOKAHEAD = 60;
  * where they have just played. When the puzzle has key changes, a deduction making one comes
  * first, then one on the way to the nearest one, so that hints keep leading to visible progress.
  * Where easier techniques alone lead to a key change, one on their way comes before a key change
- * made by a harder technique.
+ * made by a harder technique. A deduction that tells part of its reason by nothing a player can
+ * check (`unchecked`) is chosen only when every deduction does: it is no assumption that takes its
+ * place, as following one is no easier.
  */
 export function chooseDeduction<P extends Problem>(
   def: PuzzleDefinition<P>,
@@ -222,8 +224,17 @@ export function chooseDeduction<P extends Problem>(
   state: BoardState,
   lastMove: readonly Change[] = [],
 ): ChosenDeduction<P> | null {
-  if (!def.isKeyChange) return candidates(def, problem, state, lastMove).next().value ?? null;
-  const all = [...candidates(def, problem, state, lastMove)];
+  if (!def.isKeyChange) {
+    let unchecked: Candidate<P> | null = null;
+    for (const candidate of candidates(def, problem, state, lastMove)) {
+      if (!candidate.deduction.unchecked) return candidate;
+      unchecked ??= candidate;
+    }
+    return unchecked;
+  }
+  const found = [...candidates(def, problem, state, lastMove)];
+  const checked = found.filter((c) => !c.deduction.unchecked);
+  const all = checked.length > 0 ? checked : found;
   const key = all.find((c) => makesKeyChange(def, state, c.deduction));
   const easier = key ? all.filter((c) => c.technique.difficulty < key.technique.difficulty) : all;
   const onPath = easier.length > 0 ? onPathToKeyChange(def, problem, state, easier, key && key.technique.difficulty - 1) : null;

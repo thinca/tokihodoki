@@ -1,5 +1,5 @@
-import { expect, it } from "vitest";
-import { NESTED_TECHNIQUE_ID, assessAssumption, followAssessment, hintFromHypothesis, type Hint } from "../src/core/engine.ts";
+import { describe, expect, it } from "vitest";
+import { NESTED_TECHNIQUE_ID, assessAssumption, chooseDeduction, followAssessment, hintFromHypothesis, type Hint } from "../src/core/engine.ts";
 import { hintSteps, presentHint } from "../src/core/hint-presenter.ts";
 import { type BoardState, type Deduction, type Problem, type PuzzleDefinition } from "../src/core/types.ts";
 import { plainText } from "./hint-views.ts";
@@ -25,6 +25,25 @@ it("follows an assumption that ends at a deduction against an element decided al
   const hypothesis = followAssessment(def, {} as Problem, state, assessment);
   expect(hypothesis.steps).toHaveLength(1);
   expect(hypothesis.contradiction.message).toBe("Aが、すでに別の状態に決まっています。");
+});
+
+describe("a deduction telling part of its reason by nothing a player can check", () => {
+  const told = (index: number, unchecked?: number): Deduction => ({ techniqueId: "t", reasons: [], changes: [{ layer: "cells", index, value: 1 }], guide: "", message: "", ...(unchecked ? { unchecked } : {}) });
+  const def = (deductions: Deduction[][], isKeyChange?: () => boolean) =>
+    ({ techniques: deductions.map((found, difficulty) => ({ id: `t${difficulty}`, difficulty, find: () => found })), ...(isKeyChange ? { isKeyChange } : {}), findContradiction: () => null }) as unknown as PuzzleDefinition<Problem>;
+  const state: BoardState = { cells: [0, 0, 0], edges: [], notes: [] };
+  const chosen = (puzzle: PuzzleDefinition<Problem>) => chooseDeduction(puzzle, {} as Problem, state)?.deduction.changes[0].index;
+
+  it("gives way to one told in full, though that be of a harder technique", () => {
+    expect(chosen(def([[told(0, 2), told(1)], [told(2)]]))).toBe(1);
+    expect(chosen(def([[told(0, 1)], [told(2)]]))).toBe(2);
+    expect(chosen(def([[told(0, 1)], [told(2)]], () => true))).toBe(2);
+  });
+
+  it("is given where no deduction is told in full", () => {
+    expect(chosen(def([[told(0, 1)], [told(2, 3)]]))).toBe(0);
+    expect(chosen(def([[told(0, 1)], [told(2, 3)]], () => true))).toBe(0);
+  });
 });
 
 it("letters the place a contradiction of a value assumed further marks itself, as ! marks where the assumption ends", () => {

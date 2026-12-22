@@ -1531,9 +1531,9 @@ function unmeasured({ kind, numbers, cases }: Refusal): boolean {
 
 /**
  * What `count` tells in place of what `tell` tells, when a count tells anything: `tell` goes
- * first, as the places it names are reasons of the hint either way.
+ * first, as the places it names are reasons of the hint either way. `missed` is told when none does.
  */
-function countedInstead(said: Set<string>, tell: () => Told, count: (() => Told | null) | null): Told {
+function countedInstead(said: Set<string>, tell: () => Told, count: (() => Told | null) | null, missed?: () => void): Told {
   const reset = (to: Set<string>) => {
     said.clear();
     for (const text of to) said.add(text);
@@ -1546,6 +1546,7 @@ function countedInstead(said: Set<string>, tell: () => Told, count: (() => Told 
   const counted = count();
   if (counted) return counted;
   reset(after);
+  missed?.();
   return told;
 }
 
@@ -2038,6 +2039,11 @@ const fittingAnchor = compiledApart(
     const joining = (x: { placed: boolean }, name: string) => `${name} ${x.placed ? "に" : "まで"}つなぐとき`;
     const cases = new ReasonCases();
     const counts = new Counts(problem, state, places, rooms, said);
+    // The blocks ruled out by a shape with nothing told of it that a player checks on the board.
+    let bare = 0;
+    const missed = () => {
+      bare++;
+    };
     // The block of each of several cells decided alike has cells of its own, which go unnamed.
     const ofOne: Fixed = target < 0 ? () => null : decided;
     const tell = (refusal: Refusal, block: string, self: string, joins: string, fixed: Fixed): Told => {
@@ -2118,6 +2124,7 @@ const fittingAnchor = compiledApart(
     ];
     const together = (): Told[] => {
       const rest = untold.filter((i) => !shaped.includes(i) && !countedOf.has(i));
+      bare += shaped.length + rest.length;
       return [
         ...toldTogether(alone, (i) => ruledWhy[i], told1, toldOfAll),
         ...beside.map(([i, rows]) => ({ cased: false, text: spaced(tellJoined(rows, `A を ${joinedTo(ruled[i], ruledNames[i]!)}`, places, false, said, true, true)!.text) })),
@@ -2144,7 +2151,7 @@ const fittingAnchor = compiledApart(
             : [{ cased: false, text: ruled.length === 1 ? `${ruledList}までつなぐと、できるブロックの${MISFIT}` : `${ruledList}${whichever(ruled.length)}、できるブロックの${MISFIT}` }]),
       ];
     };
-    const toldOrCounted = (i: number) => countedInstead(said, () => told1(i), apart && unmeasured(ruledWhy[i]) ? () => counted1(i) : null);
+    const toldOrCounted = (i: number) => countedInstead(said, () => told1(i), apart && unmeasured(ruledWhy[i]) ? () => counted1(i) : null, missed);
     const misfits: Told[] = [...dismissed, ...(ruledTold ? toldTogether(indices.filter((i) => !sorted.far.includes(i)), (i) => ruledWhy[i], toldOrCounted, toldOfAll) : together())];
     const ruledCases = cases.count;
     const names = listed(fittingNames);
@@ -2177,6 +2184,7 @@ const fittingAnchor = compiledApart(
       }
     }
     const grownRest = grownLeft.filter((i) => !grownCountedOf.has(i));
+    if (told === 3 && !concrete(grownWhy)) bare += grownRest.length;
     const grown: Told[] =
       told === 4
         ? [tell(grownWhy[0], `? を通らずに A を ${joinedTo(fitting[0], names)}`, names, `? を通らずに A を ${joining(fitting[0], names)}`, ofOne)]
@@ -2188,7 +2196,7 @@ const fittingAnchor = compiledApart(
                 ...toldTogether(
                   grownLeft,
                   (i) => grownWhy[i],
-                  (i) => countedInstead(said, () => grownTold(i), apart && unmeasured(grownWhy[i]) ? () => grownCounted(i) : null),
+                  (i) => countedInstead(said, () => grownTold(i), apart && unmeasured(grownWhy[i]) ? () => grownCounted(i) : null, missed),
                   (among, refusal) => tell(refusal, `${grownTo(among)}、できるブロック`, "", "", ofOne),
                 ),
               ]
@@ -2250,7 +2258,7 @@ const fittingAnchor = compiledApart(
       `${compared.length > 0 ? `、${comparing(compared)}` : ""}確かめて、? がどうなるか考えてみましょう`;
     const shown = [...places.aside(), ...cellHighlights([...sorted.way, ...grownSorted.way], "way")];
     return {
-      told: { pointers, reasons, guide, message, ...(shown.length > 0 ? { fills: shown } : {}), ...cases.led(places, grows, after, told === 3 ? "? に □ を置いたブロック" : "A ") },
+      told: { pointers, reasons, guide, message, ...(shown.length > 0 ? { fills: shown } : {}), ...(bare > 0 ? { unchecked: bare } : {}), ...cases.led(places, grows, after, told === 3 ? "? に □ を置いたブロック" : "A ") },
       sorted: sortsSome(sorted) || sortsSome(grownSorted) || beside.length > 0 || counts.count > 0,
     };
   },
@@ -2326,7 +2334,16 @@ const noFit = compiledApart(
     const counts = new Counts(problem, state, places, rooms, said);
     const counted = (i: number) =>
       !apart || changes.length > 1 || beside ? null : counts.tell(reached[i].cells[0], [changes[0].index], found[i], { full: made(i), joins: joinedAll([i]) }, names[i], decided);
-    const toldOrCounted = (i: number) => countedInstead(said, () => tell(i, made(i)), apart && !besides[i] && unmeasured(refusals[i]) ? () => counted(i) : null);
+    let bare = 0;
+    const toldOrCounted = (i: number) =>
+      countedInstead(
+        said,
+        () => tell(i, made(i)),
+        apart && !besides[i] && unmeasured(refusals[i]) ? () => counted(i) : null,
+        () => {
+          bare++;
+        },
+      );
     // Those told together, but for the ones a count tells of.
     const countedOf = new Map<number, Counted>();
     if (!tellable) {
@@ -2336,6 +2353,7 @@ const noFit = compiledApart(
       }
     }
     const rest = left.filter((i) => !countedOf.has(i));
+    if (!tellable) bare += rest.length;
     const misfit = beside
       ? `そうしてできるブロックは、${MISFIT}`
       : rest.length === reached.length
@@ -2359,6 +2377,7 @@ const noFit = compiledApart(
       guide: `${joins}。そうしてできるブロックの大きさや形を、${comparing(compared)}、同じ矢印の上のほかのブロックと合うか考えてみましょう`,
       message: `${joins}。${why}${fills.length > 0 ? `。${FILLS}` : ""}`,
       ...(shown.length > 0 ? { fills: shown } : {}),
+      ...(bare > 0 ? { unchecked: bare } : {}),
       ...cases.led(places, `${joins}。`, `${direct}${cases.ruledOut(direct !== "")}${joinsNone}`, "? に □ を置いたブロック"),
     };
     return { told: explained, sorted: sortsSome(sorted) || counts.count > 0 };

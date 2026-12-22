@@ -90,6 +90,12 @@ export interface Deduction {
    */
   alike?: string;
   /**
+   * How many of the things it rules out it tells by nothing a player can check on the board, as
+   * a block whose shape is only said not to go with another: a hint told so is given only when
+   * no deduction is told in full.
+   */
+  unchecked?: number;
+  /**
    * Cells filled while the message is told, as a shape and the room it is laid in, and places
    * that the message alone names, lettered as the reasons are. They are kept apart from the
    * reasons: a hint is chosen by what its reasons rest on, and the fills may show where the

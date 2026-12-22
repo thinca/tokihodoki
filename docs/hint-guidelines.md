@@ -201,6 +201,8 @@ The reason a hint gives must be true as stated, not just lead to the right concl
 ### Choose what to show next
 
 - Prefer the easiest technique, then the place that follows the player's last move.
+- A deduction that tells part of its reason by nothing a player can check on the board (`unchecked`), as 「できるブロックの大きさや形が、同じ矢印の上のほかのブロックと合わなくなります」 of a block two cells away, gives way to any deduction told in full, though of a harder technique.
+  It is given where there is no such deduction, and not turned into an assumption, which is no easier to follow.
 - Prefer deductions that lead to visible progress (`isKeyChange`), such as lines rather than crosses in Slitherlink.
   A run of crosses that never leads to a line feels like no progress.
 
