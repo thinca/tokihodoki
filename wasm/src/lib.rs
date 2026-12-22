@@ -377,6 +377,13 @@ impl EvolminoEngine {
         to_js(&self.0.no_fit_why(&state(cells, edges), cell))
     }
 
+    /// The cells the smallest block joining the block on an arrow holding `anchor` and the cells
+    /// `taken` has beyond them, laid out as `Evolmino::joined_way` tells.
+    #[wasm_bindgen(js_name = joinedWay)]
+    pub fn joined_way(&self, cells: &[u8], edges: &[u8], anchor: usize, taken: Vec<usize>) -> Vec<i32> {
+        self.0.joined_way(&state(cells, edges), anchor, &taken)
+    }
+
     /// Why the block on an arrow holding `anchor` cannot take the cells `taken`, leaving out
     /// `avoid` when not negative, laid out as `Evolmino::refusal_told` tells.
     #[wasm_bindgen(js_name = refusalTold)]

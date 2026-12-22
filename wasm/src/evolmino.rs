@@ -27,6 +27,8 @@ const LARGEST_ROOM_TRIED: usize = 12;
 const MOST_WAYS_TRIED: usize = 40;
 /// The most ways two blocks may lie over each other that are looked into.
 const MOST_OFFSETS: usize = 12;
+/// The ways gone through for the smallest block joining two, each up to a cell with the blocks joined on it.
+const MOST_JOINS_TRIED: usize = 20_000;
 /// As `FEW_WAYS` of `src/puzzles/common.ts`.
 const FEW_WAYS: usize = 3;
 
@@ -1551,6 +1553,97 @@ impl ArrowAnalysis {
         way
     }
 
+    /// The cells the smallest block holding both the candidate's cells and the goal takes beyond
+    /// the candidate's own: those of a way from them to the goal within the hull, with the squares
+    /// off the arrows that the way joins. A way is weighed by all it joins, each block once
+    /// however often the way touches it, which `costs` does not tell: it goes by what each cell
+    /// joins alone. None when the goal is out of reach, or the ways are too many to go through.
+    fn smallest_join(&self, x: &Cand, goal: usize) -> Option<Vec<usize>> {
+        use std::collections::BinaryHeap;
+        let (p, b) = (&*self.problem, &*self.board);
+        let inside = self.inside(&x.core);
+        let mut bit_of = vec![0u64; b.blocks.len()];
+        let mut bits = 0;
+        for (k, block) in b.blocks.iter().enumerate() {
+            if block.anchors.is_empty() {
+                if bits == 64 {
+                    return None;
+                }
+                bit_of[k] = 1 << bits;
+                bits += 1;
+            }
+        }
+        let bit = |c: usize| if b.block_of[c] < 0 || inside[c] { 0 } else { bit_of[b.block_of[c] as usize] };
+        let size = |c: usize| b.blocks[b.block_of[c] as usize].cells.len() as i64;
+        let step = |m: usize, joined: u64| {
+            if inside[m] {
+                return (0, joined);
+            }
+            if b.square(m) {
+                return if joined & bit(m) != 0 { (0, joined) } else { (size(m), joined | bit(m)) };
+            }
+            let (mut weight, mut with) = (1, joined);
+            for &n in p.neighbors(m) {
+                if bit(n) != 0 && with & bit(n) == 0 {
+                    weight += size(n);
+                    with |= bit(n);
+                }
+            }
+            (weight, with)
+        };
+        let reached = |c: usize, joined: u64| c == goal || inside[goal] || (bit(goal) != 0 && joined & bit(goal) != 0);
+        let mut weight_of: HashMap<(usize, u64), i64> = HashMap::new();
+        let mut from: HashMap<(usize, u64), (usize, u64)> = HashMap::new();
+        let mut todo = BinaryHeap::new();
+        for &c in &x.core {
+            weight_of.insert((c, 0), 0);
+            todo.push((0i64, c, 0u64));
+        }
+        let mut tried = 0;
+        while let Some((weight, c, joined)) = todo.pop() {
+            let weight = -weight;
+            if weight_of.get(&(c, joined)) != Some(&weight) {
+                continue;
+            }
+            if reached(c, joined) {
+                let mut held = CellSet::new(self.count());
+                let mut at = (c, joined);
+                loop {
+                    held.insert(at.0);
+                    let Some(&before) = from.get(&at) else { break };
+                    at = before;
+                }
+                for block in &b.blocks {
+                    if bit(block.cells[0]) & joined != 0 {
+                        for &y in &block.cells {
+                            held.insert(y);
+                        }
+                    }
+                }
+                let mut way: Vec<usize> = held.list.into_iter().filter(|&y| !inside[y]).collect();
+                way.sort_unstable();
+                return Some(way);
+            }
+            tried += 1;
+            if tried > MOST_JOINS_TRIED {
+                return None;
+            }
+            for &m in p.neighbors(c) {
+                if !x.hull.contains(m) {
+                    continue;
+                }
+                let (more, with) = step(m, joined);
+                if weight_of.get(&(m, with)).is_some_and(|&known| known <= weight + more) {
+                    continue;
+                }
+                weight_of.insert((m, with), weight + more);
+                from.insert((m, with), (c, joined));
+                todo.push((-(weight + more), m, with));
+            }
+        }
+        None
+    }
+
     /// A block that cannot go right beside the placed one its refusal names, told by a few cases
     /// of the ways it may hold its supposed cells in one piece: each by a measure of the room of
     /// the later of the two for the earlier, or of the room of the earlier for the later less a square.
@@ -2538,6 +2631,18 @@ impl Evolmino {
         let Some(x) = analysis.arrows.iter().flat_map(|a| a.chain.iter()).find(|x| x.cell == anchor || (x.placed && x.core.contains(&anchor))) else { return Vec::new() };
         let taken = self.taken_with(b, cells);
         analysis.of(x).told(x, &taken, avoid).map_or(Vec::new(), |r| r.row())
+    }
+
+    /// The cells that the smallest block made of the block of the arrow cell, or of the block on an
+    /// arrow, that holds `anchor` and of the cells given, with the squares off the arrows they
+    /// join, has beyond those: whether it is known, then the cells.
+    pub fn joined_way(&self, s: &State, anchor: usize, cells: &[usize]) -> Vec<i32> {
+        let look = self.look(s);
+        let analysis = &look.analysis;
+        let Some(x) = analysis.arrows.iter().flat_map(|a| a.chain.iter()).find(|x| x.cell == anchor || (x.placed && x.core.contains(&anchor))) else { return Vec::new() };
+        let taken = self.taken_with(&analysis.board, cells);
+        let Some(way) = analysis.of(x).smallest_join(x, cells[0]) else { return Vec::new() };
+        std::iter::once(1).chain(way.into_iter().filter(|c| !taken.contains(c)).map(|c| c as i32)).collect()
     }
 
     /// A rule the board surely breaks, from what each cell may still be, as `brokenRule`.
