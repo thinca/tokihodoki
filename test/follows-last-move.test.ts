@@ -3,7 +3,7 @@ import { findHint } from "../src/core/engine.ts";
 import { cloneState, type Change } from "../src/core/types.ts";
 import { loadBoard } from "./hint-views.ts";
 
-const { def, problem, state, lastMove } = loadBoard("gen", "hashikake/10/10/1h1h2g3q3g3h3h3j1l3r2g4h2g4g3g1s1h1i4i22h1l#1B1YI64");
+const { def, problem, state, lastMove } = loadBoard("gen", "hashikake/10/10/1h1h2g3q3g3h3h3j1l3r2g4h2g4g3g1s1h1i4i22h1l#3xH6sUqii");
 
 it("does not credit the last move with a hint its technique finds without it", () => {
   const hint = findHint(def, problem, state, { lastMove });
@@ -14,7 +14,7 @@ it("does not credit the last move with a hint its technique finds without it", (
 });
 
 it("does not credit the last move with a hint another technique reaches without it", () => {
-  const board = loadBoard("gen", "hashikake/10/10/g2i3h3r3g1w3i5h5g2k2j1g1r4g4g4h4g3g1j1g2g2g2g#1ByfbcED0x9wZRC");
+  const board = loadBoard("gen", "hashikake/10/10/g2i3h3r3g1w3i5h5g2k2j1g1r4g4g4h4g3g1j1g2g2g2g#3tu5Pt7wQPTH3BlEK");
   const hint = findHint(board.def, board.problem, board.state, { lastMove: board.lastMove });
   if (hint.type !== "deduction") throw new Error(hint.type);
   const technique = board.def.techniques.find((t) => t.id === hint.deduction.techniqueId)!;

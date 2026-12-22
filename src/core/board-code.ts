@@ -4,17 +4,25 @@ import type { BoardState, Change, Layer, Problem, PuzzleDefinition } from "./typ
  * Encodes the player's board into a short text for the fragment of a URL.
  *
  * Only elements the player can change are written. Every number goes into one big integer in mixed
- * radix, so that no bit is wasted on byte boundaries: per layer, the radix the values need, then
- * either every value or, when most of them are undecided, which elements are decided (as the rank
- * of their combination) and their values. The integer is written in base64url digits after a
- * character telling what the text holds.
+ * radix, so that no bit is wasted on byte boundaries: per layer with a decided element, the radix
+ * the values need, then either every value or, when most of them are undecided, which elements are
+ * decided (as the rank of their combination) and their values. The integer is written in base64url
+ * digits after a character telling what the text holds and check digits, without which most damaged
+ * texts would read as another board.
+ *
+ * URLs shared once must open for good, so a text is read the same by every later version. What may
+ * change without a new format, and how to make one, is told under "Sharing" in the README.
  *
  * Not the 81 characters a fragment allows unencoded: they would shorten the text by only about 5%,
  * while chat apps and Markdown end links at characters such as ")", "'" or "!".
  */
 const DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 const BASE = BigInt(DIGITS.length);
-const BOARD = "1";
+/** "1" and "2" stay unused, as texts without check digits were written with them. */
+const BOARD = "3";
+/** A prime, so that one wrong digit and two neighbors swapped always change the remainder. */
+const CHECK_RADIX = 4093n;
+const CHECK_LENGTH = 2;
 export const LAYERS: Layer[] = ["cells", "edges", "notes"];
 /** Numbers are written as their bit length, then the bits below the leading one. */
 const MAX_BITS = 32;
@@ -40,13 +48,25 @@ export class Writer {
       const [value, radix] = this.digits[i];
       n = n * radix + value;
     }
-    let text = "";
-    while (n > 0n) {
-      text = DIGITS[Number(n % BASE)] + text;
-      n /= BASE;
-    }
-    return kind + text;
+    return kind + toDigits(n % CHECK_RADIX).padStart(CHECK_LENGTH, DIGITS[0]) + toDigits(n);
   }
+}
+
+function toDigits(n: bigint): string {
+  let text = "";
+  for (; n > 0n; n /= BASE) text = DIGITS[Number(n % BASE)] + text;
+  return text;
+}
+
+/** The number `toDigits` wrote, or null for other text. */
+function fromDigits(text: string): bigint | null {
+  let n = 0n;
+  for (const ch of text) {
+    const digit = DIGITS.indexOf(ch);
+    if (digit < 0) return null;
+    n = n * BASE + BigInt(digit);
+  }
+  return n;
 }
 
 /** Bits `putUint` spends on `n`. */
@@ -62,16 +82,13 @@ export class Reader {
     this.n = n;
   }
 
-  /** A reader of the text written by `Writer.toText` with the kind, or null for another text. */
+  /** A reader of the text written by `Writer.toText` with the kind, or null for another or a damaged text. */
   static of(text: string, kind: string): Reader | null {
-    if (!text.startsWith(kind)) return null;
-    let n = 0n;
-    for (const ch of text.slice(kind.length)) {
-      const digit = DIGITS.indexOf(ch);
-      if (digit < 0) return null;
-      n = n * BASE + BigInt(digit);
-    }
-    return new Reader(n);
+    const start = kind.length + CHECK_LENGTH;
+    if (!text.startsWith(kind) || text.length < start) return null;
+    const check = fromDigits(text.slice(kind.length, start));
+    const n = fromDigits(text.slice(start));
+    return n !== null && check === n % CHECK_RADIX ? new Reader(n) : null;
   }
 
   take(radix: number | bigint): bigint {
@@ -147,10 +164,10 @@ export function editableIndices<P extends Problem>(def: PuzzleDefinition<P>, pro
 export function writeBoard<P extends Problem>(w: Writer, def: PuzzleDefinition<P>, problem: P, state: BoardState): void {
   for (const layer of LAYERS) {
     const values = editableIndices(def, problem, state, layer).map((i) => state[layer][i]);
-    if (values.length === 0) continue;
     const radix = Math.max(0, ...values) + 1;
-    w.putUint(radix);
+    w.put(radix > 1 ? 1 : 0, 2);
     if (radix === 1) continue;
+    w.putUint(radix);
     const decided = values.flatMap((v, i) => (v !== 0 ? [i] : []));
     const n = values.length;
     const denseBits = n * Math.log2(radix);
@@ -171,12 +188,11 @@ export function writeBoard<P extends Problem>(w: Writer, def: PuzzleDefinition<P
 export function readBoard<P extends Problem>(r: Reader, def: PuzzleDefinition<P>, problem: P): BoardState {
   const state = def.createState(problem);
   for (const layer of LAYERS) {
+    if (r.take(2) === 0n) continue;
     const indices = editableIndices(def, problem, state, layer);
-    if (indices.length === 0) continue;
     const radix = r.takeUint();
-    if (radix === 0) throw new Error("Bad radix");
-    if (radix === 1) continue;
     const count = indices.length;
+    if (radix < 2 || count === 0) throw new Error("Bad layer");
     if (r.take(2) === 1n) {
       const k = Number(r.take(count + 1));
       const positions = positionsOf(r.take(binomial(count, k)), k, count);
@@ -191,28 +207,27 @@ export function readBoard<P extends Problem>(r: Reader, def: PuzzleDefinition<P>
 /** Layers a last move may change, as the hint the board is shared for depends on it. */
 const MOVE_LAYERS: Layer[] = ["cells", "edges"];
 
-/** The elements a move may change, in one order for both sides. */
-function movable<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState): { layer: Layer; index: number }[] {
-  return MOVE_LAYERS.flatMap((layer) => editableIndices(def, problem, state, layer).map((index) => ({ layer, index })));
-}
-
-/**
- * Written after the board, so that a board without a last move reads the same as one written
- * before last moves were: the number of elements comes last and is 0.
- */
+/** Each layer apart, so that the numbers of one do not depend on which elements of the others can be changed. */
 function writeLastMove<P extends Problem>(w: Writer, def: PuzzleDefinition<P>, problem: P, state: BoardState, lastMove: readonly Change[]): void {
-  const elements = movable(def, problem, state);
-  const positions = [...new Set(lastMove.map((ch) => elements.findIndex((e) => e.layer === ch.layer && e.index === ch.index)))].filter((p) => p >= 0).sort((a, b) => a - b);
-  w.putUint(positions.length);
-  if (positions.length > 0) w.put(rankOf(positions, elements.length), binomial(elements.length, positions.length));
+  for (const layer of MOVE_LAYERS) {
+    const moved = new Set(lastMove.filter((ch) => ch.layer === layer).map((ch) => ch.index));
+    const indices = editableIndices(def, problem, state, layer);
+    const positions = indices.flatMap((index, p) => (moved.has(index) ? [p] : []));
+    w.put(positions.length > 0 ? 1 : 0, 2);
+    if (positions.length === 0) continue;
+    w.putUint(positions.length);
+    w.put(rankOf(positions, indices.length), binomial(indices.length, positions.length));
+  }
 }
 
 function readLastMove<P extends Problem>(r: Reader, def: PuzzleDefinition<P>, problem: P, state: BoardState): Change[] {
-  const elements = movable(def, problem, state);
-  const k = r.takeUint();
-  if (k === 0) return [];
-  if (k > elements.length) throw new Error("Bad move");
-  return positionsOf(r.take(binomial(elements.length, k)), k, elements.length).map((p) => ({ ...elements[p], value: state[elements[p].layer][elements[p].index] }));
+  return MOVE_LAYERS.flatMap((layer) => {
+    if (r.take(2) === 0n) return [];
+    const indices = editableIndices(def, problem, state, layer);
+    const k = r.takeUint();
+    if (k === 0 || k > indices.length) throw new Error("Bad move");
+    return positionsOf(r.take(binomial(indices.length, k)), k, indices.length).map((p) => ({ layer, index: indices[p], value: state[layer][indices[p]] }));
+  });
 }
 
 /** A hint shown on a shared board: its level, and the step of the level shown, if it has steps. */
@@ -224,7 +239,7 @@ export interface SharedHint {
 /**
  * `lastMove` is kept so that hints on the shared board are those its player was shown, and `hint`
  * opens the hint at the level its player was at. Both come after the board, written as 0 when
- * there is none, so that the text stays as it was without them.
+ * there is none, which costs nothing at the end of the text.
  */
 export function encodeBoard<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, lastMove: readonly Change[] = [], hint?: SharedHint): string {
   const w = new Writer();

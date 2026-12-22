@@ -93,6 +93,22 @@ scripts/
   review-hints.ts      has Claude read the hints as the page shows them and tell what is wrong
 ```
 
+### Sharing
+
+URLs of boards and records must open for good, as they are posted where they cannot be corrected. What follows `#` is a character telling the format, two check digits, and the numbers `src/core/board-code.ts` and `src/core/play-record.ts` write. A text of an unknown format or a damaged one opens the puzzle alone and says so.
+
+These can change without a new format:
+
+- A puzzle may let the player change elements of another layer, such as cells beside edges, as each text tells the layers it holds.
+- Fields can be added at the end of a board or a record: an earlier text reads as 0 there.
+- Kinds of moves and time precisions can be added at the end of their lists.
+
+Anything else that changes what the numbers mean needs a new format: the order or the number of the elements in a layer (`Grid`, the links of Hashikake, `isEditable` within a layer), the meaning of a value, or the layers themselves. Take a character not used yet for new texts, and keep reading the earlier format, with the order and values it was written with. A record is played again when opened, so `impliedChanges` and `PlayHistory` must keep playing the moves of earlier ones.
+
+`test/share-codes.test.ts` keeps texts of every puzzle as they were shared. When it fails, URLs already shared are broken, so mend the reading, not the texts.
+
+The hint of a shared board is searched for again when it is opened, and only its level and step are shared. It may differ once the hints change, which is not promised; to see the very hint, open the URL in the version it was shared from.
+
 ### Adding a puzzle
 
 1. Create `src/puzzles/<id>/` implementing `PuzzleDefinition` (`src/core/types.ts`): URL decoding, rules check, the rules for the SAT solver (`solver.ts`), drawing and input.

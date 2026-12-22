@@ -257,7 +257,7 @@ describe("heyawake patterns", () => {
 
   it("tells a cell beside one of the pair it whitens by the shape it stands in", () => {
     const problem = heyawake.decode(parsePzprUrl("?heyawake/8/8/hkd38q20g41001s06v7v03u001g04i00")!);
-    const state = decodeBoard(heyawake, problem, "1BYHGX2VBKPbH66LUfxs4mF")!;
+    const state = decodeBoard(heyawake, problem, "3_prcVL26xQGXGP10Wo_jZxML")!;
     const deduction = [...heyawakeTechniques.find((t) => t.id === "heyawake.crossing-corridor")!.find(problem, state)].find((d) =>
       d.changes.some((ch) => ch.index === problem.grid.cell(5, 4)),
     )!;
@@ -304,7 +304,7 @@ describe("heyawake patterns", () => {
 
   it("tells cells tied in two ways as single cells when A and B are one cell each", () => {
     const problem = heyawake.decode(parsePzprUrl("?heyawake/8/8/lldb8q6jkt70001ng07s0000g2g20g403h")!);
-    const state = decodeBoard(heyawake, problem, "1C2ApZ4VrG_lMOAJh")!;
+    const state = decodeBoard(heyawake, problem, "3rEBX_m6vMaiVFktYATD")!;
     const deduction = [...heyawakeTechniques.find((t) => t.id === "heyawake.two-ways")!.find(problem, state)].find((d) =>
       d.changes.some((ch) => ch.index === problem.grid.cell(1, 1)),
     )!;
@@ -313,7 +313,7 @@ describe("heyawake patterns", () => {
 
   it("tells why cells tied in two ways cannot both be white, and shows the ways a room takes its black cells in each", () => {
     const problem = heyawake.decode(parsePzprUrl("?heyawake/8/8/lldb8q6jkt70001ng07s0000g2g20g403h")!);
-    const state = decodeBoard(heyawake, problem, "1C2ApZ4VrG_lMOAJh")!;
+    const state = decodeBoard(heyawake, problem, "3rEBX_m6vMaiVFktYATD")!;
     const deduction = [...heyawakeTechniques.find((t) => t.id === "heyawake.two-ways")!.find(problem, state)].find((d) =>
       d.changes.some((ch) => ch.index === problem.grid.cell(1, 1)),
     )!;
@@ -485,7 +485,7 @@ function hintAssuming(url: string, r: number, c: number) {
 }
 
 it("puts no ! over a contradiction whose places its message names by letters", () => {
-  const { def, problem, state, hint } = hintAssuming("heyawake/8/8/hca2qmllda0003sfs0060rvgg12g3g332g0g#1BfHHdqc9bbEfKJR9V", 0, 6);
+  const { def, problem, state, hint } = hintAssuming("heyawake/8/8/hca2qmllda0003sfs0060rvgg12g3g332g0g#3n7u70C3JMGS_hDASj6r", 0, 6);
   if (hint.type !== "hypothesis") throw new Error(hint.type);
   const view = presentHint(def, problem, state, hint, 3, hint.hypothesis.steps.length);
   expect(view.highlights.filter((h) => h.label === "!")).toEqual([]);
@@ -496,8 +496,8 @@ it("puts no ! over a contradiction whose places its message names by letters", (
 it("counts the ways of a room an assumption is in as its words tell, and says what the ways announced are of", () => {
   const url = "heyawake/8/8/8i4h4969icj0001jpv0300s0250g21320g";
   for (const [code, announced] of [
-    ["1Zdw3tHeHuNPYFw2aVJObb", "そう仮定すると、枠で囲んだ部屋に黒マスを隣り合わせずに置く方法は 1 通りだけになります。その置き方を確かめると矛盾が見つかるはずです。"],
-    ["1ZTrm4ZCQkJdJIg7guetnf", "そう仮定すると、枠で囲んだ部屋に黒マスを隣り合わせずに置く方法は 3 通りになります。それぞれを確かめると矛盾が見つかるはずです。"],
+    ["3FUMqunTSjwUjKw9m5w4kNLoX", "そう仮定すると、枠で囲んだ部屋に黒マスを隣り合わせずに置く方法は 1 通りだけになります。その置き方を確かめると矛盾が見つかるはずです。"],
+    ["3-vMoNTGG8yiCONOS7CeuvMkP", "そう仮定すると、枠で囲んだ部屋に黒マスを隣り合わせずに置く方法は 3 通りになります。それぞれを確かめると矛盾が見つかるはずです。"],
   ]) {
     const { def, problem, state, lastMove } = loadBoard("gen", `${url}#${code}`);
     const hint = findHint(def, problem, state, { lastMove });
@@ -527,7 +527,7 @@ function chosenHint(url: string, board: string) {
 }
 
 it("tells the one way a hint checks without numbering it", () => {
-  const { problem, state, hint } = chosenHint("?heyawake/8/8/hkd38q20g41001s06v7v03u001g04i00", "1BXMqtoeY76s-LzzsDJ2dV");
+  const { problem, state, hint } = chosenHint("?heyawake/8/8/hkd38q20g41001s06v7v03u001g04i00", "34LrOe7GEY2phd8XnnYGTs6r");
   expect(hint.deduction.cases).toHaveLength(1);
   const view = presentHint(heyawake as never, problem, state, hint as never, hintLevels(hint as never) - 1, 1);
   expect(view.paragraphs).toEqual(["A が黒マスだと、白マス D が A・E と盤面の端に囲まれて分断されてしまうので、成り立ちません。"]);
@@ -539,18 +539,18 @@ function labeledCells(view: { highlights: { label?: string; index: number }[] },
 
 it("labels the white cells a way cuts apart and the black cells shutting them in", () => {
   const url = "?heyawake/8/8/hkd38q20g41001s06v7v03u001g04i00";
-  const corridor = chosenHint(url, "1BXMqtoeY76s-LzzsDJ2dV");
+  const corridor = chosenHint(url, "34LrOe7GEY2phd8XnnYGTs6r");
   const cut = presentHint(heyawake as never, corridor.problem, corridor.state, corridor.hint as never, hintLevels(corridor.hint as never) - 1, 1);
   expect(labeledCells(cut, "D")).toEqual(["r1c6", "r1c7", "r1c8", "r2c7", "r2c8", "r3c6", "r3c7", "r3c8", "r4c7"]);
   expect(labeledCells(cut, "E")).toEqual(["r1c5", "r2c6", "r3c5"]);
-  const alone = chosenHint(url, "1isSkxmTvYkY7sri__JWet9");
+  const alone = chosenHint(url, "3T6RUuzc1ylp0dWWhK9C-Ss9b7");
   const shut = presentHint(heyawake as never, alone.problem, alone.state, alone.hint as never, hintLevels(alone.hint as never) - 1, 1);
   expect(shut.paragraphs).toEqual(["B が黒マスだと、白マス D が B に囲まれて分断されてしまうので、成り立ちません。"]);
   expect(labeledCells(shut, "D")).toEqual(["r3c5"]);
 });
 
 it("tells apart the ? each way of a room whitens beside its black cells and those it would cut the white cells apart", () => {
-  const { problem, state, hint } = chosenHint("?heyawake/8/8/hkd38q20g41001s06v7v03u001g04i00", "1tO8zhuYRtE4Qv5-9-aJl89");
+  const { problem, state, hint } = chosenHint("?heyawake/8/8/hkd38q20g41001s06v7v03u001g04i00", "3JuWXW7HvH5rLDw4BxDMw0TL57");
   expect(hint.technique.id).toBe("heyawake.either-way");
   const level = hintLevels(hint as never) - 1;
   const views = hint.deduction.cases!.map((_, i) => presentHint(heyawake as never, problem, state, hint as never, level, i + 1));
@@ -563,14 +563,14 @@ it("tells apart the ? each way of a room whitens beside its black cells and thos
 });
 
 it("spaces the label a way's reason begins with from the particle before it", () => {
-  const { problem, state, hint } = chosenHint("?heyawake/8/8/30o61gc30o600vo01vo700000103g12g1", "1BdFg6GtwtiYfvakAcDlN");
+  const { problem, state, hint } = chosenHint("?heyawake/8/8/30o61gc30o600vo01vo700000103g12g1", "3l4uduYs2f9PEw_e1IA4HKb");
   expect(hint.technique.id).toBe("heyawake.either-way");
   const view = presentHint(heyawake as never, problem, state, hint as never, hintLevels(hint as never) - 1, 2);
   expect(view.paragraphs).toEqual(["置き方 2: 黒マスを B に置いたとき、? は B の隣になるので白マスになります。"]);
 });
 
 it("tells a way of a room apart from the supposition of ? made inside it", () => {
-  const [, first, second] = caseSteps("heyawake/8/8/30o610830o6003o0vs0f03o00g1344g0g#1NXYPBqO2v8qb5tlH-3iD7LmoXz", "heyawake.either-way", { afterLastMove: false });
+  const [, first, second] = caseSteps("heyawake/8/8/30o610830o6003o0vs0f03o00g1344g0g#32vGrlhGG4wEVdppZ7PQYzVNv5Skgn", "heyawake.either-way", { afterLastMove: false });
   expect(first.text).toBe("置き方 1: 黒マスを B に置いたとき、? を黒マスにすると、白マス C が ?・B・D と盤面の端に囲まれて分断されるので、? は白マスになります。");
   expect(first.labels).toMatchObject({ "?": ["r2c5"], B: ["r1c6"] });
   expect(second.text).toBe("置き方 2: 黒マスを B に置いたとき、? は B の隣になるので白マスになります。");
@@ -588,7 +588,7 @@ it("tells cells tied in two ways of two cells each as one and the other", () => 
     "A の一方を黒マスにすると、黒マスが隣り合わないことと、白マスが C の白マスと並んで 3 つの部屋にまたがらないことから、もう一方の A も黒マス、B は 2 マスとも白マスに決まります。" +
     "A の一方を白マスにすると、同じように B は 2 マスとも黒マス、もう一方の A も白マスに決まるので、A と B のどちらか一方が 2 マスとも黒マスです。";
   const tied = "黒マスが隣り合わないことと、白マスが C の白マスと並んで 3 つの部屋にまたがらないことから、A と B は一方が 2 マスとも黒マス、もう一方が 2 マスとも白マスです。";
-  for (const url of ["heyawake/8/8/30o61gc128i003o0fs7vv0000g14i0h#12FIx8ytEJmIh78aW_49", "heyawake/8/8/b2om5g410800003g1vvov3vg0h0h2g02#1BFJNMQMD0F5OkvcJfjvgh"]) {
+  for (const url of ["heyawake/8/8/30o61gc128i003o0fs7vv0000g14i0h#3Ywa-zzrvCWe4k9iHDst_x7", "heyawake/8/8/b2om5g410800003g1vvov3vg0h0h2g02#3xMiZKA5EEvWDjn9nAG_HfBD"]) {
     const [guide, message] = either(url);
     expect(guide.slice(0, follow.length)).toBe(follow);
     expect(message.slice(0, tied.length)).toBe(tied);
@@ -604,10 +604,10 @@ it("tells the room that two ways fill or overfill by its number rather than by p
     const text = (level: number, step?: number) => presentHint(def, problem, state, hint, level, step).paragraphs.filter((p) => typeof p === "string")[0] as string;
     return { guide: text(3), steps: hint.deduction.cases!.map((_, i) => text(4, i + 1)), message: text(hintLevels(hint)) };
   };
-  const filled = texts("heyawake/8/8/30o61gc128i003o0fs7vv0000g14i0h#12FIx8ytEJmIh78aW_49");
+  const filled = texts("heyawake/8/8/30o61gc128i003o0fs7vv0000g14i0h#3Ywa-zzrvCWe4k9iHDst_x7");
   expect(filled.guide).toMatch(/A と B のどちらが黒マスのときも、\? のある部屋に黒マスがいくつ入るか見てみましょう。$/);
   expect(filled.message).toMatch(/どちらが黒マスでも、\? のある部屋の黒マスは数字の数だけそろうので、\? は白マスです。$/);
-  const overfilled = texts("heyawake/8/8/30o62cj4p69g000fvo003ge01g0j10g#1JYd7jui2Ki2gZxzJ");
+  const overfilled = texts("heyawake/8/8/30o62cj4p69g000fvo003ge01g0j10g#339EpyrFk0Qn5yrshjmT");
   expect(overfilled.steps).toEqual(["A が黒マスだと、数字 1 の部屋に A の 2 マスが入って、黒マスが 1 を超えてしまうので、成り立ちません。"]);
   expect(overfilled.message).toMatch(
     /A が黒マスだと、数字 1 の部屋に A の 2 マスが入って、黒マスが 1 を超えてしまうので、B が黒マス、A が白マスです。B が黒マスなので、\? のある部屋の黒マスは数字の数だけそろい、\? は白マスです。$/,
@@ -630,7 +630,7 @@ function caseSteps(url: string, techniqueId: string, { afterLastMove = true } = 
 }
 
 it("tells whose white cells a black cell beside a 2×n room would shut in, and by what, in each way", () => {
-  const [, first, second] = caseSteps("heyawake/8/8/30p69icb2om003o0e3vg0s000g1g4i031#1Hfv3vb_zRNm4ZdskyZx", "heyawake.beside-foot");
+  const [, first, second] = caseSteps("heyawake/8/8/30p69icb2om003o0e3vg0s000g1g4i031#3v7DuG6AEO3MiULK3Nu5kzj", "heyawake.beside-foot");
   expect(first.text).toBe("置き方 1: 黒マスを B に置いたとき、B の隣の ? は白マスです。もう一方の ? も、黒マスにすると白マス C が ?・B と盤面の端に囲まれて分断されるので白マスになります。");
   expect(first.labels).toMatchObject({ B: ["r6c3", "r7c4", "r8c3"], C: ["r8c4"] });
   expect(second.text).toBe("置き方 2: 黒マスを B に置いたとき、B の隣の ? は白マスです。もう一方の ? も、黒マスにすると白マス C が ? と B に囲まれて分断されるので白マスになります。");
@@ -638,13 +638,13 @@ it("tells whose white cells a black cell beside a 2×n room would shut in, and b
 });
 
 it("tells the supposition that ? is black as a clause of its own before what ? becomes", () => {
-  const [, , second] = caseSteps("heyawake/8/8/n5pebiol59a0003g0rrv00001i01j0#1JE5Z-4ZWYv_pZPEo2mIKh", "heyawake.two-ways", { afterLastMove: false });
+  const [, , second] = caseSteps("heyawake/8/8/n5pebiol59a0003g0rrv00001i01j0#3u9EehtX-QhcQUkEfA1U2MQVD", "heyawake.two-ways", { afterLastMove: false });
   expect(second.text).toBe("置き方 2: B が黒マスのとき、? を黒マスにすると、白マス D が ?・B と盤面の端に囲まれて分断されるので、? は白マスです。");
   expect(second.labels).toMatchObject({ B: ["r1c5", "r2c4"], "?": ["r1c3"], D: ["r1c4"] });
 });
 
 it("tells each cell leaving a room too few places for its black cells as the one assumed, with the places it shuts and leaves", () => {
-  const steps = caseSteps("heyawake/8/8/30p69icb2om003o0e3vg0s000g1g4i031#13EvfSGzCUnuyPYfQMlF5", "heyawake.room-placement");
+  const steps = caseSteps("heyawake/8/8/30p69icb2om003o0e3vg0s000g1g4i031#3i1bbg1KCrrxFZj_UE-gZKLz", "heyawake.room-placement");
   expect(steps.map((s) => s.text)).toEqual([
     "? の 3 マスをひとつずつ黒マスにしてみましょう。",
     ...steps.slice(1).map(() => "仮 を黒マスにすると、隣の B には黒マスを置けなくなり、残る C には隣り合わせずに黒マスを 2 個までしか置けないので、残りの黒マス 3 個が入りません。"),
@@ -657,7 +657,7 @@ it("tells each cell leaving a room too few places for its black cells as the one
 });
 
 it("whitens the middles of the sides of a 3×3 room of 4 in one hint, as any of them black leaves only the way cutting off the center", () => {
-  const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/8/8/30p69icb2om003o0e3vg0s000g1g4i031#1DjDRe1574wK5qwFhQFLWWk5");
+  const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/8/8/30p69icb2om003o0e3vg0s000g1g4i031#3qrBv8x4CffyN48xh0ScEKWstJz");
   const hint = findHint(def, problem, state, { lastMove });
   if (hint.type !== "deduction") throw new Error(hint.type);
   const cell = (r: number, c: number) => (r - 1) * 8 + (c - 1);
@@ -666,12 +666,12 @@ it("whitens the middles of the sides of a 3×3 room of 4 in one hint, as any of 
   expect(hint.deduction.message).toBe(
     "? のどれを黒マスにしても、A の部屋に黒マスを隣り合わせずに置く方法は ? をすべて黒マスにする 1 通りしかなく、その置き方では白マスが黒マスの並びで分断されてしまいます",
   );
-  const [, broken] = caseSteps("heyawake/8/8/30p69icb2om003o0e3vg0s000g1g4i031#1DjDRe1574wK5qwFhQFLWWk5", "heyawake.room-placement");
+  const [, broken] = caseSteps("heyawake/8/8/30p69icb2om003o0e3vg0s000g1g4i031#3qrBv8x4CffyN48xh0ScEKWstJz", "heyawake.room-placement");
   expect(broken).toEqual({ text: "白マスが黒マスの並びで分断されてしまいます（盤面の !）。", labels: { "!": ["r3c3", "r5c3", "r4c2", "r4c4"] } });
 });
 
 it("decides all a room settles in the ways the rules beyond it leave, not only those the room alone settles", () => {
-  const { hint } = chosenHint("?heyawake/8/8/lldb8m5ldbag0007uu3o003013g22231g21g", "1GmQ93Eijr3AMbPdkJZ");
+  const { hint } = chosenHint("?heyawake/8/8/lldb8m5ldbag0007uu3o003013g22231g21g", "33JDTIXb6Q-hOyvMPl7ISz");
   expect(hint.technique.id).toBe("heyawake.room-placement");
   const cells = (r: number, c: number) => (r - 1) * 8 + (c - 1);
   expect(hint.deduction.changes.map((ch) => [ch.index, ch.value]).sort(([a], [b]) => a - b)).toEqual([
@@ -702,12 +702,12 @@ it("tells a step of an assumption by the easiest technique deciding it on the bo
     if (hint.type !== "hypothesis") throw new Error(hint.type);
     return hint.hypothesis.steps.map((step) => step.techniqueId);
   };
-  expect(stepTechniques("heyawake/8/8/hca2qmllda0003sfs0060rvgg12g3g332g0g#1BfHHdqc9bbEfKJR9V", 0, 6)).toEqual([
+  expect(stepTechniques("heyawake/8/8/hca2qmllda0003sfs0060rvgg12g3g332g0g#3n7u70C3JMGS_hDASj6r", 0, 6)).toEqual([
     "heyawake.adjacent",
     "heyawake.connectivity",
     "heyawake.three-rooms",
   ]);
-  expect(stepTechniques("heyawake/8/8/hca2qmllda0003sfs0060rvgg12g3g332g0g#1k-WGqNm6wpW_7Dow9", 1, 5)).toEqual(["heyawake.adjacent", "heyawake.room-needs-all"]);
+  expect(stepTechniques("heyawake/8/8/hca2qmllda0003sfs0060rvgg12g3g332g0g#3TkSZJDaJrAmfChk2HRh7", 1, 5)).toEqual(["heyawake.adjacent", "heyawake.room-needs-all"]);
 });
 
 it("first tells what to look for in the shape the hint points at", () => {
@@ -718,13 +718,13 @@ it("first tells what to look for in the shape the hint points at", () => {
     expect(hint.deduction.techniqueId).toBe(techniqueId);
     return presentHint(def, problem, state, hint, 1).paragraphs[0];
   };
-  expect(firstLevel("heyawake/8/8/a2hjcr6pkl5003vg0000fg00120g15g02g#1QPcAYrny6r7zEnXxl9-zGYbh", "heyawake.beside-foot")).toBe(
+  expect(firstLevel("heyawake/8/8/a2hjcr6pkl5003vg0000fg00120g15g02g#39EIA2L_bTvG0GJ1bYnI3z5GMw3D", "heyawake.beside-foot")).toBe(
     "1 辺が盤面の端に接する 2×2 の部屋で、2 が書かれたものを探してみましょう。",
   );
-  expect(firstLevel("heyawake/8/8/a2hjcr6pkl5003vg0000fg00120g15g02g#1CZb9J062JCJYMpo2HnaUf", "heyawake.divided-room")).toBe(
+  expect(firstLevel("heyawake/8/8/a2hjcr6pkl5003vg0000fg00120g15g02g#3BYBI7MvW9isu4aTbEn-1keov", "heyawake.divided-room")).toBe(
     "黒マスを置ける場所が狭まって、足りない黒マスを隣り合わせずに置く余裕がなくなった部屋を探してみましょう。",
   );
-  expect(firstLevel("heyawake/8/8/g40118aaikl003vvo0vg0000g2323g0g0#1P19hraoSIPQttJl", "heyawake.pair-wall")).toBe(
+  expect(firstLevel("heyawake/8/8/g40118aaikl003vvo0vg0000g2323g0g0#3bxHoh3GgZFmTKtbaTL", "heyawake.pair-wall")).toBe(
     "黒マスにすると、どちらかが黒マスになる 2 マスの組と斜めにつながって、白マスを分ける壁ができるマスを探してみましょう。",
   );
 });
@@ -741,7 +741,7 @@ it("calls the assumed cell 仮 in a contradiction and stacks no letters on a cel
     for (const h of view.highlights) if (h.label) at.set(h.index, (at.get(h.index) ?? new Set()).add(h.label));
     return [...at.values()].filter((labels) => labels.size > 1).map((labels) => [...labels]);
   };
-  const wall = replay("heyawake/8/8/28icj4p68200u3o00070vrvg052i23g#1OVenPgZpbHXSOj2mu54JB");
+  const wall = replay("heyawake/8/8/28icj4p68200u3o00070vrvg052i23g#3anHHNBOtYskf8OkdHtNdzwSD");
   expect(wall.paragraphs.slice(1, 3)).toEqual([
     ["1 手目", "（", "基本ルール「", { technique: "heyawake.adjacent" }, "」", "）", ": 黒マス 仮 の上下左右の A を黒マスにすると、黒マスが隣り合ってしまいます。"],
     "矛盾: B、C はそれぞれ 2 マスの組で、どちらも両方を白マスにすると 3 つの部屋にまたがるので、どちらかが黒マスです。B、C は、組のどちらが黒マスになっても黒マスやほかの組と斜めにつながるので、つながって壁になります。この壁と黒マス 仮、D、E、F、G、H が斜めにつながって、盤面の上端から左端まで続いて白マスを分断しています。",
@@ -750,7 +750,7 @@ it("calls the assumed cell 仮 in a contradiction and stacks no letters on a cel
 });
 
 it("shows one contradiction where the black cells every way of a room puts break a rule already", () => {
-  const board = loadBoard("gen", "heyawake/8/8/28icj4p68200u3o00070vrvg052i23g#1DPXZ8-xjM6JzG_ernzEwh");
+  const board = loadBoard("gen", "heyawake/8/8/28icj4p68200u3o00070vrvg052i23g#3BcBm-T8Q4-uxnDmN-9XPmJhD");
   const { problem, state } = board;
   // Without the placements of rooms, which reach the contradiction on this board before the wall of pairs does.
   const def = searchedHere({ ...board.def, techniques: board.def.techniques.filter((t) => t.id !== "heyawake.room-placement") });
@@ -766,7 +766,7 @@ it("shows one contradiction where the black cells every way of a room puts break
 });
 
 it("names a divided room by its parts, so that no cell carries two labels", () => {
-  const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/8/8/28i4h082gk5003ofu00fu000g3g244g00#1BJxkHw-1Cfb-Ys_SlH2Z");
+  const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/8/8/28i4h082gk5003ofu00fu000g3g244g00#3r5kw0f80Jh0dWO6d6xKPsz");
   const hint = findHint(def, problem, state, { lastMove });
   if (hint.type !== "hypothesis") throw new Error(hint.type);
   const view = presentHint(def, problem, state, hint, 3, 1);
@@ -779,7 +779,7 @@ it("names a divided room by its parts, so that no cell carries two labels", () =
 });
 
 it("names the white cells the black cells close in, not the larger part with fewer whites decided", () => {
-  const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/8/8/c30o518b0o60000fu00fu0001g0g24g01#1N0OKws9swu502EhN3t3Et");
+  const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/8/8/c30o518b0o60000fu00fu0001g0g24g01#3I9G3oyBkIc3471e82CbvbuJb");
   const hint = findHint(easiestFirst(def), problem, state, { lastMove });
   if (hint.type !== "deduction") throw new Error(hint.type);
   const view = presentHint(def, problem, state, hint, 4, 2);
@@ -790,7 +790,7 @@ it("names the white cells the black cells close in, not the larger part with few
 });
 
 it("tells the border along with the black cells when it closes in only some of the white cells told", () => {
-  const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/8/8/30o610830o6003o0vs0f03o00g1344g0g#1E58M3ZTWN2LGyYGeafPPdR");
+  const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/8/8/30o610830o6003o0vs0f03o00g1344g0g#30RCa2c_i0sbRSpJX4mKwqee6j");
   const hint = findHint(easiestFirst(def), problem, state, { lastMove });
   if (hint.type !== "deduction") throw new Error(hint.type);
   expect(presentHint(def, problem, state, hint, 4, 1).paragraphs.join("")).toContain("白マス C が ?・B や盤面の端に囲まれて分断される");
@@ -807,17 +807,17 @@ describe("the cells the white cells would be cut apart or run through rooms by",
   };
 
   it("names the white cells two cells would run through three rooms with", () => {
-    const { text, view } = answer("heyawake/8/8/30o610830o6003o0vs0f03o00g1344g0g#116v_7V40UcpAkv9YWO1", "heyawake.two-ways");
+    const { text, view } = answer("heyawake/8/8/30o610830o6003o0vs0f03o00g1344g0g#3Gxa8NnLX1ShmNFXW2iwsdr", "heyawake.two-ways");
     expect(text).toMatch(/^黒マスが隣り合わないことと、白マスが C の白マスと並んで 3 つの部屋にまたがらないことから、/);
     expect(labeledCells(view, "C")).toEqual(["r1c4", "r2c4"]);
   });
 
   it("names the black cells a corridor would join into a wall, and the white cells it would cut off", () => {
-    const diagonal = answer("heyawake/8/8/n5pebiol59a0003g0rrv00001i01j0#1CXRr1aI0Sr2VO3HncPdub", "heyawake.crossing-corridor");
+    const diagonal = answer("heyawake/8/8/n5pebiol59a0003g0rrv00001i01j0#319BIYoaP8rDkAdgnv00ogYR_", "heyawake.crossing-corridor");
     expect(diagonal.text).toMatch(/A のどちらが黒マスでも、白マス C が \?・A・B と盤面の端に囲まれて分断されてしまいます。/);
     expect(labeledCells(diagonal.view, "B")).toEqual(["r1c5", "r2c4", "r3c5", "r4c4", "r5c3"]);
     expect(labeledCells(diagonal.view, "C")).toEqual(["r1c3", "r1c4", "r2c3", "r3c3", "r3c4", "r4c3"]);
-    const beside = answer("heyawake/8/8/28i4h082gk5003ofu00fu000g3g244g00#1FjSg6IKJx33kqUkVFPo1", "heyawake.crossing-corridor");
+    const beside = answer("heyawake/8/8/28i4h082gk5003ofu00fu000g3g244g00#3NKChrdJb8C5BwaUmdIqKfRr", "heyawake.crossing-corridor");
     expect(beside.text).toMatch(/もう一方が黒マスになり、白マス C が \?・A・B と盤面の端に囲まれて分断されてしまいます。/);
     expect(labeledCells(beside.view, "B")).toEqual(["r4c6", "r4c8", "r5c5", "r5c7", "r6c4"]);
   });
@@ -841,13 +841,13 @@ it("names the white cells a black ? would cut off, and what shuts them in, in a 
     { text: "? を黒マスにすると、白マス A がほかの白マスとつながったままでいられるか、B の黒マスも合わせて考えてみましょう。", labels },
     { text: "? を黒マスにすると、白マス A が ?・B と盤面の端に囲まれて分断されるので、? は白マスに決まります。", labels },
   ];
-  expect(levels("heyawake/8/8/n5pebiol59a0003g0rrv00001i01j0#1Cm66PfgA3IuW46hikLZ_gP")).toEqual(cornered({ "?": ["r1c3"], A: ["r1c4"], B: ["r2c4", "r1c5"] }));
-  expect(levels("heyawake/8/8/hsf7pufgt18001s0003sfs0012h13g3g0#1CS9MI30aPGbNTZJpStPCr")).toEqual(cornered({ "?": ["r1c5"], A: ["r1c6"], B: ["r2c6", "r1c7"] }));
-  expect(levels("heyawake/8/8/20g410a2gk50u07v03vgu00002g4430h#1CS9IXViJbrxC46xsZ4aFH")).toEqual(cornered({ "?": ["r8c2"], A: ["r8c1"], B: ["r7c1"] }));
+  expect(levels("heyawake/8/8/n5pebiol59a0003g0rrv00001i01j0#3xjBLwfOKbrBv7e2b1_ZjN-Puf")).toEqual(cornered({ "?": ["r1c3"], A: ["r1c4"], B: ["r2c4", "r1c5"] }));
+  expect(levels("heyawake/8/8/hsf7pufgt18001s0003sfs0012h13g3g0#3hDBHTf16hbEge53BUXeozglP")).toEqual(cornered({ "?": ["r1c5"], A: ["r1c6"], B: ["r2c6", "r1c7"] }));
+  expect(levels("heyawake/8/8/20g410a2gk50u07v03vgu00002g4430h#3vcBHTfuXc2i5pliMXnk3J2qH")).toEqual(cornered({ "?": ["r8c2"], A: ["r8c1"], B: ["r7c1"] }));
 });
 
 it("tells once what ? black breaks when it breaks the same in both ways", () => {
-  const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/8/8/8i4h4969icj0001jpv0300s0250g21320g#1GJn9vdhjutvBDsKdN");
+  const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/8/8/8i4h4969icj0001jpv0300s0250g21320g#3GQDCKMCExXc88z47JU6b");
   const hint = findHint(def, problem, state, { lastMove });
   if (hint.type !== "deduction") throw new Error(hint.type);
   expect(hint.deduction.message).toBe(
@@ -863,19 +863,19 @@ describe("the black cells a hint tells cut the white cells apart", () => {
   };
 
   it("leaves out of the wall a black cell standing inside the white cells it shuts in", () => {
-    const shut = view("heyawake/8/8/hsf7pufgt18001s0003sfs0012h13g3g0#1IQg2BxIiTLMT-Lail5SVTJ_", 4, 3);
+    const shut = view("heyawake/8/8/hsf7pufgt18001s0003sfs0012h13g3g0#3qDEH_Ch3RJt212yb3H2LUXpnE3", 4, 3);
     expect(shut.paragraphs[0]).toContain("白マス C が ?・B・D と盤面の端に囲まれて分断される");
     expect(labeledCells(shut, "D")).toEqual(["r1c7", "r2c6", "r3c7", "r4c6", "r5c5", "r6c4"]);
   });
 
   it("marks the row of black cells a placement cuts the white cells apart with", () => {
-    const cut = view("heyawake/8/8/20g410a2gk50u07v03vgu00002g4430h#1alx5X1C-a-9QDV2BCbjbz", 4, 1);
+    const cut = view("heyawake/8/8/20g410a2gk50u07v03vgu00002g4430h#3MSNIQUAsdtiTiGUX_GQGttgn", 4, 1);
     expect(cut.paragraphs).toEqual(["白マスが黒マスの並びで分断されてしまいます（盤面の !）。"]);
     expect(labeledCells(cut, "!")).toEqual(["r3c6", "r3c8", "r4c1", "r4c3", "r4c5", "r4c7", "r5c2", "r5c4"]);
   });
 
   it("names every black cell a wall of pairs goes on through to split the white cells", () => {
-    const { def, problem, state } = loadBoard("gen", "heyawake/8/8/2gk510928i4g03o0u3o0u3v00g02231g0g#1Z51YFrsn2fWDln3uPVxcX");
+    const { def, problem, state } = loadBoard("gen", "heyawake/8/8/2gk510928i4g03o0u3o0u3v00g02231g0g#3IxMxv9kL_L78Clb7Usnas80X");
     const assessment = assessAssumption(def, problem, state, { layer: "cells", index: problem.grid.cell(5, 5), values: [BLACK, WHITE] }, 40)!;
     const wall = presentHint(def, problem, state, { type: "hypothesis", hypothesis: followAssessment(def, problem, state, assessment) }, 3, 4);
     expect(wall.paragraphs).toContain(
@@ -888,7 +888,7 @@ describe("the black cells a hint tells cut the white cells apart", () => {
 
 describe("a value ruled out by a room it leaves without a placement", () => {
   it("is assumed and followed step by step rather than told inside another assumption", () => {
-    const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/8/8/2gk510928i4g03o0u3o0u3v00g02231g0g#1Z51YFrsn2fWDln3uPVxcX");
+    const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/8/8/2gk510928i4g03o0u3o0u3v00g02231g0g#3IxMxv9kL_L78Clb7Usnas80X");
     const hint = findHint(def, problem, state, { lastMove });
     if (hint.type !== "hypothesis") throw new Error(hint.type);
     expect(hint.hypothesis.assumption).toEqual({ layer: "cells", index: problem.grid.cell(6, 6), value: BLACK });
@@ -897,7 +897,7 @@ describe("a value ruled out by a room it leaves without a placement", () => {
   });
 
   it("is shown breaking by a cell of the room that breaks a rule either way, rather than by its three placements", () => {
-    const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/8/8/2gk510928i4g03o0u3o0u3v00g02231g0g#1Z51YFrsn2fWDln3uPVxcX");
+    const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/8/8/2gk510928i4g03o0u3o0u3v00g02231g0g#3IxMxv9kL_L78Clb7Usnas80X");
     const hint = findHint(def, problem, state, { lastMove });
     const text = (step: number) => presentHint(def, problem, state, hint, 3, step);
     expect(text(4).paragraphs.slice(1)).toEqual(["矛盾: 枠で囲んだ部屋の A は、黒マスにしても白マスにしてもルールに反します。", "A を黒マスにすると、白マスが黒マスの並びで分断されてしまいます（盤面の !）。"]);
@@ -911,7 +911,7 @@ describe("a value ruled out by a room it leaves without a placement", () => {
   });
 
   it("is assumed rather than told by the technique deciding it, with what each step decides", () => {
-    const loaded = loadBoard("gen", "heyawake/8/8/30o610830o6003o0vs0f03o00g1344g0g#116v_7V40UcpAkv9YWO1");
+    const loaded = loadBoard("gen", "heyawake/8/8/30o610830o6003o0vs0f03o00g1344g0g#3Gxa8NnLX1ShmNFXW2iwsdr");
     const board = { ...loaded, def: easiestFirst(loaded.def) };
     const { hint, state } = [...hintsOf(board, 2)][1];
     if (hint.type !== "hypothesis") throw new Error(hint.type);
@@ -925,21 +925,21 @@ describe("a value ruled out by a room it leaves without a placement", () => {
 });
 
 it("shades the last black cell before the white cells left, as the board is solved without them", () => {
-  const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/6/6/iiqqqo07o00fg202g31#198Uk_cVhI7YV");
+  const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/6/6/iiqqqo07o00fg202g31#3ec8HeKTgrCR2wr");
   const hint = findHint(def, problem, state, { lastMove });
   if (hint.type !== "deduction") throw new Error(hint.type);
   expect(hint.deduction.changes).toEqual([{ layer: "cells", index: problem.grid.cell(3, 2), value: BLACK }]);
 });
 
 it("whitens a 0 room before a black cell, as a player starts there", () => {
-  const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/6/6/iiqqqo07o00fg202g31#1IAzLT1cHp9p");
+  const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/6/6/iiqqqo07o00fg202g31#3b9H2HJXB6HT7T");
   const hint = findHint(def, problem, state, { lastMove });
   if (hint.type !== "deduction") throw new Error(hint.type);
   expect(hint.technique.id).toBe("heyawake.zero");
 });
 
 it("whitens the cells next to a black cell before a room reasons from them as counted out", () => {
-  const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/6/6/iiqqqo07o00fg202g31#1IAzLT1cHp9p");
+  const { def, problem, state, lastMove } = loadBoard("gen", "heyawake/6/6/iiqqqo07o00fg202g31#3b9H2HJXB6HT7T");
   const zero = findHint(def, problem, state, { lastMove });
   if (zero.type !== "deduction") throw new Error(zero.type);
   for (const ch of zero.deduction.changes) state[ch.layer][ch.index] = ch.value;

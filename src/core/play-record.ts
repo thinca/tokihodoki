@@ -5,14 +5,19 @@ import { statesEqual, type Change, type Problem, type PuzzleDefinition } from ".
 /** How finely the time of each move is shared. */
 export type TimePrecision = "none" | "rough" | "second" | "decisecond" | "millisecond";
 
+/** Written by their place here, so new ones go to the end. */
 export const TIME_PRECISIONS: TimePrecision[] = ["none", "rough", "second", "decisecond", "millisecond"];
 
 const UNIT_MS: Record<Exclude<TimePrecision, "none" | "rough">, number> = { second: 1000, decisecond: 100, millisecond: 1 };
 
-/** Seconds between moves in "rough" precision, coarser for longer pauses, which are what tell. */
+/**
+ * Seconds between moves in "rough" precision, coarser for longer pauses, which are what tell. Part
+ * of the format, as the places here are written.
+ */
 const ROUGH_SECONDS = [0, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192];
 
-const RECORD = "2";
+const RECORD = "4";
+/** Written by their place here, so new ones go to the end. */
 const KINDS: Move["kind"][] = ["changes", "trial", "accept", "reject", "hint"];
 
 /**
@@ -88,7 +93,8 @@ function bitLength(n: number): number {
 /**
  * The way the board was solved, as text for the fragment of a URL. Elements are numbered across
  * layers as in boards, and written either as they are or as the step from the previous one, which
- * is short when the player works in one place, whichever is shorter.
+ * is short when the player works in one place, whichever is shorter. Only layers with a change are
+ * counted, so that the numbers do not depend on whether elements of the others can be changed.
  */
 export function encodeRecord<P extends Problem>(def: PuzzleDefinition<P>, problem: P, record: PlayRecord, precision: TimePrecision): string {
   const w = new Writer();
@@ -97,22 +103,25 @@ export function encodeRecord<P extends Problem>(def: PuzzleDefinition<P>, proble
   w.put(fromStart ? 1 : 0, 2);
   if (!fromStart) writeBoard(w, def, problem, record.origin);
 
-  const positionOf = new Map<string, number>();
-  for (const layer of LAYERS) for (const i of editableIndices(def, problem, initial, layer)) positionOf.set(`${layer}:${i}`, positionOf.size);
-  const elementCount = positionOf.size;
-  const changes = record.moves.flatMap((m) => (m.kind === "changes" ? m.changes : []));
-  const radixOf = new Map<Change["layer"], number>();
-  for (const layer of LAYERS) {
-    if (editableIndices(def, problem, initial, layer).length === 0) continue;
-    radixOf.set(layer, Math.max(0, ...changes.filter((ch) => ch.layer === layer).map((ch) => ch.value)) + 1);
-    w.putUint(radixOf.get(layer)!);
-  }
-
   const { moves } = record;
   w.putUint(moves.length);
   if (moves.length === 0) return w.toText(RECORD);
-  const withKinds = moves.some((m) => m.kind !== "changes");
-  w.put(withKinds ? 1 : 0, 2);
+
+  const positionOf = new Map<string, number>();
+  const changes = moves.flatMap((m) => (m.kind === "changes" ? m.changes : []));
+  const radixOf = new Map<Change["layer"], number>();
+  for (const layer of LAYERS) {
+    const values = changes.filter((ch) => ch.layer === layer).map((ch) => ch.value);
+    w.put(values.length > 0 ? 1 : 0, 2);
+    if (values.length === 0) continue;
+    radixOf.set(layer, Math.max(...values) + 1);
+    w.putUint(radixOf.get(layer)!);
+    for (const i of editableIndices(def, problem, initial, layer)) positionOf.set(`${layer}:${i}`, positionOf.size);
+  }
+  const elementCount = positionOf.size;
+
+  const kindRadix = Math.max(...moves.map((m) => KINDS.indexOf(m.kind))) + 1;
+  w.putUint(kindRadix);
   const maxChanges = Math.max(1, ...moves.map((m) => (m.kind === "changes" ? m.changes.length : 1)));
   w.putUint(maxChanges);
 
@@ -123,7 +132,7 @@ export function encodeRecord<P extends Problem>(def: PuzzleDefinition<P>, proble
   w.put(byStep ? 1 : 0, 2);
   if (byStep) w.putUint(stepBits);
 
-  w.put(TIME_PRECISIONS.indexOf(precision), TIME_PRECISIONS.length);
+  w.putUint(TIME_PRECISIONS.indexOf(precision));
   const { gaps } = timeGaps(moves, precision);
   const gapBits = Math.max(0, ...gaps.map(bitLength));
   if (precision === "rough") w.put(Math.max(...gaps), ROUGH_SECONDS.length);
@@ -132,7 +141,7 @@ export function encodeRecord<P extends Problem>(def: PuzzleDefinition<P>, proble
 
   let next = 0;
   moves.forEach((move, m) => {
-    if (withKinds) w.put(KINDS.indexOf(move.kind), KINDS.length);
+    w.put(KINDS.indexOf(move.kind), kindRadix);
     if (precision === "rough") w.put(gaps[m], maxRough);
     else if (precision !== "none") w.putUint(gaps[m], gapBits);
     if (move.kind === "hint") {
@@ -161,26 +170,30 @@ export function decodeRecord<P extends Problem>(def: PuzzleDefinition<P>, proble
   try {
     const initial = def.createState(problem);
     const origin = r.take(2) === 1n ? initial : readBoard(r, def, problem);
-    const elements = LAYERS.flatMap((layer) => editableIndices(def, problem, initial, layer).map((index) => ({ layer, index })));
-    const radixOf = new Map<Change["layer"], number>();
-    for (const layer of LAYERS) {
-      if (editableIndices(def, problem, initial, layer).length > 0) radixOf.set(layer, r.takeUint());
-    }
     const count = r.takeUint();
     const moves: Move[] = [];
     let precision: TimePrecision = "none";
     if (count > 0) {
-      const withKinds = r.take(2) === 1n;
+      const elements: Pick<Change, "layer" | "index">[] = [];
+      const radixOf = new Map<Change["layer"], number>();
+      for (const layer of LAYERS) {
+        if (r.take(2) === 0n) continue;
+        radixOf.set(layer, r.takeUint());
+        for (const index of editableIndices(def, problem, initial, layer)) elements.push({ layer, index });
+      }
+      const kindRadix = r.takeUint();
       const maxChanges = r.takeUint();
       const byStep = r.take(2) === 1n;
       const stepBits = byStep ? r.takeUint() : 0;
-      precision = TIME_PRECISIONS[Number(r.take(TIME_PRECISIONS.length))];
+      precision = TIME_PRECISIONS[r.takeUint()];
+      if (!precision) return null;
       const maxRough = precision === "rough" ? Number(r.take(ROUGH_SECONDS.length)) + 1 : 0;
       const gapBits = precision !== "rough" && precision !== "none" ? r.takeUint() : 0;
       let time = 0;
       let position = 0;
       for (let m = 0; m < count; m++) {
-        const kind = withKinds ? KINDS[Number(r.take(KINDS.length))] : "changes";
+        const kind = KINDS[Number(r.take(kindRadix))];
+        if (!kind) return null;
         if (precision === "rough") time += ROUGH_SECONDS[Number(r.take(maxRough))] * 1000;
         else if (precision !== "none") time += r.takeUint(gapBits) * UNIT_MS[precision];
         if (kind === "hint") {
