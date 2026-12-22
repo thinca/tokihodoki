@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { NESTED_TECHNIQUE_ID, assessAssumption, followAssessment } from "../src/core/engine.ts";
+import { NESTED_TECHNIQUE_ID, assessAssumption, followAssessment, hintFromHypothesis, type Hint } from "../src/core/engine.ts";
 import { hintSteps, presentHint } from "../src/core/hint-presenter.ts";
 import { type BoardState, type Deduction, type Problem, type PuzzleDefinition } from "../src/core/types.ts";
 import { plainText } from "./hint-views.ts";
@@ -148,4 +148,32 @@ it("tells a contradiction that fills cells after a last step that fills cells, n
     texts: ["矛盾: A の形は水色のマスに収まりません。", "したがって、仮 は「・」に決まります。"],
     drawn: ["assume仮0", "errorA1", "shape1", "room2"],
   });
+});
+
+it("tells in one step what two steps reasoning alike decide, though their messages tell what differs from board to board", () => {
+  const def = (alike: boolean) =>
+    ({
+      techniques: [
+        {
+          id: "t",
+          difficulty: 1,
+          *find(_problem: Problem, state: BoardState) {
+            const left = [1, 2].filter((index) => state.cells[index] === 0);
+            if (state.cells[0] !== 1) return;
+            for (const index of left) yield { techniqueId: "t", reasons: [], changes: [{ layer: "cells", index, value: 1 }], guide: "", message: `残り ${left.length} マス`, ...(alike ? { alike: "残りのマス" } : {}) };
+          },
+        },
+      ],
+      findContradiction: (_problem: Problem, state: BoardState) => (state.cells[1] === 1 && state.cells[2] === 1 ? { message: "", highlights: [] } : null),
+    }) as unknown as PuzzleDefinition<Problem>;
+  const state: BoardState = { cells: [0, 0, 0], edges: [], notes: [] };
+  const steps = (def: PuzzleDefinition<Problem>) => {
+    const first = [...def.techniques[0].find({} as Problem, { ...state, cells: [1, 0, 0] })][0];
+    const second = [...def.techniques[0].find({} as Problem, { ...state, cells: [1, 1, 0] })][0];
+    const hypothesis = { assumption: { layer: "cells" as const, index: 0, value: 1 }, steps: [first, second], contradiction: { message: "", highlights: [] }, hypotheticalState: { ...state, cells: [1, 1, 1] }, conclusion: [{ layer: "cells" as const, index: 0, value: 2 }] };
+    const told = hintFromHypothesis(def, {} as Problem, state, hypothesis) as Hint & { type: "hypothesis" };
+    return told.hypothesis.steps.map((step) => step.changes.map((ch) => ch.index));
+  };
+  expect(steps(def(true))).toEqual([[1, 2]]);
+  expect(steps(def(false))).toEqual([[1], [2]]);
 });

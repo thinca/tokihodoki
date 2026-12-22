@@ -138,6 +138,11 @@ function* candidates<P extends Problem>(def: PuzzleDefinition<P>, problem: P, st
   }
 }
 
+/** Whether the two deductions reason the same way, as far as what they tell shows. */
+function readAlike(a: Deduction, b: Deduction): boolean {
+  return (a.alike ?? a.message) === (b.alike ?? b.message);
+}
+
 /** The deductions with those following `last` merged into one, for a technique merging them. */
 function afterStep(technique: Technique<Problem>, found: Deduction[], last: Deduction | undefined): Deduction[] {
   if (!technique.mergesAfterMove || !last) return found;
@@ -618,7 +623,7 @@ function withObviousSteps<P extends Problem>(def: PuzzleDefinition<P>, problem: 
     const last = kept.at(-1);
     // Found again on fewer steps before it, a step may tell all of what the next one puts, as a
     // bridge it put one of where it was found that now has to take two.
-    if (last && !again.assumed && last.techniqueId === again.techniqueId && last.message === again.message) kept[kept.length - 1] = { ...last, changes: [...last.changes, ...again.changes] };
+    if (last && !again.assumed && last.techniqueId === again.techniqueId && readAlike(last, again)) kept[kept.length - 1] = { ...last, changes: [...last.changes, ...again.changes] };
     else kept.push(again);
     broken = def.findContradiction(problem, board);
     follow(again.changes);
@@ -757,7 +762,7 @@ function withWholeDeductions<P extends Problem>(def: PuzzleDefinition<P>, proble
     if (pending.length === 0) continue;
     const keys = new Set(pending.map(changeKey));
     const technique = step.assumed ? undefined : def.techniques.find((t) => t.id === step.techniqueId);
-    const whole = technique && [...technique.find(problem, board)].find((d) => d.message === step.message && pending.every((ch) => d.changes.some((own) => changeKey(own) === changeKey(ch))));
+    const whole = technique && [...technique.find(problem, board)].find((d) => readAlike(d, step) && pending.every((ch) => d.changes.some((own) => changeKey(own) === changeKey(ch))));
     const added = whole ? whole.changes.filter((ch) => board[ch.layer][ch.index] === 0 && !keys.has(changeKey(ch))) : [];
     const changes = [...pending, ...added];
     for (const ch of changes) board[ch.layer][ch.index] = ch.value;

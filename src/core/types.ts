@@ -84,6 +84,12 @@ export interface Deduction {
   /** Concrete explanation for this occurrence. */
   message: string;
   /**
+   * What the message reads as without what it tells of this board alone, as how far apart two
+   * places lie on it: deductions found on different boards reason the same way when they read
+   * the same here, or in their messages where they have none.
+   */
+  alike?: string;
+  /**
    * Cells filled while the message is told, as a shape and the room it is laid in, and places
    * that the message alone names, lettered as the reasons are. They are kept apart from the
    * reasons: a hint is chosen by what its reasons rest on, and the fills may show where the
