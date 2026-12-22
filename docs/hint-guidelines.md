@@ -93,6 +93,9 @@ The reason a hint gives must be true as stated, not just lead to the right concl
   A bound that a third place gives is told with that place: 「ブロック A は 3 マス以上あるので、矢印でそれより後にあるブロック B は、4 マス以上になります。しかし、B のすぐ次のブロック C を、B に □ を 1 つ加えた形にできるのは、B が 3 マス以下のときだけです」.
   Where none of these holds, name the narrowest places the rule is broken between, with the numbers known of them: 「ブロック A は 1 マス、ブロック B は 6 マスで、どちらもこれ以上広がれません。…A と B の間に、2 マスから 5 マスまで 1 マスずつ大きくなるブロックがちょうど 4 つ必要です。しかし、間の矢印のマス C に □ をどう置いても、…続くようにはできません」.
   Places too many to tell one by one share a letter, so that the player still sees which they are.
+  Reasons too many to tell one by one are told together, those of a kind in one sentence that names what each place is compared with.
+  Bad: 「B、C、D、E、F、G と H までつなぐと、できるブロックの大きさや形が、同じ矢印の上のほかのブロックと合わなくなります」, which leaves the player to find the other block for each of the seven.
+  Instead: 「B と C、D と E、F と G、H と I は、それぞれ同じ矢印の上で前後に続きます。A を B、C、D、E、F、G、I のどれにつないでも、できるブロックは、前後に続く相手と 1 マス違いの同じ形にできません」.
 - A step concluded from assuming further inside an assumption tells the rule that further assumption breaks, and where.
   Bad: 「A をさらに「□」と仮定すると、すぐに矛盾が見つかるので、…」 with no word of the contradiction.
 
