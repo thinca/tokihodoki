@@ -306,6 +306,18 @@ impl Heyawake {
         cells.iter().copied().filter(|&c| self.is_open(s, c)).collect()
     }
 
+    /// Whether each cell is undecided but settled by the board as it is, as a cell beside a black
+    /// cell. A technique comparing ways leaves these out, as they come out the same without it.
+    fn settled_alone(&self, s: &[u8]) -> Vec<bool> {
+        let mut alone: Vec<bool> = (0..s.len())
+            .map(|c| s[c] == UNKNOWN && (!self.is_open(s, c) || [true, false].iter().any(|&horizontal| self.white_run(s, c, horizontal).1 >= 2)))
+            .collect();
+        for c in self.cutting_cells(s) {
+            alone[c] = true;
+        }
+        alone
+    }
+
     fn need(&self, s: &[u8], room: usize) -> i32 {
         self.rooms[room].clue - Self::count_in(s, &self.rooms[room].cells, BLACK) as i32
     }
@@ -1037,13 +1049,14 @@ impl Heyawake {
             }
             shut[a].clone().unwrap()
         };
+        let alone = OnceCell::new();
         let mut found = Vec::new();
         for (i, &(a, b)) in pairs.iter().enumerate() {
             if !self.may_wall(s, a) || !self.may_wall(s, b) {
                 continue;
             }
             let by_b = shut_by(b);
-            let mut whites: Vec<usize> = shut_by(a).into_iter().filter(|&x| x != a && x != b && by_b.contains(&x)).collect();
+            let mut whites: Vec<usize> = shut_by(a).into_iter().filter(|&x| x != a && x != b && by_b.contains(&x) && !alone.get_or_init(|| self.settled_alone(s))[x]).collect();
             if !whites.is_empty() {
                 whites.sort();
                 found.push((i, whites));
@@ -1845,6 +1858,8 @@ fn white_cross(h: &Heyawake, s: &State) -> Vec<Raw> {
 fn beside_foot(h: &Heyawake, s: &State) -> Vec<Raw> {
     let s = &s.cells;
     let reach = OnceCell::new();
+    let alone = OnceCell::new();
+    let settled_alone = |c: usize| alone.get_or_init(|| h.settled_alone(s))[c];
     let mut found = Vec::new();
     for (i, room) in h.rooms.iter().enumerate() {
         if room.clue < 2 || room.cells.len() as i32 != 2 * room.clue {
@@ -1876,8 +1891,7 @@ fn beside_foot(h: &Heyawake, s: &State) -> Vec<Raw> {
             if h.beyond(ordered[0][0], ordered[1][0]).is_some() {
                 continue;
             }
-            // A cell beside a black cell already is white whichever way the room goes, which a simpler technique tells.
-            let free = |c: &usize| h.neighbors(*c).iter().all(|&n| s[n] != BLACK);
+            let free = |c: &usize| !settled_alone(*c);
             let mut beside: Vec<usize> = ordered[..last].iter().flat_map(|row| [h.beyond(row[0], row[1]), h.beyond(row[1], row[0])]).flatten().filter(free).collect();
             // Beside the far end, a black cell shuts in a white cell only where the board around
             // does, as along the border, so each way is tried.
@@ -2174,6 +2188,8 @@ fn room_placement(h: &Heyawake, s: &State) -> Vec<Raw> {
 fn either_way(h: &Heyawake, s: &State) -> Vec<Raw> {
     let s = &s.cells;
     let reach = OnceCell::new();
+    let alone = OnceCell::new();
+    let settled_alone = |c: usize| alone.get_or_init(|| h.settled_alone(s))[c];
     let mut found = Vec::new();
     for (i, room) in h.rooms.iter().enumerate() {
         if room.clue <= 0 || h.need(s, i) <= 0 {
@@ -2189,7 +2205,9 @@ fn either_way(h: &Heyawake, s: &State) -> Vec<Raw> {
         let mut candidates = Vec::new();
         for f in &forced {
             for &c in f.beside.iter().chain(&f.cutting).chain(&f.running) {
-                push_once(&mut candidates, c);
+                if !settled_alone(c) {
+                    push_once(&mut candidates, c);
+                }
             }
         }
         let whites: Vec<usize> = candidates.iter().copied().filter(|&c| forced.iter().all(|f| white_in(f, c))).collect();
@@ -2379,6 +2397,8 @@ fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
             members[k].push(literal);
         }
     }
+    let alone = OnceCell::new();
+    let settled_alone = |c: usize| alone.get_or_init(|| h.settled_alone(s))[c];
     let mut found = Vec::new();
     for literals in &members {
         let Some(&first) = literals.first() else { continue };
@@ -2558,7 +2578,7 @@ fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
                 });
             }
             let before = settled.len();
-            settled.extend(agreed.unwrap_or_default().into_iter().filter(|&(c, _)| s[c] == UNKNOWN && !chain.contains(&c)));
+            settled.extend(agreed.unwrap_or_default().into_iter().filter(|&(c, _)| s[c] == UNKNOWN && !chain.contains(&c) && !settled_alone(c)));
             if settled.len() > before {
                 settling.push(j);
             }
@@ -2598,7 +2618,7 @@ fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
         // tells most cells apart without walking through the board.
         let cuts: [OnceCell<Vec<usize>>; 2] = [OnceCell::new(), OnceCell::new()];
         for x in 0..n {
-            if s[x] != UNKNOWN || chain.contains(&x) || !chain.iter().any(|&c| h.within(c, x, 2)) {
+            if s[x] != UNKNOWN || chain.contains(&x) || !chain.iter().any(|&c| h.within(c, x, 2)) || settled_alone(x) {
                 continue;
             }
             let broken: Vec<[bool; 2]> = ways

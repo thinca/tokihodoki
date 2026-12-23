@@ -384,6 +384,19 @@ describe("heyawake patterns", () => {
     expect(deductions[0].guide).toBe("A、B、C はそれぞれ、どちらかが黒マスになる 2 マスの組です。? を黒マスにすると、A、B、C と黒マスが斜めにどうつながるか考えてみましょう");
   });
 
+  it.each([
+    ["heyawake.crossing-corridor", "j4p69082gk500007vs0fu00002g0g4h00", ["ooo#oooo", "oooo#ooo", "ooo#oooo", "o...o#o#", "...o#o#o", "...#oooo", "oooo..oo", "oooo..oo"], 52, 27],
+    ["heyawake.either-way", "71oe1gk518a0000f1vo0ss001h02i00", ["..oo#ooo", "..o#oooo", "..oo#ooo", "..o#oooo", "..#oo...", "........", "ooo..ooo", "ooo..ooo"], 32, 33],
+    ["heyawake.two-ways", "n5pebiol59a0003g0rrv00001i01j0", ["...o#ooo", "..o#oooo", "..oo#ooo", "..o#oo#o", ".o#oo#o#", "..o.#ooo", ".....ooo", ".....ooo"], 25, 2],
+    ["heyawake.beside-foot", "lldb8m5ldbag0007uu3o003013g22231g21g", ["....o#o#", "...o#ooo", "....o#o#", "...o#ooo", "....o...", "........", "........", "........"], 16, 3],
+  ])("%s asks only about cells the board leaves open without it", (id, body, rows, asked, alone) => {
+    const problem = heyawake.decode(parsePzprUrl(`?heyawake/8/8/${body}`)!);
+    const state = { cells: rows.flatMap((row) => [...row].map((ch) => (ch === "o" ? WHITE : ch === "#" ? BLACK : 0))), edges: [], notes: [] };
+    const decided = [...heyawakeTechniques.find((t) => t.id === id)!.find(problem, state)].flatMap((d) => d.changes.map((ch) => ch.index));
+    expect(decided).toContain(asked);
+    expect(decided).not.toContain(alone);
+  });
+
   it("tells a wall of pairs by the sides of the board it reaches", () => {
     const rows = ["aaaaaaa", "aaaaaaa", "bbbbbbb", "ccccccc", "ccccccc"];
     const problem = problemOf(rows, [-1, -1, -1]);
