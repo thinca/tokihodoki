@@ -381,18 +381,24 @@ function tellBlock(x: Candidate, others: Partner[]): string {
   return `${x.core.length > 1 ? "隣の □ とつながって、" : ""}${tellSizes(x.sizes, open)}のブロック`;
 }
 
-/** The block a block needs right beside it on its arrow, by the sides the cells that might hold it lie on. */
-function tellNeed(others: Partner[]): string {
-  const [before, after] = [others.some((o) => !o.after && o.reason !== "touch"), others.some((o) => o.after && o.reason !== "touch")];
+/** On which side of a block a block is placed on its arrow, so that it has one right beside it there, numbered as the facts tell it after 0 for neither. */
+const SIDES = [null, "before", "after"] as const;
+
+/**
+ * The block a block needs right beside it on its arrow, by the sides the cells that might hold it
+ * lie on, or on the side where `placed` names a block placed on the arrow.
+ */
+function tellNeed(others: Partner[], side: (typeof SIDES)[number] = null, placed = ""): string {
+  const [before, after] = side ? [side === "before", side === "after"] : [others.some((o) => !o.after && o.reason !== "touch"), others.some((o) => o.after && o.reason !== "touch")];
   const sides = [...(before ? ["すぐ前に 1 マス小さいブロック"] : []), ...(after ? ["すぐ後に 1 マス大きいブロック"] : [])];
-  return `矢印の上で続くブロックは 1 マスずつ大きくなるので、その${sides.join("か、")}が必要です`;
+  return side ? `矢印でそれより${before ? "前" : "後"}にブロック ${placed} があるので、その${sides[0]}が必要です` : `矢印の上で続くブロックは 1 マスずつ大きくなるので、その${sides.join("か、")}が必要です`;
 }
 
-/** The undecided arrow cell of a misfit no other cell of its arrow goes with, and those others, from the facts. */
-function aloneOf(problem: EvolminoProblem, raw: RawDeduction): { cells: number[]; x: Candidate; others: Partner[] } {
-  const [[, arrow], core, sizes, ...rows] = raw.facts;
+/** The undecided arrow cell of a misfit no other cell of its arrow goes with, and those others, on the side it needs one on if on one alone, from the facts. */
+function aloneOf(problem: EvolminoProblem, raw: RawDeduction): { cells: number[]; x: Candidate; others: Partner[]; side: (typeof SIDES)[number] } {
+  const [[, arrow, side], core, sizes, ...rows] = raw.facts;
   const x: Candidate = { cell: raw.changes[0].index, placed: false, core, sizes: sizesOf(sizes) };
-  return { cells: problem.arrows[arrow], x, others: partnersOf(rows) };
+  return { cells: problem.arrows[arrow], x, others: partnersOf(rows), side: SIDES[side] };
 }
 
 const sizeMisfit = compiled(
@@ -405,7 +411,9 @@ const sizeMisfit = compiled(
       "矢印の上のブロックは、先へ進むごとにちょうど 1 マスずつ大きくなります。矢印のマスに □ を置くと、隣の □ とつながったブロックができます。" +
       "そのブロックが、矢印で前にあるブロックより大きくなれなかったり、後にあるブロックより小さくなれなかったりすれば、そのマスに □ は置けません。" +
       "また、矢印の上にはブロックが 2 つ以上あるので、どのブロックにも、すぐ前に 1 マス小さいブロックか、すぐ後に 1 マス大きいブロックがあります。" +
-      "矢印の上のほかのどのマスに □ を置いてもそのようなブロックにならなければ、やはりそのマスに □ は置けません。",
+      "矢印でそれより前にブロックがあればすぐ前に、後にブロックがあればすぐ後に、そのようなブロックが必要です。" +
+      "矢印の上のほかのどのマスに □ を置いてもそのようなブロックにならなければ、やはりそのマスに □ は置けません。" +
+      "2 つのブロックの間に置けるブロックの数も、間の矢印のマスの数までです。1 つ進むごとに 1 マスしか大きくならないので、間に置けるブロックが少なくて大きさの差を埋められなければ、やはりそのマスに □ は置けません。",
     difficulty: 4,
   },
   (problem, raw, lookFor) => {
@@ -433,8 +441,23 @@ const sizeMisfit = compiled(
           : `矢印で ? より前にあるブロック A は、もう ${least} マスあります。? に □ を置いても、そのブロックは ${most} マスまでしか広がれないので、${between > 0 ? `A と ? の間のブロック ${between} つの分も合わせて、A より ${between + 1} マス以上大きくはなれません` : "A より大きくなれません"}`,
       };
     }
+    if (told === 3) {
+      const [, head, first, second, between] = raw.facts;
+      const [, most, , , later] = head;
+      const made: Subject = { full: "? に □ を置いてできるブロック", again: "そのブロック" };
+      const block: Subject = { full: "ブロック A ", again: "A " };
+      const placed = later ? first : second;
+      const places = new Places("B");
+      const { text } = tellFar([head, first, second, between], later ? block : made, later ? made : block, places, first.length === most);
+      return {
+        pointers: pointTo(lookFor, cellHighlights(placed, "focus"), `枠で囲んだブロックと、矢印でその${later ? "後" : "前"}のマスに □ を置いてできるブロックの間に、ブロックをいくつ置けるか数えてみましょう。`),
+        reasons: [...labeled("A", cellHighlights(placed, "reason")), ...places.highlights()],
+        guide: `? に □ を置いてできるブロックと、矢印でそれより${later ? "前" : "後"}にあるブロック A の大きさの差を、間の矢印のマス${between.length > 0 ? " B " : ""}に置けるブロックの数と比べてみましょう`,
+        message: spaced(text),
+      };
+    }
     const alone = aloneOf(problem, raw);
-    const { x } = alone;
+    const { x, side } = alone;
     const others = alone.others.filter((o) => o.reason === "size");
     const placed = others.filter((o) => o.candidate.placed);
     const open = others.filter((o) => !o.candidate.placed).map((o) => o.candidate.cell);
@@ -442,13 +465,14 @@ const sizeMisfit = compiled(
     const letter = blocks ? "B" : "A";
     const told2 = [
       ...(blocks ? [placed.length === 1 ? `ブロック A は ${tellSizes(placed[0].candidate.sizes, false)}で、その大きさになりません` : "ブロック A はどちらもその大きさになりません"] : []),
-      ...(cells ? [`ほかのマス ${letter} に □ を置いても、その大きさのブロックにはなりません`] : []),
+      ...(cells ? [`${side ? "A との間のマス" : "ほかのマス"} ${letter} に □ を置いても、その大きさのブロックにはなりません`] : []),
     ];
+    const beside = side === "before" ? "すぐ前" : side === "after" ? "すぐ後" : "すぐ前やすぐ後";
     return {
       pointers: pointTo(lookFor, cellHighlights(alone.cells, "focus"), "枠で囲んだ矢印のマスそれぞれについて、□ を置いてできるブロックの大きさを考えてみましょう。"),
       reasons: [...labeled("A", cellHighlights(placed.flatMap((o) => o.candidate.core), "reason")), ...labeled(letter, cellHighlights(open, "reason"))],
-      guide: `? に □ を置いてできるブロックの大きさを数えて、矢印の上でそのすぐ前やすぐ後に置けるブロックがあるか、${[...(blocks ? ["ブロック A "] : []), ...(cells ? [`ほかのマス ${letter} `] : [])].join("と")}で確かめてみましょう`,
-      message: `? に □ を置くと、${tellBlock(x, others)}になります。${tellNeed(others)}。しかし、${told2.join("。")}`,
+      guide: `? に □ を置いてできるブロックの大きさを数えて、矢印の上でその${beside}に置けるブロックがあるか、${[...(blocks ? ["ブロック A "] : []), ...(cells ? [`${side ? "間のマス" : "ほかのマス"} ${letter} `] : [])].join("と")}で確かめてみましょう`,
+      message: `? に □ を置くと、${tellBlock(x, others)}になります。${tellNeed(others, side, "A")}。しかし、${told2.join("。")}`,
     };
   },
 );

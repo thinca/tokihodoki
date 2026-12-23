@@ -379,6 +379,79 @@ describe("evolmino techniques", () => {
     expect(deduce("evolmino.size-misfit", ["..o..", "x.o..", ".x.x.", "x...x", "....."], ROW)).toEqual(["..o..", "x.o..", ".xxx.", "x...x", "....."]);
   });
 
+  it("leaves empty an arrow cell whose block has none going right beside it on the side where a block is placed", () => {
+    const rows = ["xxxxxxox", "xx.xxxox", "ox.x.xox", "xxxxxxox", "xxxxxxxx"];
+    const arrows: [number, number][][] = [[[2, 0], [2, 1], [2, 2], [2, 3], [2, 4], [2, 5], [2, 6]]];
+    // The cell two columns on is left to the reason of the block before it.
+    expect(deduce("evolmino.size-misfit", rows, arrows)[2]).toBe("oxxxxxox");
+    const { problem, state } = evolminoExample(rows, arrows, []);
+    const told = [...evolminoTechniques.find((t) => t.id === "evolmino.size-misfit")!.find(problem, state)].find((d) => d.changes[0].index === problem.grid.cell(2, 2))!;
+    expect(told.message).toBe(
+      "? に □ を置くと、1〜2 マスのブロックになります。矢印でそれより後にブロック A があるので、そのすぐ後に 1 マス大きいブロックが必要です。" +
+        "しかし、ブロック A は 4 マスで、その大きさになりません。A との間のマス B に □ を置いても、その大きさのブロックにはなりません",
+    );
+    expect(told.reasons.map((h) => `${h.label}${h.index}`).join(" ")).toBe("A6 A14 A22 A30 B20");
+    // Counted on the board: the cell and the one above it, the four squares of the later block, and the one cell between that no cell beside it is open to.
+    const open = (r: number, c: number) => rows[r][c] === ".";
+    expect([open(2, 2), open(1, 2), open(3, 2), open(0, 2)]).toEqual([true, true, false, false]);
+    expect(rows.filter((row) => row[6] === "o").length).toBe(4);
+    expect([open(1, 4), open(3, 4)]).toEqual([false, false]);
+  });
+
+  it("leaves empty an arrow cell whose block is too far in size from a block placed for the blocks that may lie between them", () => {
+    const technique = evolminoTechniques.find((t) => t.id === "evolmino.size-misfit")!;
+    const earlier = ["x..xo", "x..xo", ".x.xo", "x..xo", "x..xo"];
+    expect(deduce("evolmino.size-misfit", earlier, ROW)).toEqual(["x..xo", "x..xo", "xx.xo", "x..xo", "x..xo"]);
+    const first = evolminoExample(earlier, ROW, []);
+    const [small] = [...technique.find(first.problem, first.state)];
+    expect(small.message).toBe(
+      "? に □ を置いてできるブロックは 1 マスで、これ以上広がれません。そのブロックとブロック A の間で □ を置ける矢印のマスは B の 1 マスだけなので、間に置けるブロックは多くても 1 つです。" +
+        "続くブロックは 1 マスずつ大きくなるので、A は 3 マス以下になるはずです。しかし、A はすでに 5 マスあります",
+    );
+    expect(small.reasons.map((h) => `${h.label}${h.index}`).join(" ")).toBe("A4 A9 A14 A19 A24 B12");
+    // Counted on the board: no cell beside the arrow cell is open, one arrow cell between the two is, and the later block has five squares.
+    expect([earlier[1][0], earlier[3][0], earlier[2][1]].join("")).toBe("xxx");
+    expect([...earlier[2].slice(1, 4)].filter((ch) => ch === ".").length).toBe(1);
+    expect(earlier.filter((row) => row[4] === "o").length).toBe(5);
+    // The squares above and below the last arrow cell make its block five squares or more, after a block of one.
+    const later = evolminoExample(["x..xo", "x..xo", "ox.x.", "x..xo", "x..xo"], ROW, []);
+    const [large] = [...technique.find(later.problem, later.state)];
+    expect(large.changes).toEqual([{ layer: "cells", index: 14, value: EMPTY }]);
+    expect(large.message).toBe(
+      "ブロック A は 1 マスで、これ以上広がれません。A と ? に □ を置いてできるブロックの間で □ を置ける矢印のマスは B の 1 マスだけなので、間に置けるブロックは多くても 1 つです。" +
+        "続くブロックは 1 マスずつ大きくなるので、そのブロックは 3 マス以下になるはずです。しかし、そのブロックは 5 マス以上になります",
+    );
+  });
+
+  it("counts no block between an arrow cell and a block on the cells a square would join to that cell", () => {
+    const technique = evolminoTechniques.find((t) => t.id === "evolmino.size-misfit")!;
+    const six: [number, number][][] = [[[2, 0], [2, 1], [2, 2], [2, 3], [2, 4], [2, 5]]];
+    const told = (rows: string[], arrows: [number, number][][], r: number, c: number) => {
+      const { problem, state } = evolminoExample(rows, arrows, []);
+      const found = [...technique.find(problem, state)].find((d) => d.changes[0].index === problem.grid.cell(r, c))!;
+      return { message: found.message, guide: found.guide, labels: found.reasons.map((h) => `${h.label}${h.index}`).join(" ") };
+    };
+    const far = (between: string, most: number, limit: number) =>
+      `? に □ を置いてできるブロックは${most === 1 ? " 1 マスで、これ以上広がれません" : `広がっても ${most} マスまでです`}。そのブロックとブロック A の間で、□ を置いてもそのブロックとつながらない矢印のマスは${between}。` +
+      `続くブロックは 1 マスずつ大きくなるので、A は ${limit} マス以下になるはずです。しかし、A はすでに ${limit + 1} マスあります`;
+    // Of the three cells open after the first, the one beside it is left out, and the two others lie side by side.
+    const three = ["xxxxxo", "xx..xo", "....xo", "xxxxxo", "xxxxxx"];
+    expect(told(three, six, 2, 0)).toMatchObject({ message: far(" B だけで、隣り合うマスは 1 つのブロックになるので、間に置けるブロックは多くても 1 つです", 1, 3), labels: "A5 A11 A17 A23 B14 B15" });
+    expect(three[2].slice(0, 5)).toBe("....x");
+    // The cell on each side of the third lies beside it.
+    const none = ["xxxxxo", "xx.xxo", "....xo", "xxxxxo", "xxxxxx"];
+    expect(told(none, six, 2, 2)).toMatchObject({
+      message: far("ないので、間にブロックは置けません", 2, 3),
+      guide: "? に □ を置いてできるブロックと、矢印でそれより後にあるブロック A の大きさの差を、間の矢印のマスに置けるブロックの数と比べてみましょう",
+      labels: "A5 A11 A17 A23",
+    });
+    // Of the two cells open after the third, the one beside it is left out.
+    const seven: [number, number][][] = [[[2, 0], [2, 1], [2, 2], [2, 3], [2, 4], [2, 5], [2, 6]]];
+    const one = ["xxxxxxo", "xx.x.xo", "xx...xo", "xxxxxxo", "xxxxxxo"];
+    expect(told(one, seven, 2, 2)).toMatchObject({ message: far(" B の 1 マスだけなので、間に置けるブロックは多くても 1 つです", 2, 4), labels: "A6 A13 A20 A27 A34 B18" });
+    expect(one[2]).toBe("xx...xo");
+  });
+
   it("leaves empty an arrow cell whose block would not fit in the room of a later block", () => {
     expect(deduce("evolmino.shape-misfit", ["oo.x.", "o..x.", "...xo", "...x.", "...x."], ROW)).toEqual(["oo.x.", "o..x.", "x..xo", "...x.", "...x."]);
   });

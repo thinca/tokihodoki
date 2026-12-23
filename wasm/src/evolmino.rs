@@ -1918,6 +1918,33 @@ impl ArrowAnalysis {
         None
     }
 
+    /// Why the candidate cannot be a block of its arrow where `why` tells nothing, by counts of
+    /// cells alone: a block placed too far from it in size for the blocks that may lie between
+    /// the two, or no candidate going right beside it by its size, on the side a block is placed
+    /// on or on both.
+    fn counted(&self, x: &Rc<Cand>) -> Option<Explained> {
+        if self.why(x).is_some() || !any(&self.own(x)) {
+            return None;
+        }
+        let index = self.index(x);
+        for (i, p) in self.chain.iter().enumerate() {
+            if !p.placed || i == index || self.placed_between(i, index) > 0 {
+                continue;
+            }
+            let (first, second) = if i < index { (p, x) } else { (x, p) };
+            if let Some(far) = self.far(first, second) {
+                return Some(far);
+            }
+        }
+        for side in [BOTH_SIDES, BEFORE, AFTER] {
+            let Some(others) = self.none_beside(x, side) else { continue };
+            if others.iter().all(|o| o.reason != SHAPE) && others.iter().any(|o| o.reason == SIZE) {
+                return Some(Explained::Beside { side, others });
+            }
+        }
+        None
+    }
+
     /// Whether squares on the cores of the two candidates would make one block: the cores share a
     /// cell or have cells side by side.
     fn touching(&self, x: &Cand, y: &Cand) -> bool {
@@ -3605,8 +3632,10 @@ fn misfits(s: &State, analysis: &Analysis) -> Vec<(usize, Rc<Cand>, Unfit)> {
 /// - 1, a block placed further: whether it comes after, the blocks placed between them, the
 ///   fewest cells of the earlier and the most of the later; whether a cell decided joins squares
 ///   beside it; the block placed (A).
-/// - 2, no block beside it: the arrow; the core of the block of the cell; the sizes it may have;
-///   then per other cell of the arrow, as `partner_rows`.
+/// - 2, no block beside it: the arrow, and the side it has to have one on, as a block is placed
+///   there, or 0 for either; the core of the block of the cell; the sizes it may have; then per
+///   other cell of the arrow that might hold that block, as `partner_rows`.
+/// - 3, a block placed too far from it in size: as `ArrowAnalysis::explained_rows` tells it.
 fn size_misfit(p: &Evolmino, s: &State, look: &Look) -> Vec<Raw> {
     let analysis = &look.analysis;
     let found = misfits(s, analysis);
@@ -3653,9 +3682,35 @@ fn size_misfit(p: &Evolmino, s: &State, look: &Look) -> Vec<Raw> {
         }
         let mut reasons: Vec<usize> = sized.iter().filter(|o| o.candidate.placed).flat_map(|o| o.candidate.core.iter().copied()).collect();
         reasons.extend(sized.iter().filter(|o| !o.candidate.placed).map(|o| o.candidate.cell));
-        let mut facts = vec![vec![2, *a as i32], ints(&x.core), size_list(&x.sizes)];
+        let mut facts = vec![vec![2, *a as i32, BOTH_SIDES], ints(&x.core), size_list(&x.sizes)];
         facts.extend(partner_rows(others));
         result.push(raw(vec![(x.cell, EMPTY)], &reasons, facts));
+    }
+    for arrow in &analysis.arrows {
+        for x in &arrow.chain {
+            if x.placed || !undecided(s, x.cell) {
+                continue;
+            }
+            match arrow.counted(x) {
+                Some(Explained::Beside { side, others }) => {
+                    let sized = || others.iter().filter(|o| o.reason == SIZE);
+                    let mut reasons: Vec<usize> = sized().filter(|o| o.candidate.placed).flat_map(|o| o.candidate.core.iter().copied()).collect();
+                    reasons.extend(sized().filter(|o| !o.candidate.placed).map(|o| o.candidate.cell));
+                    let mut facts = vec![vec![2, arrow.arrow as i32, side], ints(&x.core), size_list(&x.sizes)];
+                    facts.extend(partner_rows(&others));
+                    result.push(raw(vec![(x.cell, EMPTY)], &reasons, facts));
+                }
+                Some(far @ Explained::Far { .. }) => {
+                    let Explained::Far { first, second, .. } = &far else { continue };
+                    let placed = if first.id == x.id { second } else { first };
+                    let reasons = joined(&[&placed.core, &arrow.open_between(first, second)]);
+                    let mut facts = vec![vec![3]];
+                    facts.extend(arrow.explained_rows(x, &far));
+                    result.push(raw(vec![(x.cell, EMPTY)], &reasons, facts));
+                }
+                _ => {}
+            }
+        }
     }
     result
 }
