@@ -398,13 +398,6 @@ function pointersOf(deduction: Deduction, lookFor: string): HintPointer[] {
   ];
 }
 
-function leadsToParagraph(def: PuzzleDefinition<Problem>, next: Deduction | undefined, steps = 1): string[] {
-  const key = next?.changes.find((ch) => def.isKeyChange?.(ch));
-  if (!key) return [];
-  const value = describe(def, key.layer, key.value);
-  return [steps <= 1 ? `これで、次に${value}が決まる場所ができます。` : `あと ${steps - 1} 手進めると、${value}が決まる場所ができます。`];
-}
-
 function named(technique: Technique<Problem>): (string | TechniqueRef)[] {
   return [`${TECHNIQUE_KIND_LABELS[technique.kind]}「`, { technique: technique.id }, "」"];
 }
@@ -647,7 +640,7 @@ export function presentHint(
       for (const ch of deduction.changes) preview[ch.layer][ch.index] = ch.value;
       return {
         title: named(technique),
-        paragraphs: [...explained.paragraphs, ...leadsToParagraph(def, hint.leadsTo, hint.stepsToKey)],
+        paragraphs: explained.paragraphs,
         highlights: concluded === deduction ? explained.highlights : withoutUnnamed(explained.highlights, explained.paragraphs),
         ...(explained.showsBoard ? { hypotheticalState: preview, previewsChanges: true } : {}),
         applicable: deduction.changes,

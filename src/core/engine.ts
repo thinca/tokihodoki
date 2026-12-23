@@ -38,10 +38,6 @@ export type Hint =
       technique: Technique<Problem>;
       /** Whether the deduction became possible through the player's last move. */
       followsLastMove: boolean;
-      /** The key deduction this one leads to. */
-      leadsTo?: Deduction;
-      /** Number of deductions, this one included, needed before `leadsTo` becomes available. */
-      stepsToKey?: number;
     }
   | {
       type: "hypothesis";
@@ -110,17 +106,10 @@ export function propagate<P extends Problem>(
   }
 }
 
-interface Candidate<P extends Problem> {
+export interface Candidate<P extends Problem> {
   deduction: Deduction;
   technique: Technique<P>;
   followsLastMove: boolean;
-}
-
-export interface ChosenDeduction<P extends Problem> extends Candidate<P> {
-  /** The key deduction this one leads to. */
-  leadsTo?: Deduction;
-  /** Number of deductions, this one included, needed before `leadsTo` becomes available. */
-  stepsToKey?: number;
 }
 
 function* candidates<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, lastMove: readonly Change[]): Generator<Candidate<P>> {
@@ -179,12 +168,12 @@ function changeKey(change: Change): string {
  * Propagates until a key change is made, and traces back through the reasons which earlier
  * changes it relies on.
  */
-function pathToKeyChange<P extends Problem>(
+function neededForKeyChange<P extends Problem>(
   def: PuzzleDefinition<P>,
   problem: P,
   state: BoardState,
   maxDifficulty?: number,
-): { needed: Set<string>; key: Deduction; length: number } | null {
+): Set<string> {
   const { steps } = propagate(def, problem, state, { maxSteps: KEY_LOOKAHEAD, maxDifficulty });
   let replay = cloneState(state);
   let keyIndex = -1;
@@ -192,18 +181,16 @@ function pathToKeyChange<P extends Problem>(
     if (makesKeyChange(def, replay, steps[i])) keyIndex = i;
     for (const ch of steps[i].changes) replay[ch.layer][ch.index] = ch.value;
   }
-  if (keyIndex < 0) return null;
+  if (keyIndex < 0) return new Set();
   const relied = new Set(steps[keyIndex].reasons.map((h) => elementKey(h.kind, h.index)));
   const needed = new Set<string>();
-  let length = 1;
   for (let i = keyIndex - 1; i >= 0; i--) {
     const changes = steps[i].changes.map(changeKey).filter((k) => relied.has(k));
     if (changes.length === 0) continue;
-    length++;
     for (const k of changes) needed.add(k);
     for (const h of steps[i].reasons) relied.add(elementKey(h.kind, h.index));
   }
-  return { needed, key: steps[keyIndex], length };
+  return needed;
 }
 
 const KEY_LOOKAHEAD = 60;
@@ -223,7 +210,7 @@ export function chooseDeduction<P extends Problem>(
   problem: P,
   state: BoardState,
   lastMove: readonly Change[] = [],
-): ChosenDeduction<P> | null {
+): Candidate<P> | null {
   if (!def.isKeyChange) {
     let unchecked: Candidate<P> | null = null;
     for (const candidate of candidates(def, problem, state, lastMove)) {
@@ -265,11 +252,9 @@ function onPathToKeyChange<P extends Problem>(
   state: BoardState,
   among: Candidate<P>[],
   maxDifficulty: number | undefined,
-): ChosenDeduction<P> | null {
-  const path = pathToKeyChange(def, problem, state, maxDifficulty);
-  if (!path) return null;
-  const onPath = among.find((c) => c.deduction.changes.some((ch) => state[ch.layer][ch.index] === 0 && path.needed.has(changeKey(ch))));
-  return onPath ? { ...onPath, leadsTo: path.key, stepsToKey: path.length - 1 } : null;
+): Candidate<P> | null {
+  const needed = neededForKeyChange(def, problem, state, maxDifficulty);
+  return among.find((c) => c.deduction.changes.some((ch) => state[ch.layer][ch.index] === 0 && needed.has(changeKey(ch)))) ?? null;
 }
 
 export interface HypothesisOptions {
@@ -777,8 +762,6 @@ export function hintWithoutAssumption<P extends Problem>(def: PuzzleDefinition<P
     deduction: found.deduction,
     technique: found.technique as unknown as Technique<Problem>,
     followsLastMove: found.followsLastMove && !foundWithoutLastMove(def, problem, state, lastMove ?? [], found.deduction),
-    leadsTo: found.leadsTo,
-    stepsToKey: found.stepsToKey,
   };
 }
 
