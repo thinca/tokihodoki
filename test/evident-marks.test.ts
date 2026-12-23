@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cloneState, type Change } from "../src/core/types.ts";
+import { cloneState, type Change, type Problem, type PuzzleDefinition } from "../src/core/types.ts";
 import { withEvidentMarks } from "../src/core/evident-marks.ts";
 import { samples } from "../src/samples.ts";
 import { FOLLOWING_TIMEOUT, hintsOf, loadBoard } from "./hint-views.ts";
@@ -38,5 +38,21 @@ describe.each(boards)("evident marks of $name", (board) => {
     const complete = def.completeSolution(problem, solution);
     for (const ch of marks) expect(complete[ch.layer][ch.index]).toBe(ch.value);
     expect(def.evidentMarks!(problem, withEvidentMarks(def, problem, drawn))).toEqual([]);
+  });
+});
+
+describe.each(boards.filter(({ def }) => def.techniques.some((t) => t.onlyTowardKeyChange)))("crosses at dead ends of $name", (board) => {
+  const { def } = board;
+  const told = (def: PuzzleDefinition<Problem>) => {
+    const hints = [...hintsOf({ ...board, def, state: def.createState(board.problem) })].map(({ hint }) => hint);
+    expect(hints.at(-1)!.type).toBe("solved");
+    return { hints: hints.length, assumptions: hints.filter((hint) => hint.type === "hypothesis").length };
+  };
+
+  it("are left out where no line needs them, without assuming more", { timeout: FOLLOWING_TIMEOUT }, () => {
+    const all = told({ ...def, techniques: def.techniques.map((t) => ({ ...t, onlyTowardKeyChange: false })) });
+    const needed = told(def);
+    expect(needed.hints).toBeLessThan(all.hints);
+    expect(needed.assumptions).toBeLessThanOrEqual(all.assumptions);
   });
 });

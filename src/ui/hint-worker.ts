@@ -1,4 +1,4 @@
-import { assessAssumption, followAssessment, hintFromHypothesis, hintWithoutAssumption, leavingEvidentMarks, type Hint } from "../core/engine.ts";
+import { assessAssumption, candidatesToAssume, followAssessment, hintFromHypothesis, hintWithoutAssumption, leavingEvidentMarks, type Hint } from "../core/engine.ts";
 import { withEvidentMarks } from "../core/evident-marks.ts";
 import { loadNative } from "../core/native.ts";
 import type { PzprUrl } from "../core/pzpr-url.ts";
@@ -32,7 +32,7 @@ function respond(request: HintRequest): HintResponse {
   switch (request.type) {
     case "start": {
       const hint = hintWithoutAssumption(def, problem, state, request.lastMove);
-      return hint ? { id, hint: told(hint) } : { id, candidates: def.assumptionCandidates(problem, state, request.lastMove) };
+      return hint ? { id, hint: told(hint) } : { id, candidates: candidatesToAssume(def, problem, state, request.lastMove) };
     }
     case "try":
       return { id, assessment: assessAssumption(def, problem, state, request.candidate, request.maxSteps, request.nested) };

@@ -63,6 +63,7 @@ const deadEnd = compiled(
       "線は途切れず、1 つの輪っかになります。線の端のマスから進める向きが 1 つしかなければ、そこへ線を延ばします。線の通らないマスから出られる向きが 1 つしかなければ、そこを線は通れません。",
     difficulty: 1,
     mergesAfterMove: true,
+    onlyTowardKeyChange: true,
   },
   (_problem, { facts: [[c]], changes: [{ value }] }, lookFor) =>
     value === LINE

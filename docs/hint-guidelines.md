@@ -195,6 +195,8 @@ The reason a hint gives must be true as stated, not just lead to the right concl
   - A mark that only serves the next step is told as a reason of that step instead.
     Bad: in ナンバーリンク, a cross between two lines from different numbers, then a line drawn the one way left.
     Instead: 「B へ進むと 3 と 5 がつながってしまうので、進める向きは ? しか残っていません」.
+  - Put a mark that seldom helps only where a later move needs it (`onlyTowardKeyChange`).
+    An example is a cross where a line would run into a dead end: two thirds of them in ましゅ led to no line.
   - Keep the marks a player has to count or compare for, as the sides left of a number reached in スリザーリンク.
   - Let the techniques treat such a place as decided, and leave it unmarked.
 

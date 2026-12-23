@@ -114,6 +114,7 @@ const deadEnd = compiled(
   description: "線を引ける方向が 1 つしか残っていない点は、そこに線を引くと行き止まりになります。その辺は × です。",
   source: NIKOLI_SLITHER,
   difficulty: 3,
+  onlyTowardKeyChange: true,
   },
   ({ grid }, { facts: [[v]] }, lookFor, state) => ({
     pointers: pointTo(lookFor, [vertexHighlight(v)], "枠で囲んだ点から、線を通せる方向を数えてみましょう。"),

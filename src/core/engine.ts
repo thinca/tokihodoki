@@ -222,7 +222,41 @@ export function chooseDeduction<P extends Problem>(
   }
   const found = [...candidates(def, problem, state, lastMove)];
   const checked = found.filter((c) => !c.deduction.unchecked);
-  const all = checked.length > 0 ? checked : found;
+  let all = checked.length > 0 ? checked : found;
+  const leads = keyChangesNeeding(def, problem, state);
+  for (;;) {
+    const choice = chooseTowardKeyChange(def, problem, state, all);
+    if (!choice?.technique.onlyTowardKeyChange || makesKeyChange(def, state, choice.deduction) || leads(choice.deduction)) return choice;
+    all = all.filter((c) => c !== choice);
+  }
+}
+
+/**
+ * Tells whether a deduction is needed for a key change: without what it decides, the techniques
+ * make fewer of them from the board.
+ */
+function keyChangesNeeding<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState): (deduction: Deduction) => boolean {
+  const madeWithout = (left: ReadonlySet<string>) => {
+    const board = cloneState(state);
+    let made = 0;
+    for (let progressed = true; progressed; ) {
+      progressed = false;
+      for (const technique of def.techniques) {
+        for (const ch of [...technique.find(problem, board)].flatMap((d) => d.changes)) {
+          if (board[ch.layer][ch.index] !== 0 || left.has(changeKey(ch))) continue;
+          board[ch.layer][ch.index] = ch.value;
+          if (def.isKeyChange!(ch)) made++;
+          progressed = true;
+        }
+      }
+    }
+    return made;
+  };
+  let all: number | undefined;
+  return (deduction) => madeWithout(new Set(deduction.changes.map(changeKey))) < (all ??= madeWithout(new Set()));
+}
+
+function chooseTowardKeyChange<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, all: Candidate<P>[]): Candidate<P> | null {
   const key = all.find((c) => makesKeyChange(def, state, c.deduction));
   const easier = key ? all.filter((c) => c.technique.difficulty < key.technique.difficulty) : all;
   const onPath = easier.length > 0 ? onPathToKeyChange(def, problem, state, easier, key && key.technique.difficulty - 1) : null;
@@ -286,10 +320,32 @@ export function findHypothesis<P extends Problem>(
   return found && followAssessment(def, problem, state, found.assessment);
 }
 
+/**
+ * The assumptions to try where no deduction is left to give, without those that only lead to what
+ * `onlyTowardKeyChange` techniques decide: no key change needs it, whatever way it is told.
+ */
+export function candidatesToAssume<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, lastMove?: readonly Change[]): AssumptionCandidate[] {
+  const candidates = def.assumptionCandidates(problem, state, lastMove);
+  const techniques = def.techniques.filter((t) => t.onlyTowardKeyChange);
+  if (techniques.length === 0) return candidates;
+  const board = cloneState(state);
+  const decided = new Set<string>();
+  for (let before = -1; before < decided.size; ) {
+    before = decided.size;
+    for (const ch of techniques.flatMap((t) => [...t.find(problem, board)]).flatMap((d) => d.changes)) {
+      if (board[ch.layer][ch.index] !== 0) continue;
+      board[ch.layer][ch.index] = ch.value;
+      decided.add(changeKey(ch));
+    }
+  }
+  const left = candidates.filter(({ layer, index }) => !decided.has(elementKey(elementKind(layer), index)));
+  return left.length > 0 ? left : candidates;
+}
+
 /** The assumption chosen, with its hint where choosing took telling it. */
 function chooseAssumption<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, options: HypothesisOptions): { assessment: Assessment; hint?: Hint } | null {
   const deadline = performance.now() + (options.timeLimitMs ?? 3000);
-  const candidates = def.assumptionCandidates(problem, state, options.lastMove);
+  const candidates = candidatesToAssume(def, problem, state, options.lastMove);
   for (const nested of [false, true]) {
     const choice = new HypothesisChoice(options, nested, candidates);
     let late = false;

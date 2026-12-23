@@ -241,6 +241,11 @@ export interface Technique<P extends Problem> {
    */
   mergesAfterMove?: boolean;
   /**
+   * Whether a deduction making no key change is a hint only where some key change needs it, as a
+   * cross where no line can go: most of them help nothing, and marking them all takes many moves.
+   */
+  onlyTowardKeyChange?: boolean;
+  /**
    * Whether a player makes its deductions at once after each move, without reading, as marks
    * around what the move decided. An assumption keeps them where its contradiction does not need
    * them, as the board of its replay would look unlike the player's without them.
