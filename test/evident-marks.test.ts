@@ -41,7 +41,7 @@ describe.each(boards)("evident marks of $name", (board) => {
   });
 });
 
-describe.each(boards.filter(({ def }) => def.techniques.some((t) => t.onlyTowardKeyChange)))("crosses at dead ends of $name", (board) => {
+describe.each(boards.filter(({ def }) => def.techniques.some((t) => t.onlyTowardKeyChange)))("crosses only toward a line in $name", (board) => {
   const { def } = board;
   const told = (def: PuzzleDefinition<Problem>) => {
     const hints = [...hintsOf({ ...board, def, state: def.createState(board.problem) })].map(({ hint }) => hint);
@@ -49,10 +49,21 @@ describe.each(boards.filter(({ def }) => def.techniques.some((t) => t.onlyToward
     return { hints: hints.length, assumptions: hints.filter((hint) => hint.type === "hypothesis").length };
   };
 
+  /** Small ナンバーリンク boards may need every cross such a technique puts. */
+  const needless = ({ id }: PuzzleDefinition<Problem>) => id !== "numberlink";
+
   it("are left out where no line needs them, without assuming more", { timeout: FOLLOWING_TIMEOUT }, () => {
     const all = told({ ...def, techniques: def.techniques.map((t) => ({ ...t, onlyTowardKeyChange: false })) });
     const needed = told(def);
-    expect(needed.hints).toBeLessThan(all.hints);
+    if (needless(board.def)) expect(needed.hints).toBeLessThan(all.hints);
+    else expect(needed.hints).toBeLessThanOrEqual(all.hints);
     expect(needed.assumptions).toBeLessThanOrEqual(all.assumptions);
   });
+});
+
+it("puts the crosses of one way where two ways lead to the same line, rather than assuming", { timeout: FOLLOWING_TIMEOUT }, () => {
+  const board = loadBoard("ましゅ 8×8", "mashu/8/8/040i3010403040c0019a00");
+  const hints = [...hintsOf(board)].map(({ hint }) => hint);
+  expect(hints.at(-1)!.type).toBe("solved");
+  expect(hints.filter((hint) => hint.type === "hypothesis" && hint.hypothesis.steps.length === 0)).toEqual([]);
 });

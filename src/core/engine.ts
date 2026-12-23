@@ -224,18 +224,21 @@ export function chooseDeduction<P extends Problem>(
   const checked = found.filter((c) => !c.deduction.unchecked);
   let all = checked.length > 0 ? checked : found;
   const leads = keyChangesNeeding(def, problem, state);
+  const leftOut = new Set<string>();
   for (;;) {
     const choice = chooseTowardKeyChange(def, problem, state, all);
-    if (!choice?.technique.onlyTowardKeyChange || makesKeyChange(def, state, choice.deduction) || leads(choice.deduction)) return choice;
+    if (!choice?.technique.onlyTowardKeyChange || makesKeyChange(def, state, choice.deduction) || leads(choice.deduction, leftOut)) return choice;
+    for (const ch of choice.deduction.changes) leftOut.add(changeKey(ch));
     all = all.filter((c) => c !== choice);
   }
 }
 
 /**
  * Tells whether a deduction is needed for a key change: without what it decides, the techniques
- * make fewer of them from the board.
+ * make fewer of them from the board. What earlier ones left out decide counts as missing too, as
+ * two ways to the same key change would otherwise each be left out for the other.
  */
-function keyChangesNeeding<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState): (deduction: Deduction) => boolean {
+function keyChangesNeeding<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState): (deduction: Deduction, leftOut: ReadonlySet<string>) => boolean {
   const madeWithout = (left: ReadonlySet<string>) => {
     const board = cloneState(state);
     let made = 0;
@@ -253,7 +256,7 @@ function keyChangesNeeding<P extends Problem>(def: PuzzleDefinition<P>, problem:
     return made;
   };
   let all: number | undefined;
-  return (deduction) => madeWithout(new Set(deduction.changes.map(changeKey))) < (all ??= madeWithout(new Set()));
+  return (deduction, leftOut) => madeWithout(new Set([...leftOut, ...deduction.changes.map(changeKey)])) < (all ??= madeWithout(new Set()));
 }
 
 function chooseTowardKeyChange<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, all: Candidate<P>[]): Candidate<P> | null {
