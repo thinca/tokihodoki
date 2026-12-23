@@ -1,6 +1,7 @@
 import { Grid } from "../../core/grid.ts";
 import { boardOf, nativeSearch } from "../../core/native.ts";
 import type { BoardState, Change, CheckResult, Contradiction, Highlight, InputHandler, PuzzleDefinition } from "../../core/types.ts";
+import type { SvgBuilder } from "../../ui/svg.ts";
 import { CROSS, LINE, UNKNOWN as OPEN, crossesAroundPassed, isLink, linkSegment, pathsOf } from "../center-lines.ts";
 import { answerClass, cellHighlights, createEdgeInput, drawGridLines, nextMarkValue } from "../common.ts";
 import { BLACK, UNKNOWN, WHITE, decodeArrowNumbers, engineOf, type YajilinProblem } from "./model.ts";
@@ -60,7 +61,18 @@ function createYajilinInput(): InputHandler<YajilinProblem> {
   };
 }
 
-const ARROWS = ["↑", "↓", "←", "→"];
+const DIRECTIONS = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+
+/** The number with its arrow above it, or to its right where the arrow points up or down. */
+function drawClue(svg: SvgBuilder, col: number, row: number, count: string, direction: number): void {
+  const [dx, dy] = DIRECTIONS[direction] ?? [0, 0];
+  svg.text(col + 0.5 - Math.abs(dy) * 0.1, row + 0.5 + Math.abs(dx) * 0.1, count, { class: "clue" });
+  if (dx === 0 && dy === 0) return;
+  const x = col + 0.5 + (dy === 0 ? 0 : count.length > 1 ? 0.36 : 0.3);
+  const y = row + 0.5 - (dx === 0 ? 0 : 0.3);
+  const at = (along: number, across: number): [number, number] => [x + dx * along + dy * across, y + dy * along + dx * across];
+  svg.polygon([at(0.4, 0), at(0.16, 0.12), at(0.16, 0.03), at(-0.4, 0.03), at(-0.4, -0.03), at(0.16, -0.03), at(0.16, -0.12)], { class: "clue" });
+}
 
 export const yajilin: PuzzleDefinition<YajilinProblem> = {
   id: "yajilin",
@@ -122,7 +134,7 @@ export const yajilin: PuzzleDefinition<YajilinProblem> = {
       for (let c = 0; c < grid.cellCount; c++) {
         const { r, c: col } = grid.cellPosition(c);
         if (state.cells[c] === BLACK) svg.rect(col, r, 1, 1, { class: answerClass("shaded", view, "cells", c) });
-        else if (state.cells[c] === WHITE) svg.circle(col + 0.5, r + 0.5, 0.08, { class: answerClass("dot", view, "cells", c) });
+        else if (state.cells[c] === WHITE) svg.circle(col + 0.5, r + 0.5, 0.06, { class: answerClass("dot answered", view, "cells", c) });
       }
     });
     drawGridLines(svg, grid);
@@ -132,8 +144,7 @@ export const yajilin: PuzzleDefinition<YajilinProblem> = {
         if (!clue) continue;
         const { r, c: col } = grid.cellPosition(c);
         if (clue.count === -2) continue;
-        const text = `${clue.direction >= 0 ? ARROWS[clue.direction] : ""}${clue.count < 0 ? "?" : clue.count}`;
-        svg.text(col + 0.5, r + 0.5, text, { class: "clue arrow-clue" });
+        drawClue(svg, col, r, clue.count < 0 ? "?" : String(clue.count), clue.direction);
       }
     });
     svg.group("edges", () => {

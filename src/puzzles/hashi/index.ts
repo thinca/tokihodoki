@@ -294,8 +294,8 @@ export const hashi: PuzzleDefinition<HashiProblem> = {
       islands.forEach((cell, i) => {
         const { r, c } = grid.cellPosition(cell);
         const clue = clueOf(problem, i);
-        svg.circle(c + 0.5, r + 0.5, ISLAND_RADIUS, { class: "island" });
-        if (clue >= 0) svg.text(c + 0.5, r + 0.5, String(clue), { class: clue === drawnAt(problem, state, i) ? "clue satisfied" : "clue" });
+        svg.circle(c + 0.5, r + 0.5, ISLAND_RADIUS, { class: clue >= 0 && clue === drawnAt(problem, state, i) ? "island satisfied" : "island" });
+        if (clue >= 0) svg.text(c + 0.5, r + 0.5, String(clue), { class: "clue" });
       });
     });
   },

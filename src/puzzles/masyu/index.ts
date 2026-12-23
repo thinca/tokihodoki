@@ -73,7 +73,7 @@ export const masyu: PuzzleDefinition<MasyuProblem> = {
   draw(svg, view) {
     const { problem, state } = view;
     const { grid, pearls } = problem;
-    drawGridLines(svg, grid);
+    drawGridLines(svg, grid, { dashed: true });
     svg.group("pearls", () => {
       for (let c = 0; c < grid.cellCount; c++) {
         if (pearls[c] !== WHITE && pearls[c] !== BLACK) continue;

@@ -5,7 +5,8 @@
   --muted: #666;
   --accent: #2b6cb0;
   --line: #1a1a1a;
-  --answer: #1d4ed8;
+  --answer: rgb(0, 160, 0);
+  --mark: rgb(0, 127, 0);
   --hypo: #7c3aed;
   --error: rgba(239, 68, 68, 0.45);
   --hint: #0e7490;
@@ -1064,15 +1065,19 @@ p.technique-source {
   stroke-width: 1;
 }
 
+.grid-line.dashed {
+  stroke-dasharray: 4 4;
+}
+
 .grid-frame {
   fill: none;
   stroke: var(--line);
-  stroke-width: 2;
+  stroke-width: 5;
 }
 
 .box-line {
   stroke: var(--line);
-  stroke-width: 2;
+  stroke-width: 5;
 }
 
 .clue {
@@ -1084,15 +1089,15 @@ p.technique-source {
   fill: #fff;
 }
 
+.clue-disc {
+  fill: var(--line);
+}
+
 /* Borders of rooms, thick enough to tell from the grid lines at a glance, like the frame around them. */
 .room-border {
   stroke: var(--line);
   stroke-width: 5;
   stroke-linecap: square;
-}
-
-svg.with-rooms .grid-frame {
-  stroke-width: 5;
 }
 
 .clue.satisfied {
@@ -1108,23 +1113,35 @@ svg.with-rooms .grid-frame {
   fill: var(--line);
 }
 
+.dot.answered {
+  fill: var(--answer);
+}
+
+.dot.pale {
+  fill-opacity: 0.5;
+}
+
+.dot.trial {
+  fill: var(--trial);
+}
+
 .line {
-  stroke: var(--line);
+  stroke: var(--answer);
   stroke-width: 5;
   stroke-linecap: round;
 }
 
 .cross {
-  stroke: #d33;
+  stroke: var(--mark);
   stroke-width: 1.5;
 }
 
 .shaded {
-  fill: #333;
+  fill: var(--line);
 }
 
 .white-cell {
-  fill: rgba(43, 138, 62, 0.2);
+  fill: rgb(160, 255, 160);
 }
 
 .cursor {
@@ -1133,30 +1150,19 @@ svg.with-rooms .grid-frame {
 
 /* Light Up: black cells, the cells lights shine on, lights and the marks of no light. */
 .wall {
-  fill: #333;
+  fill: var(--line);
 }
 
 .lit {
-  fill: rgba(250, 204, 21, 0.28);
+  fill: rgb(192, 255, 127);
 }
 
 .bulb {
-  fill: #f2c200;
-  stroke: var(--line);
-  stroke-width: 2;
+  fill: rgb(0, 127, 96);
 }
 
 .bulb.trial {
   fill: var(--trial);
-}
-
-.no-light {
-  stroke: #d33;
-  stroke-width: 2;
-}
-
-.no-light.trial {
-  stroke: var(--trial);
 }
 
 .line.trial {
@@ -1181,29 +1187,24 @@ svg.with-rooms .grid-frame {
   fill: var(--line);
 }
 
-/* ヤジリン: a clue holds an arrow and a number side by side. */
-.clue.arrow-clue {
-  font-size: 20px;
-}
-
 /* ナンバーリンク: a number sits on a disc that hides the end of its line. */
 .number-disc {
   fill: #fff;
 }
 
-/* シンカミノ: drawn as Nikoli does, the squares the player puts in the color of answers. */
+/* シンカミノ: the squares the player puts are in the color of answers. */
 .blocked {
-  fill: #333;
+  fill: var(--line);
 }
 
 .square {
   fill: none;
   stroke: var(--answer);
-  stroke-width: 3;
+  stroke-width: 2;
 }
 
 .square.given {
-  stroke: #333;
+  stroke: var(--line);
 }
 
 .square.trial {
@@ -1215,7 +1216,7 @@ svg.hypothetical .square:not(.given) {
 }
 
 .arrow {
-  stroke: #333;
+  stroke: var(--line);
   stroke-width: 2;
   stroke-linecap: round;
   pointer-events: none;
@@ -1226,14 +1227,23 @@ svg.hypothetical .square:not(.given) {
   opacity: 0.35;
 }
 
+.arrow-head {
+  fill: var(--line);
+  pointer-events: none;
+}
+
 .island {
   fill: #fff;
   stroke: var(--line);
   stroke-width: 2;
 }
 
+.island.satisfied {
+  fill: silver;
+}
+
 .bridge {
-  stroke: var(--line);
+  stroke: var(--answer);
   stroke-width: 3;
 }
 
@@ -1245,10 +1255,10 @@ svg.hypothetical .bridge {
   stroke: var(--hypo);
 }
 
-/* Joins the centers of two cells in one block, as puzz.link marks them, lighter than borders. */
+/* Crosses the edge between two cells of one block, lighter than borders. */
 .aux-line {
-  stroke: #d33;
-  stroke-width: 2;
+  stroke: var(--mark);
+  stroke-width: 1.5;
 }
 
 .aux-line.trial {

@@ -34,7 +34,7 @@ const zero = compiled(
     name: "0 のまわり",
     kind: "pattern",
     lookFor: "0 が書かれた黒マスを探してみましょう。",
-    description: "解き始めの入り口です。0 の黒マスの上下左右には電球を置けません。すべて × を付けましょう。",
+    description: "解き始めの入り口です。0 の黒マスの上下左右には電球を置けません。すべて ・ を付けましょう。",
     example: () => lightUpExample(["...", ".0.", "..."], ["top", "bottom", "left", "right"]),
     difficulty: 1,
   },
@@ -51,7 +51,7 @@ const seen = compiled(
     id: "lightup.seen",
     name: "照らされたマス",
     kind: "rule",
-    lookFor: "電球の光が届いているのに、まだ × の付いていないマスを探してみましょう。",
+    lookFor: "電球の光が届いているのに、まだ ・ の付いていないマスを探してみましょう。",
     description: "電球どうしは照らし合ってはいけません。電球の光が届くマスには、電球を置けません。",
     difficulty: 1,
     mergesAfterMove: true,
@@ -68,7 +68,7 @@ const seen = compiled(
 const numberFull = compiled(
   {
     id: "lightup.number-full",
-    name: "数字を満たしたら残りは ×",
+    name: "数字を満たしたら残りは電球なし",
     kind: "rule",
     lookFor: "まわりの電球の数が、もう数字と同じになっている黒マスを探してみましょう。",
     description: "数字はまわりの電球の数です。まわりに数字だけ電球を置いたら、残りのマスには電球を置けません。",
@@ -89,7 +89,7 @@ const numberNeedsAll = compiled(
     kind: "rule",
     lookFor: "まわりに電球を置ける場所が、数字と同じだけしか残っていない黒マスを探してみましょう。",
     description:
-      "数字のまわりで電球を置けるのは、× が付いておらず、ほかの電球の光も届いていないマスです。" +
+      "数字のまわりで電球を置けるのは、・ が付いておらず、ほかの電球の光も届いていないマスです。" +
       "その数が足りない電球の数と同じなら、すべてに電球を置きます。",
     difficulty: 2,
   },

@@ -63,7 +63,7 @@ export const lightUp: PuzzleDefinition<LightUpProblem> = {
   name: "美術館",
   pzprIds: ["akari", "lightup", "bijutsukan"],
   rulesUrl: "https://www.nikoli.co.jp/ja/puzzles/akari/",
-  inputHelp: ["照らされている白マスは薄い黄色で表示されます。", "電球を置けないマスには × を付けられます。", "ドラッグすると、最初のマスと同じものを続けて置けます。"],
+  inputHelp: ["照らされている白マスは薄い緑で表示されます。", "電球を置けないマスには ・ を付けられます。", "ドラッグすると、最初のマスと同じものを続けて置けます。"],
 
   decode(url) {
     const grid = new Grid(url.cols, url.rows);
@@ -76,7 +76,7 @@ export const lightUp: PuzzleDefinition<LightUpProblem> = {
     return layer === "cells" && !isWall(problem, index);
   },
   describeValue(_layer, value) {
-    return value === LIGHT ? "電球" : value === NONE ? "×（電球なし）" : "未確定";
+    return value === LIGHT ? "電球" : value === NONE ? "・（電球なし）" : "未確定";
   },
 
   techniques: lightUpTechniques,
@@ -106,8 +106,8 @@ export const lightUp: PuzzleDefinition<LightUpProblem> = {
     svg.group("marks", () => {
       for (let c = 0; c < grid.cellCount; c++) {
         const { r, c: col } = grid.cellPosition(c);
-        if (state.cells[c] === LIGHT) svg.circle(col + 0.5, r + 0.5, 0.3, { class: answerClass("bulb", view, "cells", c) });
-        else if (state.cells[c] === NONE) svg.cross(col + 0.5, r + 0.5, 0.12, { class: answerClass("no-light", view, "cells", c) });
+        if (state.cells[c] === LIGHT) svg.circle(col + 0.5, r + 0.5, 0.4, { class: answerClass("bulb", view, "cells", c) });
+        else if (state.cells[c] === NONE) svg.circle(col + 0.5, r + 0.5, 0.06, { class: answerClass("dot answered", view, "cells", c) });
       }
     });
     svg.group("clues", () => {
@@ -118,5 +118,5 @@ export const lightUp: PuzzleDefinition<LightUpProblem> = {
       }
     });
   },
-  input: createCellToggleInput<LightUpProblem>(LIGHT, NONE, (problem, cell) => !isWall(problem, cell), { primary: "電球", secondary: "×" }),
+  input: createCellToggleInput<LightUpProblem>(LIGHT, NONE, (problem, cell) => !isWall(problem, cell), { primary: "電球", secondary: "・" }),
 };

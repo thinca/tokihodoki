@@ -110,9 +110,9 @@ export const evolmino: PuzzleDefinition<EvolminoProblem> = {
     svg.group("marks", () => {
       for (let c = 0; c < grid.cellCount; c++) {
         const { r, c: col } = grid.cellPosition(c);
-        if (given[c]) svg.rect(col + 0.18, r + 0.18, 0.64, 0.64, { class: "square given" });
-        else if (state.cells[c] === SQUARE) svg.rect(col + 0.18, r + 0.18, 0.64, 0.64, { class: answerClass("square", view, "cells", c) });
-        else if (state.cells[c] === EMPTY && !shaded[c]) svg.circle(col + 0.5, r + 0.5, 0.08, { class: answerClass("dot", view, "cells", c) });
+        if (given[c]) svg.rect(col + 0.15, r + 0.15, 0.7, 0.7, { class: "square given" });
+        else if (state.cells[c] === SQUARE) svg.rect(col + 0.15, r + 0.15, 0.7, 0.7, { class: answerClass("square", view, "cells", c) });
+        else if (state.cells[c] === EMPTY && !shaded[c]) svg.circle(col + 0.5, r + 0.5, 0.15, { class: answerClass("dot answered pale", view, "cells", c) });
       }
     });
     svg.group("arrows", () => {
@@ -124,11 +124,8 @@ export const evolmino: PuzzleDefinition<EvolminoProblem> = {
         const end = points[points.length - 1];
         const before = points[points.length - 2];
         const [dx, dy] = [end.c - before.c, end.r - before.r];
-        const [tx, ty] = [end.c + 0.5 + dx * 0.3, end.r + 0.5 + dy * 0.3];
-        for (const side of [1, -1]) {
-          svg.line(tx, ty, tx - dx * 0.2 + dy * 0.15 * side, ty - dy * 0.2 - dx * 0.15 * side, { class: "arrow" });
-        }
-        svg.line(end.c + 0.5, end.r + 0.5, tx, ty, { class: "arrow" });
+        const at = (along: number, across: number): [number, number] => [end.c + 0.5 + dx * along + dy * across, end.r + 0.5 + dy * along + dx * across];
+        svg.polygon([at(0.1, 0), at(-0.3, 0.2), at(-0.3, -0.2)], { class: "arrow-head" });
       }
     });
   },

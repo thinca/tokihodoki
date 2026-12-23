@@ -216,7 +216,6 @@ export const heyawake: PuzzleDefinition<HeyawakeProblem> = {
   draw(svg, view) {
     const { problem, state } = view;
     const { grid, rooms } = problem;
-    svg.root.classList.add("with-rooms");
     svg.group("cells", () => {
       for (let c = 0; c < grid.cellCount; c++) {
         const { r, c: col } = grid.cellPosition(c);

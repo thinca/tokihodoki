@@ -4,10 +4,11 @@ import { negate, type Literal, type UniqueSolveResult } from "../core/sat.ts";
 import type { BoardState, Highlight, HintPointer, InputAction, InputHandler, Layer, Problem, SlideStop, ViewContext } from "../core/types.ts";
 import type { SvgBuilder } from "../ui/svg.ts";
 
-export function drawGridLines(svg: SvgBuilder, grid: Grid): void {
+export function drawGridLines(svg: SvgBuilder, grid: Grid, { dashed = false } = {}): void {
+  const line = { class: dashed ? "grid-line dashed" : "grid-line" };
   svg.group("grid", () => {
-    for (let r = 1; r < grid.rows; r++) svg.line(0, r, grid.cols, r, { class: "grid-line" });
-    for (let c = 1; c < grid.cols; c++) svg.line(c, 0, c, grid.rows, { class: "grid-line" });
+    for (let r = 1; r < grid.rows; r++) svg.line(0, r, grid.cols, r, line);
+    for (let c = 1; c < grid.cols; c++) svg.line(c, 0, c, grid.rows, line);
     svg.rect(0, 0, grid.cols, grid.rows, { class: "grid-frame" });
   });
 }

@@ -85,7 +85,7 @@ export const nurikabe: PuzzleDefinition<NurikabeProblem> = {
   name: "ぬりかべ",
   pzprIds: ["nurikabe"],
   rulesUrl: "https://www.nikoli.co.jp/ja/puzzles/nurikabe/",
-  inputHelp: ["白マスは薄い緑で表示されます。", "ドラッグすると、最初のマスと同じものを続けて塗れます。"],
+  inputHelp: ["白マスは ・ で表示されます。", "ドラッグすると、最初のマスと同じものを続けて塗れます。"],
 
   decode(url) {
     const grid = new Grid(url.cols, url.rows);
@@ -123,7 +123,7 @@ export const nurikabe: PuzzleDefinition<NurikabeProblem> = {
       for (let c = 0; c < grid.cellCount; c++) {
         const { r, c: col } = grid.cellPosition(c);
         if (state.cells[c] === BLACK) svg.rect(col, r, 1, 1, { class: answerClass("shaded", view, "cells", c) });
-        else if (state.cells[c] === WHITE && !hasClue(problem, c)) svg.rect(col, r, 1, 1, { class: answerClass("white-cell", view, "cells", c) });
+        else if (state.cells[c] === WHITE && !hasClue(problem, c)) svg.circle(col + 0.5, r + 0.5, 0.06, { class: answerClass("dot", view, "cells", c) });
       }
     });
     drawGridLines(svg, grid);

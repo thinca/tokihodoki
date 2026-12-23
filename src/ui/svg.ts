@@ -66,6 +66,10 @@ export class SvgBuilder {
     return this.element("circle", { cx: cx * u, cy: cy * u, r: r * u, ...attrs });
   }
 
+  polygon(points: [number, number][], attrs: Attrs = {}): SVGElement {
+    return this.element("polygon", { points: points.map(([x, y]) => `${x * this.unit},${y * this.unit}`).join(" "), ...attrs });
+  }
+
   text(x: number, y: number, content: string, attrs: Attrs = {}): SVGElement {
     const u = this.unit;
     const el = this.element("text", {

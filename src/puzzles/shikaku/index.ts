@@ -93,7 +93,7 @@ export const shikaku: PuzzleDefinition<ShikakuProblem> = {
   draw(svg, view) {
     const { problem, state } = view;
     const { grid, clues } = problem;
-    drawGridLines(svg, grid);
+    drawGridLines(svg, grid, { dashed: true });
     svg.group("edges", () => {
       for (let e = 0; e < grid.edgeCount; e++) {
         const { r, c, horizontal } = grid.edgePosition(e);
@@ -104,8 +104,8 @@ export const shikaku: PuzzleDefinition<ShikakuProblem> = {
           else svg.line(c, r, c, r + 1, { class: cls });
         } else if (value === OPEN) {
           const cls = answerClass("aux-line", view, "edges", e);
-          if (horizontal) svg.line(c + 0.5, r - 0.5, c + 0.5, r + 0.5, { class: cls });
-          else svg.line(c - 0.5, r + 0.5, c + 0.5, r + 0.5, { class: cls });
+          if (horizontal) svg.line(c + 0.5, r - 0.35, c + 0.5, r + 0.35, { class: cls });
+          else svg.line(c - 0.35, r + 0.5, c + 0.35, r + 0.5, { class: cls });
         }
       }
     });
@@ -113,7 +113,8 @@ export const shikaku: PuzzleDefinition<ShikakuProblem> = {
       for (let c = 0; c < grid.cellCount; c++) {
         if (clues[c] === -1) continue;
         const { r, c: col } = grid.cellPosition(c);
-        svg.text(col + 0.5, r + 0.5, clues[c] === -2 ? "?" : String(clues[c]), { class: "clue" });
+        svg.circle(col + 0.5, r + 0.5, 0.4, { class: "clue-disc" });
+        if (clues[c] !== -2) svg.text(col + 0.5, r + 0.5, String(clues[c]), { class: "clue on-shaded" });
       }
     });
   },
