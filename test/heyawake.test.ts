@@ -374,6 +374,16 @@ describe("heyawake patterns", () => {
     ]);
   });
 
+  it("leaves out a cell that only leads to another closing the wall in no more pairs", () => {
+    const rows = ["aaaaaaa", "aaaaaaa", "bbbbbbb", "ccccccc", "ccccccc"];
+    const problem = problemOf(rows, [-1, -1, -1]);
+    const cells = ["...o...", "o.o.o.o", "#o#o#o.", "o.o.o..", "...o..."].flatMap((row) => [...row].map((ch) => (ch === "o" ? WHITE : ch === "#" ? BLACK : 0)));
+    const technique = heyawakeTechniques.find((t) => t.id === "heyawake.pair-wall")!;
+    const deductions = [...technique.find(problem, { cells, edges: [], notes: [] })];
+    expect(deductions.map((d) => d.changes)).toEqual([[{ layer: "cells", index: problem.grid.cell(2, 6), value: WHITE }]]);
+    expect(deductions[0].guide).toBe("A、B、C はそれぞれ、どちらかが黒マスになる 2 マスの組です。? を黒マスにすると、A、B、C と黒マスが斜めにどうつながるか考えてみましょう");
+  });
+
   it("tells a wall of pairs by the sides of the board it reaches", () => {
     const rows = ["aaaaaaa", "aaaaaaa", "bbbbbbb", "ccccccc", "ccccccc"];
     const problem = problemOf(rows, [-1, -1, -1]);

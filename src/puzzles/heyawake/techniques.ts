@@ -1142,6 +1142,7 @@ function explainCascade(cell: number, flat: number[]) {
   const named = [...names.keys()].filter((c) => c !== cell);
   return {
     sentences: [...reasons, ...steps],
+    pairs: causes.map(({ white, black }) => `${name(white)} と ${name(black)}`),
     highlights: named.flatMap((c) => labeled(names.get(c)!, cellHighlights([c], "reason"))),
     letters: named.length,
     names,
@@ -1255,7 +1256,13 @@ const pairWall = compiled(
         "枠で囲んだマスを黒マスにしたとき、まわりの組がどうつながるか見てみましょう。",
       ),
       reasons: [...cascade.highlights, ...pairHighlights(walls, "reason"), ...cellHighlights(blacks.filter((b) => state.cells[b] === BLACK), "reason"), ...named],
-      guide: [...known, `? を黒マスにしたとき、白マスがつながったままでいられるか考えてみましょう`].join("。"),
+      guide: [
+        ...(walls.length > 0 ? [`${letters(walls)} は${walls.length > 1 ? "それぞれ、" : "、"}どちらかが黒マスになる 2 マスの組です`] : []),
+        ...(cascade.pairs.length > 0 ? [`${cascade.pairs.join("、")} ${walls.length > 0 ? "も" : "は"}、${cascade.pairs.length > 1 ? "それぞれ" : ""}どちらかが黒マスになります`] : []),
+        cascade.pairs.length > 0
+          ? "? を黒マスにすると、どのマスが黒マスになって、斜めにどうつながるか考えてみましょう"
+          : `? を黒マスにすると、${letters(walls)} と黒マスが斜めにどうつながるか考えてみましょう`,
+      ].join("。"),
       message: [...known, `${then}${cut}`].join("。"),
     };
   },

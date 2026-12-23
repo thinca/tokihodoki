@@ -2655,7 +2655,7 @@ fn pair_wall(h: &Heyawake, s: &State) -> Vec<Raw> {
     }
     let base_numbers: Vec<Option<Pair>> = (0..h.rooms.len()).map(|room| h.number_pair(s, room)).collect();
     let runs: Vec<Pair> = h.pairs_of_partners(s, &base_partners).into_iter().map(|(a, b)| key(a, b)).collect();
-    let mut found = Vec::new();
+    let mut found: Vec<FoundWall> = Vec::new();
     for x in 0..n {
         if s[x] != UNKNOWN {
             continue;
@@ -2699,9 +2699,31 @@ fn pair_wall(h: &Heyawake, s: &State) -> Vec<Raw> {
         let Some((a, b)) = h.whites_split(cells, &pairs_after, Some(x), Some(&blackened.changed)) else { continue };
         let wall = h.along_wall(&h.needed_pairs(cells, &pairs_after), Some(x));
         let causes = blackened.causes.iter().flat_map(|&(by, white, black)| [by as i32, white as i32, black as i32, i32::from(runs.contains(&key(white, black)))]).collect();
-        found.push(raw(vec![(x, WHITE)], vec![vec![x as i32], causes, Heyawake::flag_runs(&runs_after, &wall), vec![a as i32, b as i32]]));
+        found.push(FoundWall {
+            cell: x,
+            length: blackened.causes.len() + wall.len(),
+            blacks: blackened.causes.iter().map(|&(_, _, black)| black).collect(),
+            raw: raw(vec![(x, WHITE)], vec![vec![x as i32], causes, Heyawake::flag_runs(&runs_after, &wall), vec![a as i32, b as i32]]),
+        });
     }
-    found
+    let told: Vec<bool> = found.iter().map(|wall| !found.iter().any(|on_way| on_way.shortens(wall))).collect();
+    found.into_iter().zip(told).filter(|(_, told)| *told).map(|(wall, _)| wall.raw).collect()
+}
+
+struct FoundWall {
+    cell: usize,
+    /// The pairs told, in the cascade and in the wall.
+    length: usize,
+    /// The cells the cascade makes black.
+    blacks: Vec<usize>,
+    raw: Raw,
+}
+
+impl FoundWall {
+    /// Whether the cascade of `other` only leads to this wall, which takes no more pairs to tell.
+    fn shortens(&self, other: &FoundWall) -> bool {
+        self.blacks.len() < other.blacks.len() && self.length <= other.length && other.blacks.contains(&self.cell)
+    }
 }
 
 /// facts: [[0 for cells that leave the white cells too few pairs side by side as white and 1 for
