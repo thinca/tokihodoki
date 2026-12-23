@@ -414,6 +414,22 @@ describe("heyawake patterns", () => {
     expect(contradiction.highlights.filter((h) => /^[D-G]$/.test(h.label ?? "")).map((h) => h.index)).toEqual([20, 18, 16, 14]);
   });
 
+  it("tells the pairs whose other cell a cell black would make black", () => {
+    const url = parsePzprUrl("http://x/?heyawake/8/8/2gkd30o20g00u3o0u3vg1vvg0g0h1h32g")!;
+    const problem = heyawake.decode(url);
+    const state = decodeBoard(heyawake, problem, "1IQGfXPMrqV7Si1rpSb96loH")!;
+    const technique = heyawakeTechniques.find((t) => t.id === "heyawake.pair-wall")!;
+    const [deduction] = technique.find(problem, state);
+    expect(deduction.message).toBe(
+      "A と B は、両方を白マスにすると 3 つの部屋にまたがるので、どちらかが黒マスです。" +
+        "A と C は、部屋の残りの黒マスが入るのがそこだけなので、どちらかが黒マスです。" +
+        "? を黒マスにすると、A が白マスになるので、B と C が黒マスになります。" +
+        "すると斜めにつながった黒マスが盤面の下端・左端・右端につながって白マスを分断してしまいます",
+    );
+    expect(deduction.reasons.filter((h) => h.label).map((h) => [h.label, h.index])).toEqual([["A", 35], ["B", 34], ["C", 27]]);
+    expect(deduction.reasons.filter((h) => !h.label).map((h) => h.index).sort((a, b) => a - b)).toEqual([9, 16, 18, 45, 52, 54, 63]);
+  });
+
   it("tells the cascade past its first step by what each cell makes black", () => {
     const problem = heyawake.decode(parsePzprUrl("?heyawake/8/8/71oe1gk518a0000f1vo0ss001h02i00")!);
     const rows = ["..o..ooo", "..o..ooo", "..o..ooo", ".....ooo", "........", "........", "ooo..ooo", "ooo..ooo"];
@@ -449,6 +465,12 @@ it("whitens beside all the black cells of a step in one step on the way", () => 
   const { steps } = propagate(heyawake, problem, heyawake.createState(problem));
   expect(steps.map((s) => s.techniqueId).slice(0, 2)).toEqual(["heyawake.stepping-stones", "heyawake.adjacent"]);
   expect(steps[1].changes).toHaveLength(6);
+});
+
+it("solves a puzzle with a 2x3 room with 3 on the border", () => {
+  const problem = heyawake.decode(parsePzprUrl("?heyawake/8/8/05188i4l59a0vs07u1rv000000h30g321")!);
+  const result = solve(heyawake, problem, heyawake.createState(problem));
+  expect(result.status).toBe("solved");
 });
 
 it("tells a puzzle whose room without a number may take another shaded cell", () => {
@@ -531,6 +553,22 @@ it("counts the ways of a room an assumption is in as its words tell, and says wh
     const { rooms, roomOf } = problem as HeyawakeProblem;
     expect(tried.highlights.filter((h) => h.role === "focus").map((h) => h.index)).toEqual(rooms[roomOf[hint.hypothesis.assumption.index]].cells);
   }
+});
+
+it("takes a board with no black cell for no answer, and shades the last cell left", () => {
+  const problem = problemOf(["aaaaaa", "aaaaaa", "aaaaaa", "aaaaab"], [0, -1]);
+  const state = heyawake.createState(problem);
+  expect(heyawake.check(problem, state).solved).toBe(false);
+  expect(solve(heyawake, problem, state).status).toBe("solved");
+  for (const technique of ["heyawake.zero", "heyawake.last-black"]) {
+    const hint = findHint(heyawake, problem, state);
+    if (hint.type !== "deduction") throw new Error(hint.type);
+    expect(hint.deduction.techniqueId).toBe(technique);
+    for (const ch of hint.deduction.changes) state.cells[ch.index] = ch.value;
+  }
+  expect(heyawake.check(problem, state).solved).toBe(true);
+  const white = { ...state, cells: state.cells.map(() => WHITE) };
+  expect(heyawake.findContradiction(problem, white)?.message).toBe("盤面に黒マスが 1 つもありません。");
 });
 
 /**
@@ -658,6 +696,21 @@ it("tells whose white cells a black cell beside a 2×n room would shut in, and b
   expect(first.labels).toMatchObject({ B: ["r6c3", "r7c4", "r8c3"], C: ["r8c4"] });
   expect(second.text).toBe("置き方 2: 黒マスを B に置いたとき、B の隣の ? は白マスです。もう一方の ? も、黒マスにすると白マス C が ? と B に囲まれて分断されるので白マスになります。");
   expect(second.labels).toMatchObject({ B: ["r6c4", "r7c3", "r8c4"], C: ["r7c4"] });
+});
+
+it("settles a 2×n room by the way cutting the white cells apart, not by what both ways whiten beside it", () => {
+  const board = loadBoard("gen", "heyawake/8/8/30o61i8ikl5003o0fvofe00021142022g0g");
+  const hints = [...hintsOf(board)];
+  const techniques = hints.map(({ hint }) => (hint.type === "deduction" ? hint.deduction.techniqueId : hint.type));
+  expect(techniques).not.toContain("heyawake.beside-foot");
+  expect(techniques.at(-1)).toBe("solved");
+  const { hint, state } = hints[techniques.indexOf("heyawake.room-placement")];
+  if (hint.type !== "deduction") throw new Error(hint.type);
+  const cell = (r: number, c: number) => r * 8 + c;
+  expect(hint.deduction.changes.filter((ch) => ch.value === BLACK).map((ch) => ch.index)).toEqual([cell(2, 1), cell(2, 3), cell(3, 0), cell(3, 2)]);
+  const broken = presentHint(board.def, board.problem, state, hint, hintLevels(hint) - 1, 1);
+  expect(broken.paragraphs.join("")).toBe("白マスが黒マスの並びで分断されてしまいます（盤面の !）。");
+  expect(labeledCells(broken, "!")).toEqual(["r3c1", "r3c3", "r4c2", "r4c4", "r4c6", "r4c8", "r5c5", "r5c7"]);
 });
 
 it("tells the supposition that ? is black as a clause of its own before what ? becomes", () => {

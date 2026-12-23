@@ -6,8 +6,14 @@ import type { BoardState, Change, Problem, PuzzleDefinition } from "../src/core/
 import { findPuzzleByPzprId } from "../src/puzzles/registry.ts";
 import { samples } from "../src/samples.ts";
 
-/** Boards from reports on hints, besides the samples. */
-export const reportedBoards: string[] = [];
+/** Boards met on the way whose hints are hard to tell, besides the samples. */
+export const midwayBoards = [
+  "heyawake/8/8/2gkd30o20g00u3o0u3vg1vvg0g0h1h32g#1IQGfXPMrqV7Si1rpSb96loH",
+  "heyawake/10/10/amldat8qtlrau5sbojuc01vu0u00fuv0f0fs0i10g0l0k1j0g",
+  "heyawake/8/8/30o61i8ikl5003o0fvofe00021142022g0g",
+  "evolmino/6/6/0660000f02000000080o756zp#1uJJud3VrGH7",
+  "evolmino/7/7/660060066000600i0b20z4r0000z2460326661",
+];
 
 export interface Board {
   name: string;
@@ -27,7 +33,7 @@ export function loadBoard(name: string, url: string): Board {
 }
 
 export function boards(): Board[] {
-  return [...samples.map((s) => loadBoard(s.name, s.url)), ...reportedBoards.map((url) => loadBoard(url.slice(0, 40), url))];
+  return [...samples.map((s) => loadBoard(s.name, s.url)), ...midwayBoards.map((url) => loadBoard(url.slice(0, 40), url))];
 }
 
 export interface ShownView {
@@ -91,7 +97,7 @@ export function plainText(def: PuzzleDefinition<Problem>, text: HintText): strin
   return text.map((part) => (typeof part === "string" ? part : (def.techniques.find((t) => t.id === part.technique)?.name ?? "?"))).join("");
 }
 
-const LABEL = /(?<![A-Za-z0-9])[A-Z](?![A-Za-z]| 字)|\?|!|仮(?= )/g;
+const LABEL = /(?<![A-Za-z0-9])[A-Z]\d*(?![A-Za-z0-9]| 字)|\?|!|仮(?= )/g;
 
 /** Labels the text names, leaving out the names of techniques. */
 export function labelsIn(text: HintText): Set<string> {

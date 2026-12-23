@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { NESTED_TECHNIQUE_ID, assessAssumption, chooseDeduction, findHint, followAssessment, hintFromHypothesis, type Hint } from "../src/core/engine.ts";
 import { hintSteps, presentHint } from "../src/core/hint-presenter.ts";
-import { type BoardState, type Deduction, type Problem, type PuzzleDefinition } from "../src/core/types.ts";
-import { plainText } from "./hint-views.ts";
+import { cloneState, type BoardState, type Deduction, type Problem, type PuzzleDefinition } from "../src/core/types.ts";
+import { loadBoard, plainText } from "./hint-views.ts";
 import { searchedHere } from "./search-here.ts";
 
 it("follows an assumption that ends at a deduction against an element decided already", () => {
@@ -195,6 +195,47 @@ it("tells in one step what two steps reasoning alike decide, though their messag
   };
   expect(steps(def(true))).toEqual([[1, 2]]);
   expect(steps(def(false))).toEqual([[1], [2]]);
+});
+
+describe("an assumption no single reading of which reaches a contradiction", () => {
+  const board = loadBoard("", "evolmino/6/6/0660000f02000000080o756zp#1bbpKLM0ID");
+  const { problem, state } = board;
+  const { grid } = problem;
+  /** Without the techniques that let a single assumption tell the board. */
+  const left = ["evolmino.no-fit", "evolmino.fitting-anchor", "evolmino.overlay", "evolmino.sizes"];
+  const def = searchedHere({ ...board.def, techniques: board.def.techniques.filter((t) => !left.includes(t.id)) });
+  const hint = findHint(def, problem, state, { timeLimitMs: 30_000 }) as Hint & { type: "hypothesis" };
+
+  it("leaves out a further assumption its contradiction does not need", () => {
+    const untouched = state.cells.findIndex((v, c) => v === 0 && c !== hint.hypothesis.assumption.index && !hint.hypothesis.steps.some((step) => step.changes.some((ch) => ch.index === c)));
+    const needless: Deduction = { techniqueId: NESTED_TECHNIQUE_ID, reasons: [], changes: [{ layer: "cells", index: untouched, value: 2 }], assumed: { layer: "cells", index: untouched, value: 1 }, guide: "", message: "" };
+    const { steps } = hint.hypothesis;
+    const told = hintFromHypothesis(def, problem, state, { ...hint.hypothesis, steps: [needless, ...steps] }) as typeof hint;
+    expect(steps.some((step) => step.assumed)).toBe(true);
+    expect(told.hypothesis.steps.map((step) => step.changes)).toEqual(steps.map((step) => step.changes));
+  });
+
+  it("assumes further at the first place breaking at once in the order of the puzzle: beside a square, not in the corner", () => {
+    const assumed = cloneState(state);
+    assumed.cells[grid.cell(1, 2)] = 1;
+    const breaks = (r: number, c: number, value: number) => {
+      const further = cloneState(assumed);
+      further.cells[grid.cell(r, c)] = value;
+      return board.def.findContradiction(problem, further) !== null;
+    };
+    expect([breaks(2, 4, 1), breaks(5, 5, 1)]).toEqual([true, true]);
+    expect(board.def.native.nestedStep(problem, assumed)).toMatchObject({ steps: 0, conclusion: [{ index: grid.cell(2, 4), value: 2 }] });
+  });
+
+  it("tells how a value assumed further breaks: by which techniques, against which rule and where", () => {
+    const { paragraphs, highlights } = presentHint(def, problem, state, hint, 3, 1);
+    expect(plainText(def, paragraphs[1])).toContain(
+      "1 手目: A をさらに「・（□ なし）」と仮定すると、すぐに矛盾が見つかるので、A は「□」に決まります。" +
+        "A が「・（□ なし）」のときの矛盾: 矢印の上にはブロックが 2 つ以上あり、",
+    );
+    const labels = highlights.flatMap((h) => (h.label ? [[h.label, h.index]] : []));
+    for (const label of [["B", grid.cell(0, 4)], ["C", grid.cell(0, 2)], ["A", grid.cell(1, 4)], ["仮", grid.cell(1, 2)]]) expect(labels).toContainEqual(label);
+  });
 });
 
 describe("an assumption near the last move", () => {

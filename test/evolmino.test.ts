@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findHint } from "../src/core/engine.ts";
+import { assessAssumption, findHint, followAssessment, hintFromHypothesis } from "../src/core/engine.ts";
 import { hintLevels, hintSteps, presentHint } from "../src/core/hint-presenter.ts";
 import { Grid } from "../src/core/grid.ts";
 import { evolmino } from "../src/puzzles/evolmino/index.ts";
@@ -7,7 +7,8 @@ import { boardOf } from "../src/core/native.ts";
 import { EMPTY, SQUARE, createEvolminoProblem, decodeEvolmino, encodeEvolmino, engineOf } from "../src/puzzles/evolmino/model.ts";
 import { solveEvolmino } from "../src/puzzles/evolmino/solver.ts";
 import { evolminoExample, evolminoTechniques, tellArrow, tellNoFit } from "../src/puzzles/evolmino/techniques.ts";
-import { stackedLabels } from "./hint-views.ts";
+import { FOLLOWING_TIMEOUT, hintViews, loadBoard, plainText, stackedLabels } from "./hint-views.ts";
+import { cellGroups, letteredGroups } from "../src/ui/highlights.ts";
 
 /** The arrow along the middle row of a 5×5 board, from left to right. */
 const ROW: [number, number][][] = [[[2, 0], [2, 1], [2, 2], [2, 3], [2, 4]]];
@@ -642,6 +643,20 @@ describe("evolmino techniques", () => {
       expect(deduction.reasons.some((h) => h.label === "C")).toBe(false);
       expect(deduction.guide).not.toMatch(/C/);
     });
+
+    it("by laying each of several moves on the board, the fills left to those cases", () => {
+      const board = loadBoard("", "evolmino/7/7/0022002620i3i0000m4z06666001z6165g#1Hyuxg6m8KZ3R7");
+      const hint = findHint(evolmino, board.problem, board.state, { lastMove: board.lastMove });
+      if (hint.type !== "deduction") throw new Error(hint.type);
+      const { deduction } = hint;
+      expect(deduction.techniqueId).toBe("evolmino.overlay");
+      expect(deduction.fills!.filter((h) => h.role !== "reason")).toEqual([]);
+      expect(deduction.reasonCasesIntro).toContain("そうなるのは、A を右に 1 マス・下に 3 マスと、右に 2 マス・下に 2 マスずらす 2 通りだけです。");
+      expect(deduction.reasonCasesIntro).not.toMatch(/水色|黄色/);
+      expect(deduction.reasonCases!.map((c) => c.message.split("。")[0])).toEqual(["A を右に 1 マス・下に 3 マスずらす場合です", "A を右に 2 マス・下に 2 マスずらす場合です"]);
+      expect(deduction.reasonCases!.every((c) => c.highlights.some((h) => h.role === "shape") && c.highlights.some((h) => h.role === "room"))).toBe(true);
+      expect(deduction.afterCases).toBe("できる重ね方は、ケース 1〜2 の 2 通りです。重なるマスどうしは、B に足した □ を除いて、□ があるかないかが同じになるので、? はどちらのずらし方でも同じに決まります");
+    });
   });
 
   it("leaves empty a cell whose square could only join a block that would no longer go with the next one", () => {
@@ -655,6 +670,123 @@ describe("evolmino techniques", () => {
 });
 
 describe("evolmino hints", () => {
+  it("go through the cases of a step of an assumption before what they lead to", () => {
+    const { def, problem, state } = loadBoard("", "evolmino/7/7/660060066000600i0b20z4r0000z2460326661");
+    const at = (r: number, c: number) => problem.grid.cell(r, c);
+    const candidate = def.assumptionCandidates(problem, state).find((c) => c.index === at(2, 4))!;
+    const hint = hintFromHypothesis(def, problem, state, followAssessment(def, problem, state, assessAssumption(def, problem, state, candidate, 8, false)!));
+    const views = Array.from({ length: hintSteps(hint, 3) }, (_, i) => presentHint(def, problem, state, hint, 3, i + 1));
+    const texts = views.map((view) => view.paragraphs.map((t) => plainText(def, t)));
+    const labels = (view: number) => views[view].highlights.flatMap((h) => (h.label ? [h.label] : [])).sort().join("");
+    const filled = (view: number, role: string) => views[view].highlights.filter((h) => h.role === role).map((h) => h.index).sort((a, b) => a - b);
+    expect(views.map((view) => [view.steps!.caption, view.steps!.within?.caption])).toEqual([
+      ["1 / 2 手", undefined],
+      ["2 / 2 手", undefined],
+      ...[1, 2, 3].map((i) => ["2 / 2 手", `ケース ${i} / 3`]),
+      ["2 / 2 手", undefined],
+    ]);
+    expect(plainText(def, views[2].steps!.within!.lead)).toBe("2 手目（定石「前後のブロックを重ねる」）: A をどうずらせば B に重なるか、3 つのケースに分けて確かめます。");
+    expect(views[2].lead).toBe(1);
+    expect(texts[1][1]).toContain("そうなるのは、A を下に 2 マスと、下に 3 マスと、左に 1 マス・下に 3 マスずらす 3 通りだけです。3 つのケースに分けて、順に盤面に置いて確かめます。");
+    expect(labels(1)).toBe("ABB仮");
+    // The fills are told where they first show.
+    expect(texts[2][1]).toBe(
+      "A を下に 2 マスずらす場合です。盤面では、B の □ を逆にずらした先を黄色、A の □ と A が広がれるマスを水色で塗っています。黄色のマスは、1 つを除いて水色のマスに収まるので、この重ね方はできます。",
+    );
+    expect(texts[3][1]).toBe("A を下に 3 マスずらす場合です。黄色のマスは、1 つを除いて水色のマスに収まるので、この重ね方はできます。");
+    expect(filled(2, "shape")).toEqual([at(0, 4), at(1, 4)]);
+    expect(filled(2, "room")).toEqual([at(0, 4), at(0, 5)]);
+    // After its cases the step tells only what they lead to, by the letter of what it decides.
+    expect(texts[5][1]).toBe(
+      "2 手目（定石「前後のブロックを重ねる」）: できる重ね方は、ケース 1〜3 の 3 通りです。重なるマスどうしは、B に足した □ を除いて、□ があるかないかが同じになるので、C はどのずらし方でも同じに決まります。C は「・（□ なし）」に決まります。",
+    );
+    expect(filled(5, "shape")).toEqual([]);
+    expect(texts[5].at(-1)).toBe("したがって、仮 は「・（□ なし）」に決まります。");
+  });
+
+  /** The hint of a board deciding by cases, and those cases as shown one by one. */
+  function casesOf(url: string) {
+    const { def, problem, state, lastMove } = loadBoard("", url);
+    const hint = findHint(def, problem, state, { lastMove });
+    if (hint.type !== "deduction") throw new Error(hint.type);
+    const level = hintLevels(hint) - 1;
+    const views = Array.from({ length: hintSteps(hint, level) }, (_, i) => presentHint(def, problem, state, hint, level, i + 1));
+    return {
+      problem,
+      deduction: hint.deduction,
+      views,
+      texts: views.map((view) => plainText(def, view.paragraphs.at(-1)!)),
+      at: (r: number, c: number) => problem.grid.cell(r, c),
+      filled: (view: number, role: string) => views[view].highlights.filter((h) => h.role === role).map((h) => h.index).sort((a, b) => a - b),
+    };
+  }
+
+  it("tell which block a block joined to an arrow cell misfits, by its size or by the room for its shape", () => {
+    const { problem, deduction, views, texts, at, filled } = casesOf("evolmino/7/6/i22i00i2006000gn6n0023t246h#1PTVLWqR");
+    expect(deduction.techniqueId).toBe("evolmino.fitting-anchor");
+    expect(deduction.reasonCasesIntro).toBe(
+      "A はまだ矢印のマスを含まないので、矢印のマスまで広げます。矢印で後にあるブロックは、前にあるブロックの形をそのまま含みます。" +
+        "つなぎ方を 4 つのケースに分けて、順に確かめます。ケース 1〜2 は A を B につなぐとき、ケース 3〜4 は A を C につなぐときです",
+    );
+    expect(texts[0]).toContain(
+      "そうしてできるブロックは少なくとも横に 3 マス分の幅があり、水色のマスの幅もちょうど 3 マス分なので、左右にずらして重ねることはできません。" +
+        "そのまま重ねると、いちばん左の列に □ が 2 つ以上入りますが、水色のマスのいちばん左の列には 1 マスしかありません。",
+    );
+    expect(filled(0, "focus")).toEqual([at(4, 2)]);
+    expect(views[0].hypotheticalState!.cells[at(4, 2)]).toBe(SQUARE);
+    expect(views[1].hypotheticalState!.cells[at(4, 2)]).toBe(EMPTY);
+    expect(texts[1]).toBe(
+      "ケース 2/4: A を B につなぐとき、点線で囲んだマスを通らない場合を考えます。" +
+        "その場合、ひとつながりのブロックにするには、盤面に □ を置いたマスをすべて通るしかありません。" +
+        "そうしてできるブロックは、黄色の 8 マスをつなぐのに、薄い黄色で示したように最短でもあと 2 マスが必要なので、10 マス以上になります。" +
+        "すると、矢印でそれより後にあるブロック C は 11 マス以上になるはずですが、C は、そうしてできるブロックの □ の隣のマスを通れないので、広がれるのは D のうち水色で塗ったマスだけで、広がっても 9 マスまでです。",
+    );
+    expect(filled(1, "shape")).toHaveLength(8);
+    expect(filled(1, "way")).toEqual([at(4, 1), at(4, 4)]);
+    // The block of the case takes cells of the room, which leaves the later one those past them alone.
+    expect(filled(1, "room")).toHaveLength(9);
+    expect(texts[2]).toContain(
+      "そうしてできるブロックは少なくとも縦に 5 マス分の高さがあり、□ を 1 つ除いてもその高さは変わりません。" +
+        "B はそのすぐ前のブロックで、それから □ を 1 つ除いた形ですが、B が広がれるマスの高さは 2 マス分しかありません。",
+    );
+    expect(filled(2, "room")).toEqual([at(2, 4), at(3, 4)]);
+    // A reason told without cases is told after them, before what they add to it.
+    expect(deduction.afterCases).toBe(
+      "A を E につないだブロックは F のすぐ次のブロックになり、F よりちょうど 1 マスだけ大きくなるはずです。しかし、A を E につないだブロックは 4〜25 マス、F は 1 マスです。" +
+        "ケース 1〜4 のつなぎ方も、どれもできません。ほかに届く矢印のマスは ? だけです",
+    );
+    // Each letter is drawn once, though the room lettered lies around cells it cannot take.
+    const carried = [...letteredGroups(cellGroups(problem.grid, views[0].highlights.filter((h) => h.label && /^[A-Z]$/.test(h.label))))];
+    expect(carried.map((group) => group[0].label).sort().join("")).toBe("ABCD");
+  });
+
+  it("name the two cells a measure speaks of, the one no reason names by the next letter", () => {
+    const { deduction, views, texts, at } = casesOf("evolmino/6/7/00k0020ii02009gjb6d110250g5y#157L2aPWRpcbZlI_");
+    expect(texts[1]).toBe(
+      "ケース 2/3: A を B につなぐとき、点線で囲んだマスを通らない場合を考えます。" +
+        "その場合、ひとつながりのブロックにするには、盤面に □ を置いたマスをすべて通るしかありません。" +
+        "そうしてできるブロックは A と F を含みます。A は F から下に 2 マス・右に 2 マスずれたマスです。" +
+        "しかし、後にあるブロック C が広がれるマス E には、同じ向きにそれだけずれた 2 マスがありません。",
+    );
+    expect(views[1].highlights.filter((h) => h.label === "A" || h.label === "F").map((h) => [h.label, h.index])).toEqual([["A", at(5, 2)], ["F", at(3, 0)]]);
+    expect(texts[2]).toContain("A を C につなぐとき、ひとつながりのブロックにするには、盤面に □ を置いたマスをすべて通るしかありません。そうしてできるブロックは少なくとも横に 4 マス分の幅があり、□ を 1 つ除いても 3 マス分の幅が残ります。");
+    expect(deduction.afterCases).toBe("ケース 1〜3 のつなぎ方はどれもできません。ほかに届く矢印のマスは ? だけです");
+  });
+
+  it("tell a contradiction of two blocks by a measure, the shape and the room filled", () => {
+    const { def, problem, state } = loadBoard("", "evolmino/7/7/600282000060100004070x1471ii6qbj#11MKRSYv7USuEquypH");
+    const hint = findHint(def, problem, state);
+    const view = presentHint(def, problem, state, hint, 3, hintSteps(hint, 3));
+    expect(plainText(def, view.paragraphs.at(-2)!)).toContain(
+      "C とつないだブロックは少なくとも縦に 3 マス分の高さがありますが、後にあるブロック D が広がれるマス E の高さは 2 マス分しかありません。盤面では、比べるブロックの □ を黄色、広がれるマスを水色で塗っています。",
+    );
+    const height = (role: string) => {
+      const rows = view.highlights.filter((h) => h.role === role).map((h) => problem.grid.cellPosition(h.index).r);
+      return Math.max(...rows) - Math.min(...rows) + 1;
+    };
+    expect([height("shape"), height("room")]).toEqual([3, 2]);
+  });
+
   it("tell a case by the room the block it supposes leaves the later block, too small to outgrow it", () => {
     const { problem, state } = evolminoExample(["......", ".#....", "o#oxo#", "######"], [[[2, 2], [2, 3], [2, 4]]], []);
     const at = (r: number, c: number) => problem.grid.cell(r, c);
@@ -790,6 +922,45 @@ describe("evolmino hints", () => {
     expect(way(0)).toEqual([]);
   });
 
+  /** On this board A lies far from the blocks B and C, and near to others told by their shapes alone. */
+  const FAR = "evolmino/7/7/00620403c39i10i0iz750o62036p00332r5#1VrBvMqgD";
+
+  it("tell the blocks far to join together, by the cells the nearest takes at least, and the others by the block each goes with", () => {
+    const board = loadBoard("", FAR);
+    const technique = evolminoTechniques.find((t) => t.id === "evolmino.fitting-anchor")!;
+    const deduction = [...technique.find(board.problem as never, board.state)].find((d) => d.message.includes("C でも"))!;
+    const hint = { type: "deduction" as const, deduction, technique: technique as never, followsLastMove: false };
+    const views = [3, 4].map((level) => presentHint(evolmino, board.problem, board.state, hint, level));
+    expect(views[1].paragraphs[0]).toBe(
+      "A はまだ矢印のマスを含まないので、矢印のマスまで広げます。" +
+        "B と C は、A とつなぐと、いちばん近い C でも、薄い黄色で示したように、すでにある □ も含めて少なくとも 5 マス増えます。" +
+        "どちらにつないでも、同じ矢印の上で前後に並ぶブロックにも、それに合わせた大きさと形が要りますが、合うものはありません。" +
+        "A を D までどうつないでも、同じ矢印でほかに □ を置けるマスは、できるブロックに接するか、□ を置いても 1 マス違いの大きさのブロックにならないので、前後に続くブロックを置けません。" +
+        "A を E までつないだブロックは F のすぐ次のブロックになり、F よりちょうど 1 マスだけ大きくなるはずです。しかし、A を E までつないだブロックは 5〜17 マス、F は 1 マスです。" +
+        "A を G までつないだブロックの大きさや形が、同じ矢印の上のほかのブロックと合わなくなります。ほかに届く矢印のマスは ? だけです。",
+    );
+    // The way to C takes the cells and the square off the arrows it touches. It shows with the message alone.
+    const way = (view: number) => views[view].highlights.filter((h) => h.role === "way").map((h) => h.index);
+    expect(way(1)).toHaveLength(5);
+    expect(way(0)).toEqual([]);
+    // Found again on another board, it is the same deduction by what it tells with none told apart.
+    expect(hint.deduction.alike).toContain("A を D、E、F、G のどれにつないでも、できるブロックの大きさや形が、同じ矢印の上のほかのブロックと合わなくなります。");
+  });
+
+  it("give a deduction that leaves blocks near to join told by their shapes alone only after those told in full", () => {
+    const board = loadBoard("", FAR);
+    const technique = evolminoTechniques.find((t) => t.id === "evolmino.fitting-anchor")!;
+    const found = [...technique.find(board.problem as never, board.state)];
+    // G is told only as not going with the blocks beside it; the two far to join are told by their count.
+    expect(found.find((d) => d.message.includes("C でも"))!.unchecked).toBe(1);
+    // Another deduction, though of a harder technique, is given before it.
+    const given = findHint(evolmino, board.problem, board.state, { lastMove: board.lastMove });
+    expect(given.type === "deduction" && [given.deduction.techniqueId, given.deduction.unchecked]).toEqual(["evolmino.size-misfit", undefined]);
+    // Told by a count, a block near to join leaves nothing unchecked.
+    const { problem, state } = evolminoExample(SPANNED, [[[0, 0], [1, 0], [2, 0], [3, 0]]], []);
+    expect([...technique.find(problem, state)][0].unchecked).toBeUndefined();
+  });
+
   it("count once a block off the arrows that the shortest way to join two blocks touches, however often", () => {
     const { problem, state } = evolminoExample(["o....", ".....", ".o...", ".o...", "ox..."], [[[0, 0], [0, 1]]], []);
     const at = (r: number, c: number) => problem.grid.cell(r, c);
@@ -884,6 +1055,25 @@ describe("evolmino hints", () => {
     );
   });
 
+  it("tell the blocks far from a block breaking the board together, by the cells the nearest takes at least", { timeout: FOLLOWING_TIMEOUT }, () => {
+    const { def, problem, state } = loadBoard("", "evolmino/7/7/60i020123c3600600gt3236665t6z46#17ABxfFnt6IY9cLL");
+    const hint = findHint(def, problem, state);
+    const view = presentHint(def, problem, state, hint, 3, hintSteps(hint, 3));
+    expect(plainText(def, view.paragraphs.at(-2)!)).toContain(
+      "C は、! のブロックとつなぐと、いちばん近いものでも、薄い黄色で示したように、すでにある □ も含めて少なくとも 7 マス増えます。" +
+        "C のどれとつないでも、同じ矢印の上で前後に並ぶブロックにも、それに合わせた大きさと形が要りますが、合うものはありません。",
+    );
+    expect(view.highlights.filter((h) => h.role === "way")).toHaveLength(7);
+  });
+
+  it("tell every contradiction of a board by the blocks or cells it lies in", { timeout: FOLLOWING_TIMEOUT }, () => {
+    const board = loadBoard("", "evolmino/7/7/0i220000i2000020iw8b3672411d00l0z9");
+    const texts = [...hintViews(board)].flatMap(({ view }) => view.paragraphs.map((text) => plainText(board.def, text)));
+    const unnamed = /矢印に沿って、ブロックを|矢印の上で、前のブロックに|矢印の上のブロックのすぐ前にも|この矢印の上に|合わなくなるブロックがあります/;
+    expect(texts.filter((text) => text.startsWith("矛盾")).length).toBeGreaterThan(5);
+    expect(texts.filter((text) => unnamed.test(text) || (text.startsWith("矛盾") && text.includes("大きさや形が")))).toEqual([]);
+  });
+
   describe("of an assumption", () => {
     /** An arrow along the middle row of a 7×5 board, with blocks on its first and fourth cells. */
     const LONG: [number, number][][] = [[[2, 0], [2, 1], [2, 2], [2, 3], [2, 4], [2, 5], [2, 6]]];
@@ -942,5 +1132,21 @@ describe("evolmino hints", () => {
       expect(marked.get(at(2, 6))).toBe(1);
       expect(marked.has(at(1, 0))).toBe(false);
     });
+
+    it("show the place at the first level of the hint, with its blocks lettered", { timeout: FOLLOWING_TIMEOUT }, () => {
+      const { def, problem, state, lastMove } = loadBoard("", "evolmino/6/6/0660000f02000000080o756zp#1uJJud3VrGH7");
+      const hint = findHint(def, problem, state, { lastMove });
+      const view = presentHint(def, problem, state, hint, 1, undefined, lastMove);
+      expect(view.paragraphs.at(-1)).toBe("仮 は、ブロック A が広がれるマスです。引き続き、A がどこまで広がるかを調べます。");
+      expect(view.highlights.map((h) => h.label)).toEqual(["A", "仮"]);
+    });
+  });
+
+  it("tell a board that takes an assumption by one alone, each of its steps by a technique", { timeout: FOLLOWING_TIMEOUT }, () => {
+    const { def, problem, state, lastMove } = loadBoard("", "evolmino/6/6/0660000f02000000080o756zp#1uJJud3VrGH7");
+    const hint = findHint(def, problem, state, { lastMove });
+    const steps = hint.type === "hypothesis" ? hint.hypothesis.steps : [];
+    expect(steps.map((step) => step.techniqueId)).toContain("evolmino.no-fit");
+    expect(steps.filter((step) => step.assumed)).toEqual([]);
   });
 });

@@ -6,6 +6,13 @@ import { BLACK, UNKNOWN, WHITE, createHeyawakeProblem } from "../src/puzzles/hey
 import { solveHeyawake } from "../src/puzzles/heyawake/solver.ts";
 
 describe("heyawake solver", () => {
+  it("solves a puzzle larger than the samples", () => {
+    const problem = heyawake.decode(parsePzprUrl("heyawake/10/10/amldat8qtlrau5sbojuc01vu0u00fuv0f0fs0i10g0l0k1j0g")!);
+    const result = solveHeyawake(problem, heyawake.createState(problem), 10000);
+    expect(result.status).toBe("solved");
+    expect(heyawake.check(problem, result.state).solved).toBe(true);
+  });
+
   it("tells a puzzle with another solution", () => {
     // Shading the bottom right cell, in a room without a number, solves it as well.
     const problem = heyawake.decode(parsePzprUrl("heyawake/6/6/ii8ccc0fps1g0g0g20g0")!);
