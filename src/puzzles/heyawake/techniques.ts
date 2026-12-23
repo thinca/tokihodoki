@@ -1255,7 +1255,8 @@ const pairWall = compiled(
         cellHighlights([x], "focus"),
         "枠で囲んだマスを黒マスにしたとき、まわりの組がどうつながるか見てみましょう。",
       ),
-      reasons: [...cascade.highlights, ...pairHighlights(walls, "reason"), ...cellHighlights(blacks.filter((b) => state.cells[b] === BLACK), "reason"), ...named],
+      reasons: [...cascade.highlights, ...pairHighlights(walls, "reason"), ...cellHighlights(blacks.filter((b) => state.cells[b] === BLACK), "reason")],
+      ...(named.length > 0 ? { fills: named } : {}),
       guide: [
         ...(walls.length > 0 ? [`${letters(walls)} は${walls.length > 1 ? "それぞれ、" : "、"}どちらかが黒マスになる 2 マスの組です`] : []),
         ...(cascade.pairs.length > 0 ? [`${cascade.pairs.join("、")} ${walls.length > 0 ? "も" : "は"}、${cascade.pairs.length > 1 ? "それぞれ" : ""}どちらかが黒マスになります`] : []),
