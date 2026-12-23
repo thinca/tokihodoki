@@ -140,7 +140,7 @@ const whiteTurn = compiled(
   (_problem, { facts: [[c, ahead]] }, lookFor) => ({
     pointers: pointTo(lookFor, cellHighlights([c], "focus"), "枠で囲んだ白丸の前後で、線がどう進むか見てみましょう。"),
     reasons: [...labeled("A", cellHighlights([c], "reason")), ...labeled("B", cellHighlights([ahead], "reason"))],
-    guide: "A の白丸の前後で線が曲がるのはどちらか考えて、? がどうなるか考えてみましょう",
+    guide: "B での線の進み方を見て、A の白丸の前後で線が曲がるのはどちらか、? がどうなるか考えてみましょう",
     message: "A の白丸を通る線は、前後の少なくとも一方で曲がります。B ではまっすぐ進んでいるので、反対側で曲がり、? へはまっすぐ進めません",
   }),
 );
