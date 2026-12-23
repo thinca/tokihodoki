@@ -2,7 +2,9 @@
 //! by side across the side between them, so the sides of the cells hold the lines (`links`), and
 //! those on the border of the board hold none.
 
+use crate::engine::{cell, edge, Raw};
 use crate::grid::Grid;
+use crate::pockets::pockets;
 
 pub const UNKNOWN: u8 = 0;
 pub const LINE: u8 = 1;
@@ -122,6 +124,24 @@ impl CenterLines {
             paths.push(Path { cells, ends, links });
         }
         Paths { degree, path_of, paths }
+    }
+
+    /// The parts of the board few links lead out of (`pockets`), where the loop never goes through
+    /// the cells `blocked` and passes those `needed`. Facts: the cells of the part, then the ends of
+    /// lines in it.
+    pub fn pockets(&self, edges: &[u8], blocked: impl Fn(usize) -> bool, needed: impl Fn(usize) -> bool) -> Vec<Raw> {
+        let paths = self.paths(edges);
+        let links = |c: usize| SIDES.iter().filter_map(|&side| Some((self.link_at(c, side)?, self.step_from(c, side)?))).collect();
+        let graph: Vec<Vec<(usize, usize)>> = (0..self.cell_count()).map(links).collect();
+        let ends: Vec<(usize, usize)> = paths.paths.iter().filter_map(|path| if let [a, b] = path.ends[..] { Some((a, b)) } else { None }).collect();
+        pockets(&graph, edges, &ends, |c| !blocked(c) && paths.degree[c] < 2, needed)
+            .into_iter()
+            .map(|pocket| Raw {
+                changes: pocket.links.iter().map(|&e| edge(e, pocket.value)).collect(),
+                reasons: pocket.ends.iter().map(|&c| cell(c, 0)).collect(),
+                facts: vec![ints(&pocket.room), ints(&pocket.ends)],
+            })
+            .collect()
     }
 
     /// The link joining the two ends of a line, while undecided: drawing it would close the line.

@@ -10,6 +10,7 @@ mod lightup;
 mod masyu;
 mod numberlink;
 mod nurikabe;
+mod pockets;
 mod shikaku;
 mod slither;
 mod sudoku;

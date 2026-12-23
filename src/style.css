@@ -1343,6 +1343,11 @@ svg.hypothetical .answer {
   fill: rgba(14, 165, 233, 0.22);
 }
 
+/* As a fill of a whole cell shows more of the color. */
+.hl-room.on-point {
+  fill: rgba(14, 165, 233, 0.45);
+}
+
 .hl-slide {
   fill: rgba(250, 204, 21, 0.35);
 }

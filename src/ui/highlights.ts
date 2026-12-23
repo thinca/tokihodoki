@@ -92,7 +92,12 @@ function drawFills(svg: SvgBuilder, grid: Grid, highlights: Highlight[]): void {
   svg.group("highlight-fills", () => {
     for (const role of ["room", "way", "shape"] as const) {
       for (const h of highlights) {
-        if (h.role !== role || h.kind !== "cell") continue;
+        if (h.role !== role || h.kind === "edge") continue;
+        if (h.kind === "vertex") {
+          const { r, c } = grid.vertexPosition(h.index);
+          svg.circle(c, r, 0.24, { class: `hl-fill hl-${role} on-point` });
+          continue;
+        }
         const { r, c } = grid.cellPosition(h.index);
         svg.rect(c, r, 1, 1, { class: `hl-fill hl-${role}` });
       }

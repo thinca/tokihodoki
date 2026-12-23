@@ -2,6 +2,7 @@ import { Grid } from "../../core/grid.ts";
 import type { BoardState, Side, Technique, TechniqueExample, TechniqueSource } from "../../core/types.ts";
 import { CROSS, LINE, UNKNOWN, cellHighlight, countEdges, edgeHighlights, edgesWith, vertexHighlight, type SlitherProblem } from "./model.ts";
 import { cellHighlights, labeled, pointTo } from "../common.ts";
+import { explainPocket, pocketTechnique } from "../pockets.ts";
 import { compiled } from "./native.ts";
 import { shapeTechnique } from "./shapes.ts";
 
@@ -456,6 +457,8 @@ const diagonalCorners = compiled(
   }),
 );
 
+const pocket = compiled(pocketTechnique("slither.pocket", 6), explainPocket("vertex"));
+
 const insideOutside = compiled(
   {
   id: "slither.inside-outside",
@@ -512,5 +515,6 @@ export const slitherTechniques: SlitherTechnique[] = [
   diagonalThrees,
   diagonalCorners,
   avoidSmallLoop,
+  pocket,
   insideOutside,
 ];

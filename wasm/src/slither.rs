@@ -2,6 +2,7 @@
 //! board breaks and the candidates to assume. The patterns of clue arrangements are derived on the
 //! TypeScript side (`shapes.ts`) and given here to be matched on the board.
 
+use crate::pockets::pockets;
 use crate::engine::{edge, sort_by_key, Candidate, Puzzle, Raw, State, Technique, EDGES};
 use crate::grid::Grid;
 
@@ -786,8 +787,30 @@ fn inside_outside(p: &Slither, s: &State) -> Vec<Raw> {
     found
 }
 
+/// Facts: the points of the part, then the ends of lines in it.
+fn pocket(p: &Slither, s: &State) -> Vec<Raw> {
+    let s = &s.edges;
+    let g = &p.grid;
+    let mut components = Components::new(g, s);
+    let ends_only: Vec<usize> = (0..g.vertex_count).filter(|&v| components.degree[v] == 1).collect();
+    let mut ends = Vec::new();
+    for (i, &a) in ends_only.iter().enumerate() {
+        for &b in &ends_only[i + 1..] {
+            if components.find(a) == components.find(b) {
+                ends.push((a, b));
+            }
+        }
+    }
+    let beyond = |v: usize, e: usize| g.edge_vertices[e].into_iter().find(|&w| w != v).unwrap();
+    let graph: Vec<Vec<(usize, usize)>> = (0..g.vertex_count).map(|v| g.vertex_edges[v].iter().map(|&e| (e, beyond(v, e))).collect()).collect();
+    pockets(&graph, s, &ends, |v| components.degree[v] < 2, |_| false)
+        .into_iter()
+        .map(|pocket| raw(set_all(&pocket.links, pocket.value), vec![ints(&pocket.room), ints(&pocket.ends)]))
+        .collect()
+}
+
 /// In the order of `slitherTechniques` sorted by difficulty.
-pub const TECHNIQUE_IDS: [&str; 22] = [
+pub const TECHNIQUE_IDS: [&str; 23] = [
     "slither.zero",
     "slither.shape-03",
     "slither.shape-diagonal-03",
@@ -809,10 +832,11 @@ pub const TECHNIQUE_IDS: [&str; 22] = [
     "slither.diagonal-33",
     "slither.diagonal-corners",
     "slither.avoid-small-loop",
+    "slither.pocket",
     "slither.inside-outside",
 ];
 
-const TECHNIQUES: [Technique<Slither>; 22] = [
+const TECHNIQUES: [Technique<Slither>; 23] = [
     Technique { difficulty: 1, merges: false, find: zero },
     Technique { difficulty: 2, merges: false, find: shape_03 },
     Technique { difficulty: 2, merges: false, find: shape_diagonal_03 },
@@ -834,6 +858,7 @@ const TECHNIQUES: [Technique<Slither>; 22] = [
     Technique { difficulty: 5, merges: false, find: diagonal_threes },
     Technique { difficulty: 6, merges: false, find: diagonal_corners },
     Technique { difficulty: 6, merges: false, find: avoid_small_loop },
+    Technique { difficulty: 6, merges: false, find: pocket },
     Technique { difficulty: 7, merges: false, find: inside_outside },
 ];
 

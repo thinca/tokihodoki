@@ -325,8 +325,13 @@ fn no_small_loop(p: &Yajilin, s: &State) -> Vec<Raw> {
     found
 }
 
+/// Facts: those of `CenterLines::pockets`.
+fn pocket(p: &Yajilin, s: &State) -> Vec<Raw> {
+    p.lines.pockets(&s.edges, |c| p.has_clue(c) || s.cells[c] == BLACK, |c| s.cells[c] == WHITE)
+}
+
 /// In the order of `yajilinTechniques` sorted by difficulty.
-pub const TECHNIQUE_IDS: [&str; 8] = [
+pub const TECHNIQUE_IDS: [&str; 9] = [
     "yajilin.black-around",
     "yajilin.full-cell",
     "yajilin.two-ways",
@@ -335,9 +340,10 @@ pub const TECHNIQUE_IDS: [&str; 8] = [
     "yajilin.no-small-loop",
     "yajilin.black-blocks",
     "yajilin.arrow-link",
+    "yajilin.pocket",
 ];
 
-const TECHNIQUES: [Technique<Yajilin>; 8] = [
+const TECHNIQUES: [Technique<Yajilin>; 9] = [
     Technique { difficulty: 1, merges: true, find: black_around },
     Technique { difficulty: 1, merges: true, find: full_cell },
     Technique { difficulty: 1, merges: true, find: two_ways },
@@ -346,6 +352,7 @@ const TECHNIQUES: [Technique<Yajilin>; 8] = [
     Technique { difficulty: 2, merges: false, find: no_small_loop },
     Technique { difficulty: 2, merges: false, find: black_blocks },
     Technique { difficulty: 3, merges: false, find: arrow_link },
+    Technique { difficulty: 3, merges: false, find: pocket },
 ];
 
 impl Puzzle for Yajilin {

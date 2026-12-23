@@ -4,6 +4,7 @@ import { YajilinEngine } from "../../native/tokihodoki_engine.js";
 import type { BoardState, Deduction, Highlight, Side, Technique, TechniqueExample } from "../../core/types.ts";
 import { CROSS, LINE, UNKNOWN as OPEN, isLink } from "../center-lines.ts";
 import { cellHighlights, labeled, pointTo } from "../common.ts";
+import { explainPocket, pocketTechnique } from "../pockets.ts";
 import { BLACK, UNKNOWN, WHITE, engineOf, type Clue, type YajilinProblem } from "./model.ts";
 
 type YajilinTechnique = Technique<YajilinProblem>;
@@ -203,4 +204,6 @@ const arrowLink = compiled(
   },
 );
 
-export const yajilinTechniques: YajilinTechnique[] = [blackAround, fullCell, twoWays, noRoom, arrowCount, noSmallLoop, blackBlocks, arrowLink];
+const pocket = compiled(pocketTechnique("yajilin.pocket", 3), explainPocket("cell"));
+
+export const yajilinTechniques: YajilinTechnique[] = [blackAround, fullCell, twoWays, noRoom, arrowCount, noSmallLoop, blackBlocks, arrowLink, pocket];

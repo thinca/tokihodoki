@@ -336,8 +336,13 @@ fn two_blacks(p: &Masyu, s: &State) -> Vec<Raw> {
     found
 }
 
+/// Facts: those of `CenterLines::pockets`.
+fn pocket(p: &Masyu, s: &State) -> Vec<Raw> {
+    p.lines.pockets(&s.edges, |_| false, |c| p.pearls[c] != 0)
+}
+
 /// In the order of `masyuTechniques` sorted by difficulty.
-pub const TECHNIQUE_IDS: [&str; 8] = [
+pub const TECHNIQUE_IDS: [&str; 9] = [
     "masyu.full-cell",
     "masyu.dead-end",
     "masyu.white",
@@ -346,9 +351,10 @@ pub const TECHNIQUE_IDS: [&str; 8] = [
     "masyu.black",
     "masyu.three-whites",
     "masyu.two-blacks",
+    "masyu.pocket",
 ];
 
-const TECHNIQUES: [Technique<Masyu>; 8] = [
+const TECHNIQUES: [Technique<Masyu>; 9] = [
     Technique { difficulty: 1, merges: true, find: full_cell },
     Technique { difficulty: 1, merges: true, find: dead_end },
     Technique { difficulty: 1, merges: false, find: white },
@@ -357,6 +363,7 @@ const TECHNIQUES: [Technique<Masyu>; 8] = [
     Technique { difficulty: 2, merges: false, find: black },
     Technique { difficulty: 2, merges: false, find: three_whites },
     Technique { difficulty: 2, merges: false, find: two_blacks },
+    Technique { difficulty: 3, merges: false, find: pocket },
 ];
 
 impl Puzzle for Masyu {

@@ -3,6 +3,7 @@ import { compiledTechnique, type RawDeduction } from "../../core/native.ts";
 import { MasyuEngine } from "../../native/tokihodoki_engine.js";
 import type { BoardState, Deduction, Highlight, Side, Technique, TechniqueExample } from "../../core/types.ts";
 import { cellHighlights, labeled, pointTo } from "../common.ts";
+import { explainPocket, pocketTechnique } from "../pockets.ts";
 import { BLACK, CROSS, DIRECTION_NAMES, LINE, UNKNOWN, WHITE, engineOf, isLink, type MasyuProblem } from "./model.ts";
 
 type MasyuTechnique = Technique<MasyuProblem>;
@@ -211,4 +212,6 @@ const twoBlacks = compiled(
   }),
 );
 
-export const masyuTechniques: MasyuTechnique[] = [fullCell, deadEnd, whitePearl, noSmallLoop, whiteTurn, blackPearl, threeWhites, twoBlacks];
+const pocket = compiled(pocketTechnique("masyu.pocket", 3), explainPocket("cell"));
+
+export const masyuTechniques: MasyuTechnique[] = [fullCell, deadEnd, whitePearl, noSmallLoop, whiteTurn, blackPearl, threeWhites, twoBlacks, pocket];

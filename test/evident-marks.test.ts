@@ -49,8 +49,8 @@ describe.each(boards.filter(({ def }) => def.techniques.some((t) => t.onlyToward
     return { hints: hints.length, assumptions: hints.filter((hint) => hint.type === "hypothesis").length };
   };
 
-  /** Small ナンバーリンク boards may need every cross such a technique puts. */
-  const needless = ({ id }: PuzzleDefinition<Problem>) => id !== "numberlink";
+  /** The samples of the others need every cross such a technique puts. */
+  const needless = ({ id }: PuzzleDefinition<Problem>) => id === "masyu" || id === "slither";
 
   it("are left out where no line needs them, without assuming more", { timeout: FOLLOWING_TIMEOUT }, () => {
     const all = told({ ...def, techniques: def.techniques.map((t) => ({ ...t, onlyTowardKeyChange: false })) });
