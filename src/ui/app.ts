@@ -192,6 +192,13 @@ function migrateStorage(): void {
   }
 }
 
+const APP_NAME = "解きほどき";
+
+/** The puzzle first, as the tabs and the history of a browser cut long titles off. */
+function pageTitle({ def, problem, solved }: Session): string {
+  return `${solved ? "✓ " : ""}${def.name} ${problem.grid.cols}×${problem.grid.rows}${solved ? "（クリア）" : ""} - ${APP_NAME}`;
+}
+
 function pageSearch(query: string): string {
   return `?${DEBUG ? "debug=1&" : ""}${query}`;
 }
@@ -1505,6 +1512,7 @@ export class App {
     $("hint-panel").classList.remove("visible");
     document.body.classList.remove("panel-open", "solved", "trial");
     document.body.classList.add("empty");
+    document.title = APP_NAME;
   }
 
   /**
@@ -1635,6 +1643,7 @@ export class App {
     const session = this.session;
     if (!session) return;
     document.body.classList.toggle("replaying", this.replaying !== null);
+    document.title = pageTitle(session);
     this.renderCellPanel();
     const { moves } = session.history.record;
     ($("btn-replay") as HTMLButtonElement).disabled = moves.length === 0;
