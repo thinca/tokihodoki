@@ -183,13 +183,7 @@ export const heyawake: PuzzleDefinition<HeyawakeProblem> = {
   id: "heyawake",
   name: "へやわけ",
   pzprIds: ["heyawake"],
-  rules: [
-    "いくつかのマスを黒くぬります。",
-    "数字はその部屋に入る黒マスの数を表します。",
-    "黒マスは縦横に隣り合いません。",
-    "白マスはすべてひとつながりになります。",
-    "白マスが縦または横にまっすぐ並んで、3 つ以上の部屋にまたがってはいけません。",
-  ],
+  rulesUrl: "https://www.nikoli.co.jp/ja/puzzles/heyawake/",
   inputHelp: ["白マスは薄い緑で表示されます。", "ドラッグすると、最初のマスと同じものを続けて塗れます。"],
 
   decode(url) {

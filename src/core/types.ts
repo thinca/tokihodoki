@@ -379,7 +379,8 @@ export interface PuzzleDefinition<P extends Problem = Problem> {
   name: string;
   /** Puzzle ids used in pzprjs URLs (puzz.link, pzplus, pzv.jp). */
   pzprIds: string[];
-  rules: string[];
+  /** Where the puzzle's publisher tells the rules, whose text is not free to be copied here. */
+  rulesUrl: string;
   inputHelp: string[];
 
   decode(url: PzprUrl): P;

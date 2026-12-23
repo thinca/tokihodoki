@@ -86,11 +86,7 @@ export const slither: PuzzleDefinition<SlitherProblem> = {
   id: "slither",
   name: "スリザーリンク",
   pzprIds: ["slither", "slitherlink"],
-  rules: [
-    "盤面の点を縦横に結んで、1 つの輪っか（ループ）を作ります。",
-    "線は交差したり枝分かれしたりしません。",
-    "数字はそのマスのまわりに引かれる線の本数を表します。",
-  ],
+  rulesUrl: "https://www.nikoli.co.jp/ja/puzzles/slitherlink/",
   inputHelp: [
     "点から点へドラッグすると線を引きます。右ドラッグでは × を付けます。",
     "辺をタップ（クリック）すると、線や × を置きます。",

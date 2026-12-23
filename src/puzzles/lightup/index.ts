@@ -62,12 +62,7 @@ export const lightUp: PuzzleDefinition<LightUpProblem> = {
   id: "lightup",
   name: "美術館",
   pzprIds: ["akari", "lightup", "bijutsukan"],
-  rules: [
-    "白マスのいくつかに電球を置きます。",
-    "電球は、黒マスか盤面の端にぶつかるまで、縦と横にまっすぐ光を放ちます。",
-    "すべての白マスが照らされるようにします。電球どうしが照らし合ってはいけません。",
-    "黒マスの数字は、上下左右に接するマスに置く電球の数を表します。",
-  ],
+  rulesUrl: "https://www.nikoli.co.jp/ja/puzzles/akari/",
   inputHelp: ["照らされている白マスは薄い黄色で表示されます。", "電球を置けないマスには × を付けられます。", "ドラッグすると、最初のマスと同じものを続けて置けます。"],
 
   decode(url) {

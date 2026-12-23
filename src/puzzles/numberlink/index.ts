@@ -47,11 +47,7 @@ export const numberlink: PuzzleDefinition<NumberlinkProblem> = {
   id: "numberlink",
   name: "ナンバーリンク",
   pzprIds: ["numlin", "numberlink"],
-  rules: [
-    "同じ数字どうしを、マスの中心を縦横に結ぶ線でつなぎます。",
-    "線は交差したり枝分かれしたりしません。1 つのマスを通る線は 1 本だけです。",
-    "線の通らないマスがあってもかまいません。",
-  ],
+  rulesUrl: "https://www.nikoli.co.jp/ja/puzzles/numberlink/",
   inputHelp: [
     "マスからマスへドラッグすると線を引きます。右ドラッグでは、線を引かない印の × を付けます。",
     "マスの境目をタップ（クリック）すると、線や × を置きます。",

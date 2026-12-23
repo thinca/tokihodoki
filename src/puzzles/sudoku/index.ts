@@ -129,7 +129,7 @@ export const sudoku: PuzzleDefinition<SudokuProblem> = {
   id: "sudoku",
   name: "数独",
   pzprIds: ["sudoku"],
-  rules: ["空いているマスに数字を入れます。", "どのタテ列・ヨコ列・太線で囲まれたブロックにも、同じ数字は 1 つずつしか入りません。"],
+  rulesUrl: "https://www.nikoli.co.jp/ja/puzzles/sudoku/",
   inputHelp: [
     "「パネル」では、マスをタップ（クリック）すると、そのそばに数字のパネルが開きます。数字を選ぶと入り、パネルは閉じます。",
     "「順繰り」では、マスをタップ（クリック）するたびに 1→2→…→9→空白 の順に数字が変わります。右クリックでは逆順です。",

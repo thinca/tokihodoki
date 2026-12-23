@@ -38,12 +38,7 @@ export const masyu: PuzzleDefinition<MasyuProblem> = {
   id: "masyu",
   name: "ましゅ",
   pzprIds: ["mashu", "masyu", "pearl"],
-  rules: [
-    "盤面のいくつかのマスの中心を縦横に線で結んで、1 つの輪っか（ループ）を作ります。",
-    "線は交差したり枝分かれしたりしません。すべての丸を線が通ります。",
-    "白丸では線がまっすぐ通り抜け、その前後のマスの少なくとも一方で曲がります。",
-    "黒丸では線が直角に曲がり、その前後のマスではどちらもまっすぐ進みます。",
-  ],
+  rulesUrl: "https://www.nikoli.co.jp/ja/puzzles/masyu/",
   inputHelp: [
     "マスからマスへドラッグすると線を引きます。右ドラッグでは、線を引かない印の × を付けます。",
     "マスの境目をタップ（クリック）すると、線や × を置きます。",

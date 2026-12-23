@@ -232,12 +232,7 @@ export const hashi: PuzzleDefinition<HashiProblem> = {
   id: "hashi",
   name: "橋をかけろ",
   pzprIds: ["hashikake", "hashi"],
-  rules: [
-    "丸の島どうしを、縦か横にまっすぐ橋でつなぎます。",
-    "1 つの方向にかけられる橋は 2 本までです。橋は島以外で曲がったり、ほかの橋と交差したりしてはいけません。",
-    "島の数字は、その島にかかる橋の数です。",
-    "すべての島が、橋でひとつながりになるようにします。",
-  ],
+  rulesUrl: "https://www.nikoli.co.jp/ja/puzzles/hashiwokakero/",
   inputHelp: [
     "島から島へドラッグするか、島の間のマスをクリックすると、橋が 1 本、2 本、なしの順に変わります。",
     "右クリックで、橋のないところに × を付けられます。",

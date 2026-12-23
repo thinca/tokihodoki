@@ -1614,8 +1614,8 @@ export class App {
     this.renderInputMode();
     $("puzzle-info").replaceChildren(
       el("h2", {}, `${def.name}`, el("span", { class: "size" }, ` ${problem.grid.cols}×${problem.grid.rows}`)),
-      el("details", {}, el("summary", {}, "ルール"), el("ul", {}, ...def.rules.map((r) => el("li", {}, r)))),
       el("details", {}, el("summary", {}, "操作方法"), el("ul", {}, ...inputHelp.map((r) => el("li", {}, r)))),
+      el("p", { class: "external" }, el("a", { href: def.rulesUrl, target: "_blank", rel: "noopener" }, "ルールを見る（ニコリ）")),
       el("p", { class: "external" }, el("a", { href: external, target: "_blank", rel: "noopener" }, "puzz.link で開く")),
     );
 

@@ -66,11 +66,7 @@ export const yajilin: PuzzleDefinition<YajilinProblem> = {
   id: "yajilin",
   name: "ヤジリン",
   pzprIds: ["yajilin", "yajirin"],
-  rules: [
-    "数字のないマスのいくつかを黒くぬり、残りのマスすべてを通る 1 つの輪っか（ループ）を、マスの中心を縦横に結んで作ります。",
-    "線は交差したり枝分かれしたりしません。黒マスどうしは縦横に隣り合いません。",
-    "数字は、矢印の向きにある黒マスの数を表します。数字のマスは黒くぬらず、線も通りません。",
-  ],
+  rulesUrl: "https://www.nikoli.co.jp/ja/puzzles/yajilin/",
   inputHelp: [
     "マスをタップ（クリック）すると、黒マスや、黒マスにしない印の白マスを置きます。",
     "マスからマスへドラッグすると線を引きます。右ドラッグでは、線を引かない印の × を付けます。",

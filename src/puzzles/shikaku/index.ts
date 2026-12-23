@@ -56,11 +56,7 @@ export const shikaku: PuzzleDefinition<ShikakuProblem> = {
   id: "shikaku",
   name: "四角に切れ",
   pzprIds: ["shikaku"],
-  rules: [
-    "盤面を、マスの辺に沿っていくつかの長方形（正方形を含む）に区切ります。",
-    "どの長方形にも数字がちょうど 1 つ入ります。",
-    "数字は、それを含む長方形のマスの数を表します。",
-  ],
+  rulesUrl: "https://www.nikoli.co.jp/ja/puzzles/shikaku/",
   inputHelp: [
     "点から点へドラッグすると境界線を引きます。",
     "右ドラッグでは、マスからマスへ補助線を引きます。補助線は、同じ長方形に入るマスどうしを結ぶ印です。",

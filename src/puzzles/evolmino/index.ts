@@ -67,13 +67,7 @@ export const evolmino: PuzzleDefinition<EvolminoProblem> = {
   id: "evolmino",
   name: "シンカミノ",
   pzprIds: ["evolmino"],
-  rules: [
-    "盤面のいくつかのマスに □ を置きます。タテヨコにつながった □ のかたまりをブロックと呼びます。",
-    "黒マスには □ を置けません。",
-    "どのブロックも、矢印が通るマスをちょうど 1 つ含みます。",
-    "どの矢印の上にも、ブロックが 2 つ以上あります。",
-    "矢印の上のブロックは、矢印の根元から先へ順に、1 つ前のブロックに □ を 1 つ加えた形になります。回転や裏返しはしません。",
-  ],
+  rulesUrl: "https://www.nikoli.co.jp/ja/puzzles/evolomino/",
   inputHelp: ["□ を置かないマスには ・ を付けられます。", "ドラッグすると、最初のマスと同じものを続けて置けます。"],
 
   decode(url) {

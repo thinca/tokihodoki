@@ -84,12 +84,7 @@ export const nurikabe: PuzzleDefinition<NurikabeProblem> = {
   id: "nurikabe",
   name: "ぬりかべ",
   pzprIds: ["nurikabe"],
-  rules: [
-    "いくつかのマスを黒くぬります。",
-    "数字のマスは白マスで、数字はそのマスを含む白マスのかたまり（シマ）の大きさを表します。",
-    "どのシマにも数字はちょうど 1 つ入ります。",
-    "黒マスはすべてひとつながりになり、2×2 のかたまりを作りません。",
-  ],
+  rulesUrl: "https://www.nikoli.co.jp/ja/puzzles/nurikabe/",
   inputHelp: ["白マスは薄い緑で表示されます。", "ドラッグすると、最初のマスと同じものを続けて塗れます。"],
 
   decode(url) {
