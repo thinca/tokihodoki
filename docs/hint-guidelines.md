@@ -190,6 +190,9 @@ The reason a hint gives must be true as stated, not just lead to the right concl
 - A hint that only marks what a player sees on the board without marking it is no help.
   - Bad: crossing out a link in 橋をかけろ because a bridge drawn across it closes it.
   - Bad: crossing out the links left at an island whose number is reached, which the board shows by the island's color.
+  - Bad: in ましゅ, a cross on each side left of a cell the line has passed, which made half the hints of a board.
+  - Give such marks in `evidentMarks`: the hints then take them as made, and neither put them nor count them as steps.
+  - Keep the marks a player has to count or compare for, as the sides left of a number reached in スリザーリンク.
   - Let the techniques treat such a place as decided, and leave it unmarked.
 
 ### Decide in one hint all that its reason decides

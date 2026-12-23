@@ -3,7 +3,7 @@ import { decodeNumber16 } from "../../core/pzpr-url.ts";
 import { boardOf, nativeSearch } from "../../core/native.ts";
 import type { BoardState, Change, CheckResult, Contradiction, Highlight, PuzzleDefinition } from "../../core/types.ts";
 import { FEW_WAYS, answerClass, cellHighlights, createEdgeInput, drawGridLines, labeled } from "../common.ts";
-import { BORDER, OPEN, UNKNOWN, engineOf, isInner, regions, type ShikakuProblem } from "./model.ts";
+import { BORDER, OPEN, UNKNOWN, engineOf, insideFinished, isInner, regions, type ShikakuProblem } from "./model.ts";
 import { solveShikaku } from "./solver.ts";
 import { shikakuTechniques } from "./techniques.ts";
 
@@ -89,6 +89,7 @@ export const shikaku: PuzzleDefinition<ShikakuProblem> = {
   describeAssumption,
   native: search,
   solveAnswer: solveShikaku,
+  evidentMarks: insideFinished,
   completeSolution(problem, state) {
     return { cells: state.cells.slice(), edges: state.edges.map((v, e) => (v === UNKNOWN && isInner(problem.grid, e) ? OPEN : v)), notes: state.notes.slice() };
   },

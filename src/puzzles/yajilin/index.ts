@@ -1,7 +1,7 @@
 import { Grid } from "../../core/grid.ts";
 import { boardOf, nativeSearch } from "../../core/native.ts";
 import type { BoardState, Change, CheckResult, Contradiction, Highlight, InputHandler, PuzzleDefinition } from "../../core/types.ts";
-import { CROSS, LINE, UNKNOWN as OPEN, isLink, linkSegment, pathsOf } from "../center-lines.ts";
+import { CROSS, LINE, UNKNOWN as OPEN, crossesAroundPassed, isLink, linkSegment, pathsOf } from "../center-lines.ts";
 import { answerClass, cellHighlights, createEdgeInput, drawGridLines, nextMarkValue } from "../common.ts";
 import { BLACK, UNKNOWN, WHITE, decodeArrowNumbers, engineOf, type YajilinProblem } from "./model.ts";
 import { finishedErrors } from "./rules.ts";
@@ -103,6 +103,7 @@ export const yajilin: PuzzleDefinition<YajilinProblem> = {
   assumptionCandidates: search.candidates,
   native: search,
   solveAnswer: solveYajilin,
+  evidentMarks: ({ grid }, state) => crossesAroundPassed(grid, state),
   impliedChanges(problem, state, changes) {
     const { grid } = problem;
     return changes

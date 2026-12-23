@@ -1,5 +1,5 @@
 import type { Grid } from "../../core/grid.ts";
-import type { BoardState, Problem } from "../../core/types.ts";
+import type { BoardState, Change, Problem } from "../../core/types.ts";
 import { ShikakuEngine } from "../../native/tokihodoki_engine.js";
 
 export const UNKNOWN = 0;
@@ -98,6 +98,20 @@ export function regions(problem: ShikakuProblem, state: BoardState): number[][] 
     result.push(cells);
   }
   return result;
+}
+
+/** The marks left inside the rectangles the borders finish: those of the size of their one clue. */
+export function insideFinished(problem: ShikakuProblem, state: BoardState): Change[] {
+  const { grid, clues } = problem;
+  return regions(problem, state).flatMap((cells): Change[] => {
+    const numbers = cells.filter((c) => clues[c] !== -1);
+    const rows = cells.map((c) => grid.cellPosition(c).r);
+    const cols = cells.map((c) => grid.cellPosition(c).c);
+    const area = (Math.max(...rows) - Math.min(...rows) + 1) * (Math.max(...cols) - Math.min(...cols) + 1);
+    if (numbers.length !== 1 || area !== cells.length || ![-2, area].includes(clues[numbers[0]])) return [];
+    const inside = new Set(cells.flatMap((c) => grid.cellEdges[c]).filter((e) => isInner(grid, e) && grid.edgeCells[e].every((c) => cells.includes(c))));
+    return [...inside].filter((e) => state.edges[e] === UNKNOWN).map((index) => ({ layer: "edges", index, value: OPEN }));
+  });
 }
 
 const engines = new WeakMap<ShikakuProblem, ShikakuEngine>();

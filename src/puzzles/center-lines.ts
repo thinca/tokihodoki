@@ -1,6 +1,6 @@
 import { Grid, type Segment } from "../core/grid.ts";
 import { negative, positive, type Literal, type SatSolver } from "../core/sat.ts";
-import type { BoardState } from "../core/types.ts";
+import type { BoardState, Change } from "../core/types.ts";
 import { apartConflicts, apartCuts } from "./common.ts";
 
 /** The values of the links of puzzles whose lines join the centers of cells side by side. */
@@ -47,6 +47,17 @@ export function linkSegment(grid: Grid, edge: number): Segment {
   const pa = grid.cellPosition(a);
   const pb = grid.cellPosition(b);
   return [pa.c + 0.5, pa.r + 0.5, pb.c + 0.5, pb.r + 0.5];
+}
+
+/** Crosses on the links left of the cells the line has passed: through both its sides, or as many as `sides` tells. */
+export function crossesAroundPassed(grid: Grid, state: BoardState, sides: (cell: number) => number = () => 2): Change[] {
+  const links = new Set<number>();
+  for (let c = 0; c < grid.cellCount; c++) {
+    const around = grid.cellEdges[c].filter((e) => isLink(grid, e));
+    if (around.filter((e) => state.edges[e] === LINE).length < sides(c)) continue;
+    for (const e of around) if (state.edges[e] === UNKNOWN) links.add(e);
+  }
+  return [...links].map((index) => ({ layer: "edges", index, value: CROSS }));
 }
 
 export interface Paths {

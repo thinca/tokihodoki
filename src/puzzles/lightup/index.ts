@@ -91,6 +91,8 @@ export const lightUp: PuzzleDefinition<LightUpProblem> = {
   describeAssumption,
   native: search,
   solveAnswer: solveLightUp,
+  evidentMarks: ({ sight }, state) =>
+    sight.flatMap((seen, index) => (state.cells[index] === UNKNOWN && seen.some((c) => state.cells[c] === LIGHT) ? [{ layer: "cells" as const, index, value: NONE }] : [])),
   completeSolution(problem, state) {
     return { cells: state.cells.map((v, c) => (v === UNKNOWN && !isWall(problem, c) ? NONE : v)), edges: state.edges.slice(), notes: state.notes.slice() };
   },

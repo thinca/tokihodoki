@@ -2,7 +2,7 @@ import { Grid } from "../../core/grid.ts";
 import { decodeNumber16 } from "../../core/pzpr-url.ts";
 import { nativeSearch } from "../../core/native.ts";
 import type { BoardState, CheckResult, Contradiction, Highlight, PuzzleDefinition } from "../../core/types.ts";
-import { CROSS, LINE, UNKNOWN, isLink, linkSegment } from "../center-lines.ts";
+import { CROSS, LINE, UNKNOWN, crossesAroundPassed, isLink, linkSegment } from "../center-lines.ts";
 import { answerClass, cellHighlights, createEdgeInput, drawGridLines } from "../common.ts";
 import { engineOf, type NumberlinkProblem } from "./model.ts";
 import { finishedErrors } from "./rules.ts";
@@ -70,6 +70,7 @@ export const numberlink: PuzzleDefinition<NumberlinkProblem> = {
   assumptionCandidates: search.candidates,
   native: search,
   solveAnswer: solveNumberlink,
+  evidentMarks: (problem, state) => crossesAroundPassed(problem.grid, state, (c) => (problem.numbers[c] === -1 ? 2 : 1)),
   completeSolution(_problem, state) {
     return { cells: state.cells.slice(), edges: state.edges.map((v) => (v === UNKNOWN ? CROSS : v)), notes: state.notes.slice() };
   },

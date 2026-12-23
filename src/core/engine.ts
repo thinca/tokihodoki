@@ -1,3 +1,4 @@
+import { withEvidentMarks, withoutEvidentMarks } from "./evident-marks.ts";
 import {
   cloneState,
   elementKind,
@@ -742,10 +743,29 @@ export function findHint<P extends Problem>(
   state: BoardState,
   options: HypothesisOptions & { lastMove?: readonly Change[] } = {},
 ): Hint {
-  const hint = hintWithoutAssumption(def, problem, state, options.lastMove);
-  if (hint) return hint;
-  const found = chooseAssumption(def, problem, state, options);
-  return found?.hint ?? hintFromHypothesis(def, problem, state, found && followAssessment(def, problem, state, found.assessment));
+  const read = withEvidentMarks(def, problem, state);
+  const hint = hintWithoutAssumption(def, problem, read, options.lastMove);
+  if (hint) return leavingEvidentMarks(def, problem, state, hint);
+  const found = chooseAssumption(def, problem, read, options);
+  return leavingEvidentMarks(def, problem, state, found?.hint ?? hintFromHypothesis(def, problem, read, found && followAssessment(def, problem, read, found.assessment)));
+}
+
+/** The hint found on the board with its evident marks, told on the board without them. */
+export function leavingEvidentMarks<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, hint: Hint): Hint {
+  if (!def.evidentMarks) return hint;
+  if (hint.type === "deduction") return { ...hint, deduction: { ...hint.deduction, changes: withoutEvidentMarks(def, problem, state, hint.deduction.changes) } };
+  if (hint.type !== "hypothesis") return hint;
+  const { assumption } = hint.hypothesis;
+  const board = cloneState(state);
+  board[assumption.layer][assumption.index] = assumption.value;
+  const steps: Deduction[] = [];
+  for (const step of hint.hypothesis.steps) {
+    const changes = withoutEvidentMarks(def, problem, board, step.changes);
+    if (changes.length === 0) continue;
+    for (const ch of changes) board[ch.layer][ch.index] = ch.value;
+    steps.push({ ...step, changes });
+  }
+  return { ...hint, hypothesis: { ...hint.hypothesis, steps, hypotheticalState: board } };
 }
 
 /** The hint when one can be given without assuming anything, or null. */

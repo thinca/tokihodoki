@@ -1,21 +1,22 @@
+import { withoutEvidentMarks } from "../../core/evident-marks.ts";
 import { compiledTechnique, type RawDeduction } from "../../core/native.ts";
-import type { Deduction, Technique } from "../../core/types.ts";
+import type { BoardState, Deduction, Technique } from "../../core/types.ts";
 import { ShikakuEngine } from "../../native/tokihodoki_engine.js";
 import { cellHighlights, labeled, pointTo } from "../common.ts";
-import { OPEN, engineOf, type ShikakuProblem } from "./model.ts";
+import { OPEN, engineOf, insideFinished, type ShikakuProblem } from "./model.ts";
 
 type ShikakuTechnique = Technique<ShikakuProblem>;
 
 /** A technique whose deductions wasm/src/shikaku.rs finds. */
 function compiled(
   technique: Omit<ShikakuTechnique, "find">,
-  explain: (problem: ShikakuProblem, raw: RawDeduction, lookFor: string) => Omit<Deduction, "techniqueId" | "changes">,
+  explain: (problem: ShikakuProblem, raw: RawDeduction, lookFor: string, state: BoardState) => Omit<Deduction, "techniqueId" | "changes">,
 ): ShikakuTechnique {
   return compiledTechnique(engineOf, () => ShikakuEngine.techniqueIds(), technique, explain);
 }
 
-const DECIDED = "? のうち、長方形の中の辺には境界線が引けず、長方形のまわりの辺には境界線が引かれます";
-const DECIDED_BY_SHARED = DECIDED.replace("長方形の中の辺", "B のマスどうしの間").replace("長方形のまわりの辺", "B とどの作り方でも届かないマスの間");
+const AROUND_RECT = "? はその長方形のまわりの辺です";
+const DECIDED_BY_SHARED = "? のうち、B のマスどうしの間には境界線が引けず、B とどの作り方でも届かないマスの間には境界線が引かれます";
 
 const singleRect = compiled(
   {
@@ -32,7 +33,7 @@ const singleRect = compiled(
       pointers: pointTo(lookFor, cellHighlights([k], "focus"), "枠で囲んだ数字を含む長方形の作り方を考えてみましょう。"),
       reasons: labeled("A", cellHighlights([k], "reason")),
       guide: `A の ${size} を含んで ${size} マスになる長方形の作り方を数えて、? がどうなるか考えてみましょう`,
-      message: `A の ${size} を含んで ${size} マスになる長方形の作り方は 1 通りしかありません。${DECIDED}`,
+      message: `A の ${size} を含んで ${size} マスになる長方形の作り方は 1 通りしかありません。${AROUND_RECT}`,
     };
   },
 );
@@ -70,7 +71,8 @@ const coveringRects = compiled(
       "どれでも長方形の中になる辺には境界線を引けず、どれでも長方形のまわりになる辺には境界線を引きます。",
     difficulty: 3,
   },
-  (_problem, { facts: [[x, count], clues], changes }, lookFor) => {
+  (problem, { facts: [[x, count], clues], changes: found }, lookFor, state) => {
+    const changes = withoutEvidentMarks({ evidentMarks: insideFinished }, problem, state, found);
     const open = changes.some((ch) => ch.value === OPEN);
     const border = changes.some((ch) => ch.value !== OPEN);
     return {
@@ -104,7 +106,7 @@ const claimedCells = compiled(
       guide: `A の ${size} を含む長方形の作り方から、ほかの数字の長方形と重なるものや、A の長方形にしか入れないマスを含まないものを除いて、? がどうなるか考えてみましょう`,
       message:
         `A の ${size} を含む長方形の作り方は ${all} 通りですが、ほかの数字の長方形に入るマスと重なるものや、A の長方形にしか入れないマスを含まないものを除くと、` +
-        `${kept === 1 ? "1 通りに絞られます" : `${kept} 通りに絞られ、どれでも B のマスを含みます`}。${kept === 1 ? DECIDED : DECIDED_BY_SHARED}`,
+        `${kept === 1 ? "1 通りに絞られます" : `${kept} 通りに絞られ、どれでも B のマスを含みます`}。${kept === 1 ? AROUND_RECT : DECIDED_BY_SHARED}`,
     };
   },
 );

@@ -118,6 +118,10 @@ export const slither: PuzzleDefinition<SlitherProblem> = {
   describeAssumption,
   native: search,
   solveAnswer: solveSlither,
+  evidentMarks({ grid }, state) {
+    const passed = grid.vertexEdges.filter((edges) => edgesWith(state, edges, LINE).length >= 2);
+    return [...new Set(passed.flatMap((edges) => edgesWith(state, edges, UNKNOWN)))].map((index) => ({ layer: "edges", index, value: CROSS }));
+  },
   completeSolution(_problem, state) {
     return { cells: state.cells.slice(), edges: state.edges.map((v) => (v === UNKNOWN ? CROSS : v)), notes: state.notes.slice() };
   },

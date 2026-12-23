@@ -407,6 +407,13 @@ export interface PuzzleDefinition<P extends Problem = Problem> {
   describeAssumption?(problem: P, state: BoardState, assumption: Change, lastMove?: readonly Change[]): { message: string; highlights: Highlight[] } | null;
   /** The search done by the compiled engine (wasm/), whose techniques must deduce as the ones here. */
   native: NativeSearch<P>;
+  /**
+   * The marks not made yet that a player sees at a glance from what is drawn, as crosses around a
+   * cell the line has passed. Hints take them as made and neither put them nor tell them, as
+   * marking them all takes many moves and hides the board. What is drawn alone decides them, not
+   * other marks. Those a player has to count or compare for are not among them.
+   */
+  evidentMarks?(problem: P, state: BoardState): Change[];
   /** Changes that follow from the given ones and are made along with them (e.g. notes ruled out by a placed digit). */
   impliedChanges?(problem: P, state: BoardState, changes: Change[]): Change[];
   /**

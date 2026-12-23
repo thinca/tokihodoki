@@ -9,6 +9,7 @@
 import { writeFileSync } from "node:fs";
 import "../src/core/native-node.ts";
 import { chooseDeduction, findHypothesis } from "../src/core/engine.ts";
+import { withEvidentMarks } from "../src/core/evident-marks.ts";
 import { parsePzprUrl } from "../src/core/pzpr-url.ts";
 import { cloneState, type BoardState, type Change, type Problem, type PuzzleDefinition } from "../src/core/types.ts";
 import { findPuzzleByPzprId } from "../src/puzzles/registry.ts";
@@ -171,7 +172,7 @@ export function instancesOf<P extends Problem>(def: PuzzleDefinition<P>, problem
     // The hints as the page shows them, one at a time after the last one is applied as a move:
     // what a technique finds at once comes in turn on boards where an easier one may come first,
     // and what one move asks for in the same way makes one.
-    const chosen = chooseDeduction(def, problem, state, lastMove);
+    const chosen = chooseDeduction(def, problem, withEvidentMarks(def, problem, state), lastMove);
     if (chosen) {
       const step = chosen.deduction;
       const before = state;
@@ -186,7 +187,7 @@ export function instancesOf<P extends Problem>(def: PuzzleDefinition<P>, problem
       continue;
     }
     lastMove = [];
-    const hypothesis = findHypothesis(def, problem, state, { timeLimitMs: Math.max(0, deadline - performance.now()) });
+    const hypothesis = findHypothesis(def, problem, withEvidentMarks(def, problem, state), { timeLimitMs: Math.max(0, deadline - performance.now()) });
     if (!hypothesis) break;
     state = cloneState(state);
     for (const ch of hypothesis.conclusion) state[ch.layer][ch.index] = ch.value;

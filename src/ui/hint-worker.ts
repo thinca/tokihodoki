@@ -1,4 +1,5 @@
-import { assessAssumption, followAssessment, hintFromHypothesis, hintWithoutAssumption, type Hint } from "../core/engine.ts";
+import { assessAssumption, followAssessment, hintFromHypothesis, hintWithoutAssumption, leavingEvidentMarks, type Hint } from "../core/engine.ts";
+import { withEvidentMarks } from "../core/evident-marks.ts";
 import { loadNative } from "../core/native.ts";
 import type { PzprUrl } from "../core/pzpr-url.ts";
 import type { Problem, PuzzleDefinition } from "../core/types.ts";
@@ -24,17 +25,19 @@ function sent(hint: Hint): SentHint {
 }
 
 function respond(request: HintRequest): HintResponse {
-  const { id, url, state } = request;
+  const { id, url } = request;
   const { def, problem } = puzzleOf(url);
+  const state = withEvidentMarks(def, problem, request.state);
+  const told = (hint: Hint) => sent(leavingEvidentMarks(def, problem, request.state, hint));
   switch (request.type) {
     case "start": {
       const hint = hintWithoutAssumption(def, problem, state, request.lastMove);
-      return hint ? { id, hint: sent(hint) } : { id, candidates: def.assumptionCandidates(problem, state, request.lastMove) };
+      return hint ? { id, hint: told(hint) } : { id, candidates: def.assumptionCandidates(problem, state, request.lastMove) };
     }
     case "try":
       return { id, assessment: assessAssumption(def, problem, state, request.candidate, request.maxSteps, request.nested) };
     case "explain":
-      return { id, hint: sent(hintFromHypothesis(def, problem, state, request.assessment && followAssessment(def, problem, state, request.assessment))) };
+      return { id, hint: told(hintFromHypothesis(def, problem, state, request.assessment && followAssessment(def, problem, state, request.assessment))) };
   }
 }
 

@@ -1,6 +1,7 @@
 import { Grid } from "../../core/grid.ts";
 import { nativeSearch } from "../../core/native.ts";
 import type { BoardState, CheckResult, Contradiction, Highlight, PuzzleDefinition } from "../../core/types.ts";
+import { crossesAroundPassed } from "../center-lines.ts";
 import { answerClass, cellHighlights, createEdgeInput, drawGridLines } from "../common.ts";
 import { BLACK, CROSS, LINE, UNKNOWN, WHITE, decodeCircles, engineOf, isLink, linkSegment, type MasyuProblem } from "./model.ts";
 import { finishedErrors } from "./rules.ts";
@@ -69,6 +70,7 @@ export const masyu: PuzzleDefinition<MasyuProblem> = {
   assumptionCandidates: search.candidates,
   native: search,
   solveAnswer: solveMasyu,
+  evidentMarks: ({ grid }, state) => crossesAroundPassed(grid, state),
   completeSolution(_problem, state) {
     return { cells: state.cells.slice(), edges: state.edges.map((v) => (v === UNKNOWN ? CROSS : v)), notes: state.notes.slice() };
   },
