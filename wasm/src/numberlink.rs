@@ -111,38 +111,63 @@ impl Numberlink {
         SIDES.into_iter().filter(|&side| self.open_side(edges, data, c, side)).collect()
     }
 
-    /// Whether an open end of the strand may still reach the other strand holding its number,
-    /// through cells with no line yet.
-    fn reaches_partner(&self, edges: &[u8], data: &Strands, strand: &Strand) -> bool {
-        let Joins::Number(value) = self.joins(strand) else { return true };
+    /// The other strands the strand may end at, those holding its number or only a "?", and the
+    /// cells it may go through from its open ends, the ends among them, up to where it meets one
+    /// of the others: those with no line yet, and those of lines with no number, which it may join.
+    fn reach(&self, edges: &[u8], data: &Strands, strand: &Strand) -> (Vec<usize>, Vec<usize>) {
         let own = data.strand_of[strand.cells[0]];
-        let targets: Vec<usize> = data.strands.iter().enumerate().filter(|&(i, s)| Some(i) != own && self.joins(s) == Joins::Number(value)).flat_map(|(_, s)| s.ends.iter().copied()).collect();
-        if targets.is_empty() {
-            return true;
-        }
+        let number = self.joins(strand);
+        let others: Vec<usize> = (0..data.strands.len())
+            .filter(|&i| {
+                let other = &data.strands[i];
+                Some(i) != own && other.numbered.len() == 1 && (self.joins(other) == number || self.joins(other) == Joins::Nothing)
+            })
+            .collect();
         let mut seen = vec![false; self.lines.cell_count()];
         for &c in &strand.ends {
             seen[c] = true;
         }
-        let mut todo = strand.ends.clone();
-        while let Some(c) = todo.pop() {
+        let mut room = strand.ends.clone();
+        let mut at = 0;
+        while at < room.len() {
+            let c = room[at];
+            at += 1;
+            if data.degree[c] == 2 {
+                continue;
+            }
             for side in SIDES {
                 let Some(e) = self.lines.link_at(c, side) else { continue };
-                if edges[e] == CROSS {
+                if edges[e] != UNKNOWN {
                     continue;
                 }
                 let next = self.lines.step_from(c, side).unwrap();
-                if targets.contains(&next) {
-                    return true;
-                }
-                if seen[next] || self.numbered(next) || data.degree[next] > 0 {
+                if seen[next] {
                     continue;
                 }
-                seen[next] = true;
-                todo.push(next);
+                let entered: &[usize] = match data.strand_of[next] {
+                    None => &[next],
+                    Some(i) if !data.strands[i].ends.contains(&next) => continue,
+                    Some(i) if others.contains(&i) => &[next],
+                    Some(i) if data.strands[i].numbered.is_empty() => &data.strands[i].cells,
+                    Some(_) => continue,
+                };
+                for &x in entered {
+                    seen[x] = true;
+                    room.push(x);
+                }
             }
         }
-        false
+        (others, room)
+    }
+
+    /// Whether an open end of the strand may still reach the other strand holding its number.
+    fn reaches_partner(&self, edges: &[u8], data: &Strands, strand: &Strand) -> bool {
+        if !matches!(self.joins(strand), Joins::Number(_)) {
+            return true;
+        }
+        let (others, room) = self.reach(edges, data, strand);
+        let targets: Vec<usize> = others.iter().flat_map(|&i| data.strands[i].ends.iter().copied()).collect();
+        targets.is_empty() || room.iter().any(|c| targets.contains(c))
     }
 
     /// The rule the board breaks at once and where, as `brokenBy`: the rule, then the cells, or
@@ -280,15 +305,45 @@ fn no_loop(p: &Numberlink, s: &State) -> Vec<Raw> {
     found
 }
 
-/// In the order of `numberlinkTechniques` sorted by difficulty.
-pub const TECHNIQUE_IDS: [&str; 5] = ["numberlink.full-cell", "numberlink.one-way", "numberlink.unused", "numberlink.different-numbers", "numberlink.no-loop"];
+/// Facts: the numbers on the line with the less room of the two cut off from each other, those on
+/// the other, and the cells the former may still go through once the other value is on the board.
+fn keep_way(p: &Numberlink, s: &State) -> Vec<Raw> {
+    let mut found = Vec::new();
+    let mut edges = s.edges.clone();
+    if p.broken_by(&edges).is_some() {
+        return found;
+    }
+    for e in (0..p.lines.grid.edge_count).filter(|&e| p.lines.is_link(e) && s.edges[e] == UNKNOWN) {
+        for (tried, left) in [(CROSS, LINE), (LINE, CROSS)] {
+            edges[e] = tried;
+            if let Some((UNREACHABLE, numbered)) = p.broken_by(&edges) {
+                let data = p.strands(&edges);
+                let strand = &data.strands[data.strand_of[numbered[0]].unwrap()];
+                let (others, room) = p.reach(&edges, &data, strand);
+                let [partner] = others[..] else { break };
+                let partner = &data.strands[partner];
+                let sides = [(strand, partner, room), (partner, strand, p.reach(&edges, &data, partner).1)];
+                let (own, other, room) = sides.into_iter().min_by_key(|(_, _, room)| room.len()).unwrap();
+                let reasons = own.numbered.iter().chain(&other.numbered).map(|&c| cell(c, 0)).collect();
+                found.push(Raw { changes: vec![edge(e, left)], reasons, facts: vec![ints(&own.numbered), ints(&other.numbered), ints(&room)] });
+                break;
+            }
+        }
+        edges[e] = UNKNOWN;
+    }
+    found
+}
 
-const TECHNIQUES: [Technique<Numberlink>; 5] = [
+/// In the order of `numberlinkTechniques` sorted by difficulty.
+pub const TECHNIQUE_IDS: [&str; 6] = ["numberlink.full-cell", "numberlink.one-way", "numberlink.unused", "numberlink.different-numbers", "numberlink.no-loop", "numberlink.keep-way"];
+
+const TECHNIQUES: [Technique<Numberlink>; 6] = [
     Technique { difficulty: 1, merges: true, find: full_cell },
     Technique { difficulty: 1, merges: false, find: one_way },
     Technique { difficulty: 1, merges: false, find: unused },
     Technique { difficulty: 2, merges: false, find: different_numbers },
     Technique { difficulty: 2, merges: false, find: no_loop },
+    Technique { difficulty: 3, merges: false, find: keep_way },
 ];
 
 impl Puzzle for Numberlink {

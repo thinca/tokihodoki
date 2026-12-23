@@ -122,4 +122,27 @@ const noLoop = compiled(
   }),
 );
 
-export const numberlinkTechniques: NumberlinkTechnique[] = [fullCell, oneWay, unused, differentNumbers, noLoop];
+const keepWay = compiled(
+  {
+    id: "numberlink.keep-way",
+    name: "同じ数字への道を残す",
+    kind: "rule",
+    lookFor: "同じ数字へ向かう道が狭くなっているところを探してみましょう。",
+    description:
+      "同じ数字どうしは必ず線で結ばれるので、その間の道をふさぐ線は引けません。逆に、そこを通らなければ同じ数字へ行けない場所には、必ず線が通ります。",
+    difficulty: 3,
+    onlyTowardKeyChange: true,
+  },
+  (problem, { facts: [own, partners, room], changes: [{ value }] }, lookFor) => {
+    const number = problem.numbers[own[0]];
+    const reached = [...cellHighlights(room, "room"), ...labeled("A", cellHighlights(own, "reason")), ...labeled("B", cellHighlights(partners, "reason"))];
+    return {
+      pointers: pointTo(lookFor, cellHighlights([...own, ...partners], "focus"), `枠で囲んだ ${number} どうしを結ぶ道を考えてみましょう。`),
+      reasons: reached,
+      guide: `${value === LINE ? "? を通らずに" : "? に線を引いても、"}A から B まで線を延ばせるか考えてみましょう`,
+      message: `${value === LINE ? "? を通らないと" : "? に線を引くと"}、A の ${number} から線を延ばせるのは水色のマスまでになり、B の ${number} に届きません`,
+    };
+  },
+);
+
+export const numberlinkTechniques: NumberlinkTechnique[] = [fullCell, oneWay, unused, differentNumbers, noLoop, keepWay];

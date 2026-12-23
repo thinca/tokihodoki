@@ -49,6 +49,15 @@ describe("numberlink rules", () => {
     expect(found.message).toBe("線が行き止まりになっています。! から A へ進むと 1 と 3 が、B へ進むと 1 と 2 がつながってしまいます。");
     expect(found.highlights.map((h) => [h.index, h.label])).toEqual([[0, "!"], [3, "A"], [1, "B"]]);
   });
+
+  it("lets a number reach its pair through a line that holds none yet", () => {
+    const { problem, state } = numberlinkExample([row("1 . . 1"), row("2 3 3 2"), row(". . . .")], [], [[[0, 1], [0, 2]]]);
+    expect(numberlink.findContradiction(problem, state)).toBeNull();
+    const { problem: blocked, state: crossed } = numberlinkExample([row("1 . . . 1"), row("2 3 . 3 2"), row(". . . . .")], [], [[[0, 1], [0, 2]]]);
+    crossed.edges[blocked.grid.edgeBetween(blocked.grid.cell(0, 2), blocked.grid.cell(0, 3))] = 2;
+    crossed.edges[blocked.grid.edgeBetween(blocked.grid.cell(0, 2), blocked.grid.cell(1, 2))] = 2;
+    expect(numberlink.findContradiction(blocked, crossed)).not.toBeNull();
+  });
 });
 
 describe("numberlink solver", () => {
@@ -96,5 +105,21 @@ describe("numberlink techniques", () => {
 
   it("does not close a line on itself", () => {
     expect(deduce("numberlink.no-loop", [row(". . 1"), row(". . ."), row("1 . .")], [[[0, 0], [0, 1]], [[0, 1], [1, 1]], [[1, 1], [1, 0]]])).toEqual(["0,0-1,0 cross"]);
+  });
+
+  it("draws the line through the only way to the same number, and none that blocks it", () => {
+    const rows = [row("1 . . ."), row("2 3 . 3"), row(". . . ."), row("2 . 1 .")];
+    const found = deduce("numberlink.keep-way", rows);
+    expect(found).toContain("0,2-1,2 line");
+    expect(found).toContain("1,2-1,3 cross");
+    expect(found).not.toContain("2,1-2,2 line");
+  });
+
+  it("shows where a number cut off could still go, on the narrower side", () => {
+    const { problem, state } = numberlinkExample([row("1 . . ."), row("2 3 . 3"), row(". . . ."), row("2 . 1 .")], []);
+    const keepWay = numberlinkTechniques.find((t) => t.id === "numberlink.keep-way")!;
+    const cut = [...keepWay.find(problem, state)].find((d) => d.changes[0].index === problem.grid.edgeBetween(problem.grid.cell(1, 2), problem.grid.cell(1, 3)))!;
+    expect(cut.message).toBe("? に線を引くと、A の 1 から線を延ばせるのは水色のマスまでになり、B の 1 に届きません");
+    expect(cut.reasons.filter((h) => h.role === "room").map((h) => h.index)).toEqual([0, 1, 2, 3]);
   });
 });
