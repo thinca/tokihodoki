@@ -41,7 +41,7 @@ export class SvgBuilder {
     };
   }
 
-  group(className: string, body: () => void): void {
+  group(className: string, body: () => void): SVGElement {
     const g = this.element("g", { class: className });
     this.stack.push(g);
     try {
@@ -49,6 +49,7 @@ export class SvgBuilder {
     } finally {
       this.stack.pop();
     }
+    return g;
   }
 
   rect(x: number, y: number, w: number, h: number, attrs: Attrs = {}): SVGElement {

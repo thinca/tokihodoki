@@ -144,6 +144,12 @@ export interface Deduction {
    */
   afterCases?: string;
   /**
+   * Shapes that a reason of the deduction lays over a room wherever they may lie, each to show
+   * that it lies within the room nowhere. A hint goes through their stops before the answer,
+   * after the cases, moving a copy of the shape from one stop to the next.
+   */
+  slides?: Slide[];
+  /**
    * For a step inside an assumption that is itself concluded from assuming the other value, as
    * when one assumption alone does not lead to a contradiction: that other value.
    */
@@ -159,6 +165,26 @@ export interface Deduction {
    * a player follows steps on the board more easily than a sentence telling why it breaks.
    */
   fails?: Change;
+}
+
+/**
+ * A shape moved without turning over a room, stopping at every shift worth looking at
+ * (`slideStops` in `src/puzzles/common.ts`), to show that no shift lays it within the room.
+ */
+export interface Slide {
+  /** What it shows and how many stops it makes, in full sentences, told beside every stop. */
+  message: string;
+  /** The cells of the shape where it lies on the board, and those of the room. */
+  shape: number[];
+  room: number[];
+  stops: SlideStop[];
+}
+
+/** A shift by rows and columns, with the cells of the shape, as they lie unmoved, that it lays outside the room. */
+export interface SlideStop {
+  dr: number;
+  dc: number;
+  off: number[];
 }
 
 export interface HintPointer {

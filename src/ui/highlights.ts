@@ -1,5 +1,5 @@
 import type { Grid, Segment } from "../core/grid.ts";
-import type { BoardGeometry, Highlight } from "../core/types.ts";
+import type { BoardGeometry, Highlight, SlideStop } from "../core/types.ts";
 import type { SvgBuilder } from "./svg.ts";
 
 /**
@@ -8,7 +8,7 @@ import type { SvgBuilder } from "./svg.ts";
  * shape compared with a room is told from it by fills of their own, as frames around both run
  * into each other.
  */
-export function drawHighlights(svg: SvgBuilder, geometry: BoardGeometry, highlights: Highlight[]): void {
+export function drawHighlights(svg: SvgBuilder, geometry: BoardGeometry, highlights: Highlight[], slide?: { shape: number[]; stop?: SlideStop }): { copy: SVGElement; marks: SVGElement } | null {
   const { grid } = geometry;
   const errors = highlights.filter((h) => h.role === "error");
   const focus = highlights.filter((h) => h.role === "focus");
@@ -18,6 +18,13 @@ export function drawHighlights(svg: SvgBuilder, geometry: BoardGeometry, highlig
   drawSweeps(svg, grid, highlights.filter((h) => h.role === "sweep"));
   drawErrors(svg, geometry, errors);
   if (focus.length > 0) drawFocusFrame(svg, geometry, focus);
+  // Under the frames and the letters, which stay readable over the copy, and under the edge of the room, which the copy would blur.
+  const moved = slide?.stop ? drawSlide(svg, grid, slide.shape, slide.stop) : null;
+  if (slide) {
+    svg.group("slide-room", () => {
+      for (const cells of cellGroups(grid, fills.filter((h) => h.role === "room"))) drawOutline(svg, grid, cells.map((h) => h.index), "hl-room-edge");
+    });
+  }
   const labels: [Highlight, string][] = [];
   svg.group("highlight-marks", () => {
     const groups = cellGroups(grid, marks);
@@ -52,6 +59,32 @@ export function drawHighlights(svg: SvgBuilder, geometry: BoardGeometry, highlig
       svg.text(free[0], free[1], label, { class: "hl-label-text" });
     }
   });
+  return moved;
+}
+
+/**
+ * A copy of a shape laid where a stop of a slide moves it: its cells filled and framed as one
+ * piece lifted off the board, with a cross on each that the stop lays outside the room. Returns
+ * the copy and its crosses, for the caller to move the one from where it lay and to show the
+ * others once it has come to rest.
+ */
+export function drawSlide(svg: SvgBuilder, grid: Grid, shape: number[], stop: SlideStop): { copy: SVGElement; marks: SVGElement } {
+  let marks!: SVGElement;
+  const copy = svg.group("slide-copy", () => {
+    for (const cell of shape) {
+      const { r, c } = grid.cellPosition(cell);
+      svg.rect(c, r, 1, 1, { class: "hl-fill hl-slide" });
+    }
+    drawOutline(svg, grid, shape, "hl-slide-outline");
+    marks = svg.group("slide-marks", () => {
+      for (const cell of stop.off) {
+        const { r, c } = grid.cellPosition(cell);
+        svg.cross(c + 0.5, r + 0.5, 0.26, { class: "hl-slide-off" });
+      }
+    });
+  });
+  copy.setAttribute("transform", `translate(${stop.dc * svg.unit} ${stop.dr * svg.unit})`);
+  return { copy, marks };
 }
 
 /** The room first, so that a shape lying in it shows over it. */
@@ -214,7 +247,7 @@ export function cellGroups(grid: Grid, highlights: Highlight[]): Highlight[][] {
 }
 
 /** Draws the boundary of the cells, slightly inside so that adjacent groups stay apart. */
-function drawOutline(svg: SvgBuilder, grid: Grid, cells: number[]): void {
+function drawOutline(svg: SvgBuilder, grid: Grid, cells: number[], className = "hl-outline"): void {
   const inside = new Set(cells);
   const inset = 0.08;
   const has = (r: number, c: number) => r >= 0 && r < grid.rows && c >= 0 && c < grid.cols && inside.has(grid.cell(r, c));
@@ -231,10 +264,10 @@ function drawOutline(svg: SvgBuilder, grid: Grid, cells: number[]): void {
     // At an inner corner, the inset lines of the two cells would otherwise leave a gap.
     const reach = (dr: number, dc: number) => (has(r, c + dc) && has(r + dr, c + dc) ? inset : 0);
     const reachV = (dr: number, dc: number) => (has(r + dr, c) && has(r + dr, c + dc) ? inset : 0);
-    if (top) svg.line(x0 - reach(-1, -1), y0, x1 + reach(-1, 1), y0, { class: "hl-outline" });
-    if (bottom) svg.line(x0 - reach(1, -1), y1, x1 + reach(1, 1), y1, { class: "hl-outline" });
-    if (left) svg.line(x0, y0 - reachV(-1, -1), x0, y1 + reachV(1, -1), { class: "hl-outline" });
-    if (right) svg.line(x1, y0 - reachV(-1, 1), x1, y1 + reachV(1, 1), { class: "hl-outline" });
+    if (top) svg.line(x0 - reach(-1, -1), y0, x1 + reach(-1, 1), y0, { class: className });
+    if (bottom) svg.line(x0 - reach(1, -1), y1, x1 + reach(1, 1), y1, { class: className });
+    if (left) svg.line(x0, y0 - reachV(-1, -1), x0, y1 + reachV(1, -1), { class: className });
+    if (right) svg.line(x1, y0 - reachV(-1, 1), x1, y1 + reachV(1, 1), { class: className });
   }
 }
 

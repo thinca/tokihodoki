@@ -112,6 +112,15 @@ The reason a hint gives must be true as stated, not just lead to the right concl
   The cells that touch the block made or go with it by no size are spoken of only as not among those that may hold the block beside it, and the side is told, as the later block holds the shape of the earlier.
   The cells it names are drawn with the message alone, so that the hint rests on the same reasons with or without them.
   Bad: laying the block made over the block beside it in each place it might lie, one case a place, which takes some twenty lines a block and three fills over one another. A block that only this tells of keeps the bare claim.
+  Where one shape lies nowhere in one room, the hint slides it over the room instead (`slides`): the cells every way of making the block holds, where they are in one piece, over the room of a later block.
+  The shape is one that holds whichever way the block is made, never one way shown for all, and in one piece, as parts moved together do not read as one block: a block told only by ways that differ, or by cells lying apart, keeps the bare claim.
+  The text beside it stays the same at every stop and tells in two sentences only what the movement does not show: what the yellow shape is, why the room has to hold it, and how many stops there are: 「黄色は、? に □ を置くとブロックに必ず入る形で、後にあるブロック B もこの形を含みます。B が広がれる水色の範囲でどうずらしても、× がはみ出します（4 通り）」.
+  Bad: 「…に必ず入るマス（黄色）を、そのままずらして、B が広がれるマス（水色）に重ねます。水色のある行と列に収まる重ね方は 4 通りですが、どれも × のマスが水色から外れます」, which tells what the player is watching, and names the block twice.
+  The stops are all the shifts that keep the shape within the rows and columns of the room, so that the player sees none is left out, and at most `MOST_SLIDE_STOPS`: past that the stops in the middle are watched no more than a claim is read.
+  A shape with one such place is shown laid there, as a picture with nothing to play: 「…B が広がれる水色の範囲に置けるのは 1 か所だけで、そこでも × がはみ出します」.
+  The letters stay over the copy, and the room keeps its edge drawn over it, so that both are read while the copy lies on them.
+  Blocks that slides tell of by the room of one block are told together where the hint tells what it decides: 「B と C のどちらとつないでも、できるブロックの形は、どうずらしても、矢印で後にあるブロック E が広がれるマスに収まりません」.
+  Such a block still counts as unchecked, as its message is read without the slide in a step of an assumption.
   Blocks whose reasons are alike but for a count are told together, by the count that holds of all.
   Bad: 「A を D までつないだブロックは 5 マス以上になるので、矢印でそれより後にあるブロック E は、6 マス以上になるはずです。しかし、E は広がっても 4 マスまでです。A を F までつないだブロックは 4 マス以上になるので、…」 for five blocks.
   Instead: 「A を D、F、G、H、I のどれにつないでも、できるブロックは 4 マス以上になるので、矢印でそれより後にあるブロック E は、5 マス以上になるはずです。しかし、E は広がっても 4 マスまでです」.

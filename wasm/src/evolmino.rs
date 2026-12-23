@@ -1770,6 +1770,32 @@ impl ArrowAnalysis {
         }
     }
 
+    /// The shapes in one piece that, moved without turning, lie nowhere in the room of a block
+    /// placed later, which holds the shape of the supposed block, each telling alone that the
+    /// supposed block cannot be, as rows for a hint: whether the shape has cells beyond its
+    /// squares and the cells supposed, which it holds as it is in one piece no other way, and
+    /// whether the room is less than the block placed may spread over, as it keeps off the
+    /// shape; then the cells of the shape, those of the room and the block placed.
+    fn slides(&self, x: &Rc<Cand>, supposed: &Rc<Cand>) -> Vec<Vec<i32>> {
+        let mut rows = Vec::new();
+        let held = self.surely_held(supposed, &supposed.core, &[]).filter(|held| held.len() > supposed.core.len());
+        let shapes: Vec<(&Vec<usize>, bool)> =
+            [(Some(&supposed.core), false), (held.as_ref(), true)].into_iter().filter_map(|(shape, forced)| shape.filter(|cells| connected(&self.problem, cells)).map(|cells| (cells, forced))).collect();
+        for p in self.chain.iter().skip(self.index(x) + 1).filter(|p| p.placed) {
+            for &(shape, forced) in &shapes {
+                let holding = Cand { core: shape.clone(), ..(**supposed).clone() };
+                let kept = self.find_given(p, &Rc::new(holding)).filter(|kept| kept.hull.len() < p.hull.len());
+                for (room, narrowed) in [(Some(&p.hull), false), (kept.as_ref().map(|kept| &kept.hull), true)] {
+                    let Some(room) = room else { continue };
+                    if !self.fits(shape, room, 0) {
+                        rows.extend([vec![forced as i32, narrowed as i32], ints(shape), ints(&room.list), ints(&p.core)]);
+                    }
+                }
+            }
+        }
+        rows
+    }
+
     fn why(&self, x: &Rc<Cand>) -> Option<Unfit> {
         let chain = &self.chain;
         let index = self.index(x);
@@ -2614,6 +2640,23 @@ impl Evolmino {
             return Vec::new();
         }
         arrow.explained(&supposed).map_or(Vec::new(), |why| arrow.explained_rows(&supposed, &why))
+    }
+
+    /// The shapes that lie nowhere in the room of a later block, each telling alone that the
+    /// block of the arrow cell, or of the block on an arrow, that holds `anchor` cannot be a
+    /// block of its arrow once it takes the cells given, with the squares off the arrows they
+    /// join: as `ArrowAnalysis::slides`.
+    pub fn joined_slides(&self, s: &State, anchor: usize, cells: &[usize]) -> Vec<Vec<i32>> {
+        let look = self.look(s);
+        let analysis = &look.analysis;
+        let Some(x) = analysis.arrows.iter().flat_map(|a| a.chain.iter()).find(|x| x.cell == anchor || (x.placed && x.core.contains(&anchor))) else { return Vec::new() };
+        let taken = self.taken_with(&analysis.board, cells);
+        if !taken.iter().all(|&c| x.hull.contains(c)) {
+            return Vec::new();
+        }
+        let arrow = analysis.of(x);
+        let supposed = if taken.iter().all(|c| x.core.contains(c)) { x.clone() } else { arrow.supposing(x, &taken) };
+        arrow.slides(x, &supposed)
     }
 
     /// The cells with the squares off the arrows they join.

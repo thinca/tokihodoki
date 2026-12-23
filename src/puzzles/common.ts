@@ -1,7 +1,7 @@
 import type { SolveResult } from "../core/engine.ts";
 import type { Grid } from "../core/grid.ts";
 import { negate, type Literal, type UniqueSolveResult } from "../core/sat.ts";
-import type { BoardState, Highlight, HintPointer, InputAction, InputHandler, Layer, Problem, ViewContext } from "../core/types.ts";
+import type { BoardState, Highlight, HintPointer, InputAction, InputHandler, Layer, Problem, SlideStop, ViewContext } from "../core/types.ts";
 import type { SvgBuilder } from "../ui/svg.ts";
 
 export function drawGridLines(svg: SvgBuilder, grid: Grid): void {
@@ -35,6 +35,28 @@ export function cellHighlights(cells: Iterable<number>, role: Highlight["role"])
  */
 export function listed(names: string[], separator = "、"): string {
   return names.length === 2 ? names.join(" と ") : names.join(separator);
+}
+
+/**
+ * The shifts at which a shape is worth laying over a room, each with the cells of the shape it
+ * lays outside the room: those that keep the shape within the rows and the columns the room
+ * spans, as any other lays some of it outside. From the top row to the bottom, each from left to
+ * right, so that a copy moved along them sweeps the room.
+ */
+export function slideStops(grid: Grid, shape: readonly number[], room: readonly number[]): SlideStop[] {
+  const inside = new Set(room);
+  const at = room.map((c) => grid.cellPosition(c));
+  const [top, bottom] = [Math.min(...at.map(({ r }) => r)), Math.max(...at.map(({ r }) => r))];
+  const [left, right] = [Math.min(...at.map(({ c }) => c)), Math.max(...at.map(({ c }) => c))];
+  const cells = shape.map((cell) => ({ cell, ...grid.cellPosition(cell) }));
+  const stops: SlideStop[] = [];
+  for (let dr = -grid.rows; dr <= grid.rows; dr++) {
+    for (let dc = -grid.cols; dc <= grid.cols; dc++) {
+      if (cells.some(({ r, c }) => r + dr < top || r + dr > bottom || c + dc < left || c + dc > right)) continue;
+      stops.push({ dr, dc, off: cells.filter(({ r, c }) => !inside.has(grid.cell(r + dr, c + dc))).map(({ cell }) => cell) });
+    }
+  }
+  return stops;
 }
 
 /** Names the highlights on the board, so that the message can refer to them. */

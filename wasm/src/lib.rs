@@ -370,6 +370,14 @@ impl EvolminoEngine {
         to_js(&self.0.joined_why(&state(cells, edges), anchor, &taken))
     }
 
+    /// The shapes lying nowhere in the room of a later block that tell why the block on an arrow
+    /// holding `anchor` cannot be a block of its arrow once it takes the cells `taken`, laid out
+    /// as `Evolmino::joined_slides` tells.
+    #[wasm_bindgen(js_name = joinedSlides)]
+    pub fn joined_slides(&self, cells: &[u8], edges: &[u8], anchor: usize, taken: Vec<usize>) -> JsValue {
+        to_js(&self.0.joined_slides(&state(cells, edges), anchor, &taken))
+    }
+
     /// Why no arrow cell takes the block off the arrows that holds the cell, laid out as
     /// `Evolmino::no_fit_why` tells.
     #[wasm_bindgen(js_name = noFitWhy)]

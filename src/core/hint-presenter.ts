@@ -1,5 +1,5 @@
 import { highlightsOfChanges, type Hint } from "./engine.ts";
-import { TECHNIQUE_KIND_LABELS, cloneState, type BoardState, type Change, type Contradiction, type ContradictionCase, type Deduction, type Highlight, type HintPointer, type Layer, type Problem, type PuzzleDefinition, type Technique } from "./types.ts";
+import { TECHNIQUE_KIND_LABELS, cloneState, type BoardState, type Change, type Contradiction, type ContradictionCase, type Deduction, type Highlight, type HintPointer, type Layer, type Problem, type PuzzleDefinition, type SlideStop, type Technique } from "./types.ts";
 
 /** A technique named in a hint, whose description the player may open there. */
 export interface TechniqueRef {
@@ -30,18 +30,34 @@ export interface HintView {
   lead?: number;
   /** What the next step shows, for the button going on. */
   stepLabel?: string;
+  /**
+   * A copy of a shape to draw moved over the board, for a step of a slide: the cells of the
+   * shape, the stop it is moved to, none before it is moved, and the steps at which the slide
+   * opens and makes its last stop, to play it through. The two are one step for a slide of one
+   * stop, which is shown laid there with nothing to play.
+   */
+  slide?: { shape: number[]; stop?: SlideStop; opens: number; ends: number };
 }
 
 /** How many levels a hint has. Each level reveals more of the answer. */
 export function hintLevels(hint: Hint): number {
   switch (hint.type) {
     case "deduction":
-      return pointersOf(hint.deduction, hint.technique.lookFor).length + (casesOf(hint.deduction).length > 0 ? 3 : 2);
+      return pointersOf(hint.deduction, hint.technique.lookFor).length + (casesOf(hint.deduction).length + slideViews(hint.deduction).length > 0 ? 3 : 2);
     case "hypothesis":
       return 3;
     default:
       return 1;
   }
+}
+
+/**
+ * What the slides of a deduction show one at a time: each slide before its shape is moved, then
+ * at each of its stops. A slide of one stop is shown at that stop alone, as a picture: with
+ * nowhere to move on to, showing the shape unmoved first would be a step for nothing.
+ */
+function slideViews(deduction: Deduction): { slide: number; stop: number }[] {
+  return (deduction.slides ?? []).flatMap((slide, k) => [...(slide.stops.length > 1 ? [{ slide: k, stop: -1 }] : []), ...slide.stops.map((_, stop) => ({ slide: k, stop }))]);
 }
 
 /** The cases a hint goes through one at a time: the ways ruled out, or the cases a reason is checked by. */
@@ -71,8 +87,10 @@ export function hintSteps(hint: Hint, level: number): number {
     const { steps, contradiction } = hint.hypothesis;
     return level === hintLevels(hint) ? stepViews(steps).length - 1 + contradictionViews(contradiction, steps.at(-1)).length : 0;
   }
-  if (hint.type === "deduction" && casesOf(hint.deduction).length > 0) {
-    return level === hintLevels(hint) - 1 ? casesOf(hint.deduction).length : 0;
+  if (hint.type === "deduction" && level === hintLevels(hint) - 1) {
+    // The slides follow the cases; with none, the first view of the first slide is where the level opens.
+    const [cases, slides] = [casesOf(hint.deduction).length, slideViews(hint.deduction).length];
+    return cases > 0 ? cases + slides : Math.max(slides - 1, 0);
   }
   return 0;
 }
@@ -547,7 +565,34 @@ export function presentHint(
         };
       }
       const reasonCases = deduction.cases?.length ? [] : (deduction.reasonCases ?? []);
-      if (reasonCases.length > 0 && level === pointers.length + 2) {
+      const checked = level === pointers.length + 2 && level < hintLevels(hint);
+      const total = hintSteps(hint, level);
+      const slides = slideViews(deduction);
+      const counted = casesOf(deduction).length;
+      // The step of the first view of the slides: right after the cases, or where the level opens.
+      const opening = counted > 0 ? counted + 1 : 0;
+      if (checked && slides.length > 0 && Math.min(step ?? total, total) >= opening) {
+        const shown = Math.min(step ?? total, total);
+        const { slide: k, stop } = slides[shown - opening];
+        const slide = deduction.slides![k];
+        const opens = opening + slides.findIndex((view) => view.slide === k);
+        const paragraphs = [slide.message];
+        const count = slide.stops.length;
+        return {
+          title: count > 1 ? "ずらして重ねる" : "重ねて確かめる",
+          paragraphs,
+          highlights: [
+            ...slide.room.map((index): Highlight => ({ kind: "cell", index, role: "room" })),
+            ...slide.shape.map((index): Highlight => ({ kind: "cell", index, role: "shape" })),
+            ...shownWithCase([...deduction.reasons, ...letteredFills(deduction.fills), ...targets], paragraphs),
+          ],
+          techniqueIds: [technique.id],
+          steps: { current: shown, total, caption: stop < 0 ? `重ね方 ${count} 通り` : count > 1 ? `重ね方 ${stop + 1} / ${count}` : "重ね方 1 通り" },
+          stepLabel: slides[shown - opening + 1]?.slide === k ? "次の重ね方" : "次へ",
+          slide: { shape: slide.shape, ...(stop < 0 ? {} : { stop: slide.stops[stop] }), opens, ends: opens + (count > 1 ? count : 0) },
+        };
+      }
+      if (reasonCases.length > 0 && checked) {
         const shown = Math.min(step ?? reasonCases.length, reasonCases.length);
         const shownCase = shown > 0 ? reasonCases[shown - 1] : undefined;
         const board = cloneState(state);
@@ -562,12 +607,12 @@ export function presentHint(
             : [...unlabelUnnamed(withoutFills([...deduction.reasons, ...targets]), paragraphs), ...withoutUnnamed(letteredFills(deduction.fills), paragraphs)],
           hypotheticalState: board,
           techniqueIds: [technique.id],
-          steps: { current: shown, total: reasonCases.length },
-          stepLabel: "次のケース",
+          steps: { current: shown, total, caption: `${shown} / ${reasonCases.length}` },
+          stepLabel: shown < reasonCases.length ? "次のケース" : "次へ",
         };
       }
       const cases = deduction.cases ?? [];
-      if (cases.length > 0 && level === pointers.length + 2) {
+      if (cases.length > 0 && checked) {
         const shown = Math.min(step ?? cases.length, cases.length);
         const shownCase = shown > 0 ? cases[shown - 1] : undefined;
         const board = cloneState(state);
@@ -591,8 +636,8 @@ export function presentHint(
           highlights: unlabelUnnamed([...deduction.reasons, ...targets, ...(shownCase ? labelFirstError(shownCase.highlights) : [])], paragraphs),
           hypotheticalState: board,
           techniqueIds: [technique.id],
-          steps: { current: shown, total: cases.length },
-          stepLabel: assuming ? "次のマス" : "次の置き方",
+          steps: { current: shown, total, caption: `${shown} / ${cases.length}` },
+          stepLabel: shown === cases.length ? "次へ" : assuming ? "次のマス" : "次の置き方",
         };
       }
       const concluded = reasonCases.length > 0 ? afterCases(deduction) : deduction;

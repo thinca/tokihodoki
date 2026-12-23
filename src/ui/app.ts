@@ -5,7 +5,7 @@ import { hintLevels, hintSteps, presentHint, type HintText, type HintView } from
 import { PlayHistory, type Move, type PlayRecord, type SavedProgress } from "../core/play-history.ts";
 import { TIME_PRECISIONS, decodeRecord, encodeRecord, replay, type TimePrecision } from "../core/play-record.ts";
 import { parsePzprUrl, type PzprUrl } from "../core/pzpr-url.ts";
-import { TECHNIQUE_KIND_LABELS, cloneState, geometryOf, statesEqual, type BoardState, type Change, type Highlight, type Layer, type InputAction, type InputContext, type Problem, type PuzzleDefinition, type Technique } from "../core/types.ts";
+import { TECHNIQUE_KIND_LABELS, cloneState, geometryOf, statesEqual, type BoardState, type Change, type Highlight, type Layer, type InputAction, type InputContext, type Problem, type PuzzleDefinition, type SlideStop, type Technique } from "../core/types.ts";
 import { findPuzzleByPzprId, puzzles } from "../puzzles/registry.ts";
 import { sudokuQueryFromText } from "../puzzles/sudoku/text.ts";
 import { samples } from "../samples.ts";
@@ -152,6 +152,25 @@ function splitSearch(search: string): { options: URLSearchParams; puzzle: string
  */
 const HYPOTHESIS_TIME_LIMIT_MS = 30000;
 
+/** With it, the copy of a slide is not moved: its stops are stepped through by hand, each shown at rest. */
+const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+/**
+ * How long the copy of a slide takes from one stop to the next, how long it rests at a stop
+ * before moving on while it plays, counted from when it starts for the stop, and how long the
+ * shape is shown unmoved before it is lifted.
+ */
+const SLIDE_MOVE_MS = 550;
+const SLIDE_STOP_MS = 1700;
+const SLIDE_OPEN_MS = 900;
+
+/** The shape of a slide to draw at its stop, if it is at one, moved there from where it lay, if it was shown before. */
+interface SlideCopy {
+  shape: number[];
+  stop?: SlideStop;
+  from: { dr: number; dc: number } | null;
+}
+
 /** A hint found sooner than this shows up without telling that it was searched for, not to flicker. */
 const SEARCH_NOTICE_DELAY_MS = 300;
 
@@ -230,6 +249,11 @@ export class App {
   private boardZoom: BoardZoom | null = null;
   /** The hint view last brought into view on an enlarged board, so that it is scrolled to once. */
   private revealed: HintView | null = null;
+  /**
+   * The slide shown, told by the level and the step it opens at, with where its copy lies,
+   * whether it is playing through its stops, and the timeout that moves it on while it does.
+   */
+  private slide: { key: string; at: { dr: number; dc: number }; playing: boolean; timeout: number | null } | null = null;
   /** A gesture of a finger or the mouse on the board, until it ends, and whether it changed the board. */
   /** `panelWas` is the cell whose panel was open when the gesture began, for a tap on it to close it. */
   private boardGesture: { changed: boolean; solved: boolean; panelWas: number | null } | null = null;
@@ -1616,6 +1640,7 @@ export class App {
     ($("btn-replay") as HTMLButtonElement).disabled = moves.length === 0;
     ($("btn-share-record") as HTMLButtonElement).disabled = moves.length === 0;
     if (this.replaying) {
+      this.playSlide(null);
       this.renderReplay(session, this.replaying);
       return;
     }
@@ -1623,9 +1648,11 @@ export class App {
     const view = this.currentHintView();
     const highlights = view?.highlights ?? this.notice?.highlights ?? [];
     const hypothetical = view?.hypotheticalState ?? this.notice?.board;
+    const copy = view?.slide ? { shape: view.slide.shape, stop: view.slide.stop, from: this.slide?.key === this.slideKey(view) ? this.slide.at : null } : undefined;
     // A preview of what the hint decides keeps the board's colors, which would otherwise mark every
     // value as assumed; the frames show where it decides.
-    this.drawBoard(session, session.history, hypothetical ?? session.history.state, highlights, hypothetical !== undefined && !view?.previewsChanges, view?.previewsChanges ? view.applicable : undefined);
+    this.drawBoard(session, session.history, hypothetical ?? session.history.state, highlights, hypothetical !== undefined && !view?.previewsChanges, view?.previewsChanges ? view.applicable : undefined, copy);
+    this.playSlide(view);
     if (view && highlights.length > 0 && !this.sameView(view, this.revealed)) this.revealHighlights(session, highlights);
     this.revealed = view;
     const panelWasOpen = $("hint-panel").classList.contains("visible");
@@ -1735,6 +1762,46 @@ export class App {
     return { root, play, playing, first, back, slider, forward, end, status };
   }
 
+  /** What tells the slide of a view from another: the level it is shown at and the step it opens at. */
+  private slideKey(view: HintView): string {
+    return `${this.hint?.level}:${view.slide?.opens}`;
+  }
+
+  /**
+   * Keeps the slide of the view playing: once from where it opens unmoved, each stop following
+   * the one before after a rest, until the last or until it is stepped by hand. Nothing is left
+   * pending when the view shows no slide.
+   */
+  private playSlide(view: HintView | null): void {
+    const before = this.slide;
+    if (before?.timeout != null) clearTimeout(before.timeout);
+    const shown = view?.slide;
+    const hint = this.hint;
+    if (!view || !shown || !view.steps || !hint) {
+      this.slide = null;
+      return;
+    }
+    const key = this.slideKey(view);
+    const opened = before?.key !== key;
+    const playing = !REDUCED_MOTION.matches && (opened ? !shown.stop : before.playing) && view.steps.current < shown.ends;
+    const { level, step } = hint;
+    const timeout = playing
+      ? window.setTimeout(() => {
+          if (this.hint === hint && hint.level === level && hint.step === step) this.stepHint(1, true);
+        }, shown.stop ? SLIDE_STOP_MS : SLIDE_OPEN_MS)
+      : null;
+    this.slide = { key, at: shown.stop ?? { dr: 0, dc: 0 }, playing, timeout };
+  }
+
+  /** Plays the slide shown again from where it opens. */
+  private replaySlide(): void {
+    const view = this.currentHintView();
+    if (!this.hint || !view?.slide) return;
+    this.hint.step = view.slide.opens;
+    this.slide = null;
+    this.render();
+  }
+
   /** `previewed` are changes drawn on the board before they are applied, lighter than the rest. */
   private sameView(a: HintView, b: HintView | null): boolean {
     return b !== null && JSON.stringify([a.title, a.paragraphs]) === JSON.stringify([b.title, b.paragraphs]) && a.steps?.current === b.steps?.current;
@@ -1757,7 +1824,7 @@ export class App {
     });
   }
 
-  private drawBoard(session: Session, history: PlayHistory, state: BoardState, highlights: Highlight[], hypothetical: boolean, previewed: Change[] = []): void {
+  private drawBoard(session: Session, history: PlayHistory, state: BoardState, highlights: Highlight[], hypothetical: boolean, previewed: Change[] = [], slide?: SlideCopy): void {
     const { svg, def, problem } = session;
     const geometry = geometryOf(def, problem);
     const { grid } = problem;
@@ -1778,7 +1845,13 @@ export class App {
         }
       }
     });
-    drawHighlights(svg, geometry, highlights);
+    const drawn = drawHighlights(svg, geometry, highlights, slide);
+    const { from, stop } = slide ?? {};
+    if (!drawn || !from || !stop || (from.dr === stop.dr && from.dc === stop.dc) || REDUCED_MOTION.matches) return;
+    const { copy, marks } = drawn;
+    const moved = ({ dr, dc }: { dr: number; dc: number }) => ({ transform: `translate(${dc * svg.unit}px, ${dr * svg.unit}px)` });
+    copy.animate([moved(from), moved(stop)], { duration: SLIDE_MOVE_MS, easing: "ease-in-out" });
+    marks.animate([{ opacity: 0 }, { opacity: 0, offset: 0.9 }, { opacity: 1 }], { duration: SLIDE_MOVE_MS * 1.2 });
   }
 
   private drawTrialMarkers({ svg, def, problem }: Session, history: PlayHistory): void {
@@ -1852,7 +1925,11 @@ export class App {
     const back = el("button", { type: "button" }, "◀ 戻る") as HTMLButtonElement;
     back.disabled = hint.level === 1;
     back.addEventListener("click", () => this.previousHint());
-    const controls = this.hintControls(levels > 1 ? `ヒント ${hint.level} / ${levels}` : "ヒント", back);
+    // Beside the way back, not below it with the count: on a narrow screen a row more would push the end of the text out of the panel.
+    const replay = el("button", { type: "button", class: "slide-replay", title: "もう一度再生します", "aria-label": "もう一度再生" }, "↻ 再生") as HTMLButtonElement;
+    replay.addEventListener("click", () => this.replaySlide());
+    const plays = view.slide && view.slide.opens < view.slide.ends && !REDUCED_MOTION.matches;
+    const controls = this.hintControls(levels > 1 ? `ヒント ${hint.level} / ${levels}` : "ヒント", back, plays ? replay : undefined);
     const copied = performance.now() < this.hintCopiedUntil ? [el("p", { class: "notice" }, "盤面とこのヒントを開く URL をコピーしました。")] : [];
     const lead = steps ? (view.lead ?? 0) : view.paragraphs.length;
     const counted = steps
@@ -1901,7 +1978,7 @@ export class App {
   }
 
   /** Controls come first, so that they stay in place while stepping through. */
-  private hintControls(level: string, back?: HTMLButtonElement): HTMLElement {
+  private hintControls(level: string, back?: HTMLButtonElement, replay?: HTMLButtonElement): HTMLElement {
     const close = el("button", { type: "button" }, "閉じる");
     close.addEventListener("click", () => {
       this.cancelHintSearch();
@@ -1910,7 +1987,7 @@ export class App {
       this.notice = null;
       this.render();
     });
-    return el("div", { class: "hint-controls" }, el("div", { class: "hint-level" }, level), el("div", { class: "hint-actions" }, ...(back ? [back] : []), close));
+    return el("div", { class: "hint-controls" }, el("div", { class: "hint-level" }, level), el("div", { class: "hint-actions" }, ...(replay ? [replay] : []), ...(back ? [back] : []), close));
   }
 
   private applyHint(changes: Change[]): void {
@@ -1934,8 +2011,10 @@ export class App {
     this.render();
   }
 
-  private stepHint(delta: number): void {
+  /** `playing` when a slide moves on by itself: any other step leaves it where it is put. */
+  private stepHint(delta: number, playing = false): void {
     if (!this.hint) return;
+    if (this.slide && !playing) this.slide.playing = false;
     const total = hintSteps(this.hint.hint, this.hint.level);
     if (total === 0) return;
     const current = this.hint.step ?? total;

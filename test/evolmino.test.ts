@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { findHint } from "../src/core/engine.ts";
-import { hintLevels, presentHint } from "../src/core/hint-presenter.ts";
+import { hintLevels, hintSteps, presentHint } from "../src/core/hint-presenter.ts";
 import { Grid } from "../src/core/grid.ts";
 import { evolmino } from "../src/puzzles/evolmino/index.ts";
 import { boardOf } from "../src/core/native.ts";
@@ -450,6 +450,58 @@ describe("evolmino techniques", () => {
     const one = ["xxxxxxo", "xx.x.xo", "xx...xo", "xxxxxxo", "xxxxxxo"];
     expect(told(one, seven, 2, 2)).toMatchObject({ message: far(" B の 1 マスだけなので、間に置けるブロックは多くても 1 つです", 2, 4), labels: "A6 A13 A20 A27 A34 B18" });
     expect(one[2]).toBe("xx...xo");
+  });
+
+  it("slides the cells of a block made over the room of a later block that holds them nowhere", () => {
+    // The arrow runs right along the second row from the third column and down the last; the later block spreads over one cell more, at the bottom right.
+    const arrows: [number, number][][] = [[[1, 2], [1, 3], [1, 4], [1, 5], [2, 5], [3, 5]]];
+    const rows = ["xo.xxx", "xooxx.", "xxxxxx", "xxxxoo", "xxxxox", "xxxoo."];
+    const { problem, state } = evolminoExample(rows, arrows, []);
+    const { grid } = problem;
+    const technique = evolminoTechniques.find((t) => t.id === "evolmino.no-fit")!;
+    const deduction = [...technique.find(problem, state)].find((d) => d.changes[0].index === grid.cell(0, 2))!;
+    expect(deduction.message).toBe(
+      "? に □ を置くと、矢印のマスを含むブロック A とつながります。そうしてできるブロックの形は、どうずらしても、矢印で後にあるブロック B が広がれるマス C に収まりません。" +
+        "盤面では、比べるブロックの □ を黄色、広がれるマスを水色で塗っています",
+    );
+    // Told so, it still counts as leaving a shape unchecked, where it is read without its slide.
+    expect(deduction.unchecked).toBe(1);
+    const [slide] = deduction.slides!;
+    expect(deduction.slides).toHaveLength(1);
+    expect(slide.message).toBe("黄色は、? に □ を置くとブロックに必ず入る形で、後にあるブロック B もこの形を含みます。B が広がれる水色の範囲でどうずらしても、× がはみ出します（4 通り）。");
+    // Counted on the board: the square of two by two that the three squares make with the cell, and the squares of the later block with the one cell it may take.
+    const at = (cells: [number, number][]) => cells.map(([r, c]) => grid.cell(r, c)).sort((a, b) => a - b);
+    const shape = at([[0, 1], [0, 2], [1, 1], [1, 2]]);
+    const room = at([[3, 4], [3, 5], [4, 4], [5, 3], [5, 4], [5, 5]]);
+    expect([...slide.shape].sort((a, b) => a - b)).toEqual(shape);
+    expect([...slide.room].sort((a, b) => a - b)).toEqual(room);
+    expect(shape.map((c) => rows[grid.cellPosition(c).r][grid.cellPosition(c).c]).join("")).toBe("o.oo");
+    expect(room.map((c) => rows[grid.cellPosition(c).r][grid.cellPosition(c).c]).join("")).toBe("ooooo.");
+    // The room spans three rows and three columns, so the square lies within them at two rows by two columns, and each time off the room by the cells counted here.
+    const laid = [3, 4].flatMap((dr) => [2, 3].map((dc) => ({ dr, dc, off: shape.filter((c) => !room.includes(grid.cell(grid.cellPosition(c).r + dr, grid.cellPosition(c).c + dc))) })));
+    expect(slide.stops.map((stop) => ({ ...stop, off: [...stop.off].sort((a, b) => a - b) }))).toEqual(laid);
+    expect(laid.map(({ off }) => off.length)).toEqual([2, 1, 1, 1]);
+
+    const hint = { type: "deduction" as const, deduction, technique: technique as never, followsLastMove: false };
+    expect(hintLevels(hint)).toBe(5);
+    expect([1, 2, 3, 4, 5].map((level) => hintSteps(hint, level))).toEqual([0, 0, 0, 4, 0]);
+    const shown = (step?: number) => presentHint(evolmino, problem, state, hint, 4, step);
+    const labels = (view: ReturnType<typeof shown>) => [...new Set(view.highlights.flatMap((h) => (h.label ? [h.label] : [])))].sort().join("");
+    const filled = (view: ReturnType<typeof shown>, role: string) => view.highlights.filter((h) => h.role === role).map((h) => h.index).sort((a, b) => a - b);
+    const opening = shown(0);
+    expect(opening).toMatchObject({ title: "ずらして重ねる", paragraphs: [slide.message], steps: { current: 0, total: 4, caption: "重ね方 4 通り" }, stepLabel: "次の重ね方", slide: { shape: slide.shape, opens: 0, ends: 4 } });
+    expect(opening.slide!.stop).toBeUndefined();
+    expect(opening.hypotheticalState).toBeUndefined();
+    expect([labels(opening), filled(opening, "shape"), filled(opening, "room")]).toEqual(["?B", shape, room]);
+    expect(shown(2)).toMatchObject({ paragraphs: [slide.message], steps: { current: 2, total: 4, caption: "重ね方 2 / 4" }, stepLabel: "次の重ね方", slide: { stop: slide.stops[1], opens: 0, ends: 4 } });
+    // Shown with no step given, as when stepping back from the answer, it stands at the last stop.
+    expect(shown()).toMatchObject({ steps: { current: 4, total: 4, caption: "重ね方 4 / 4" }, stepLabel: "次へ", slide: { stop: slide.stops[3] } });
+    expect(presentHint(evolmino, problem, state, hint, 5).paragraphs).toEqual([`${deduction.message}。`, "? は「・（□ なし）」に決まります。"]);
+
+    // A slide of one stop is a picture of the shape laid there, with nothing to open or to play through.
+    const still = { ...hint, deduction: { ...deduction, slides: [{ ...slide, stops: [slide.stops[0]] }] } };
+    expect([hintLevels(still), hintSteps(still, 4)]).toEqual([5, 0]);
+    expect(presentHint(evolmino, problem, state, still, 4)).toMatchObject({ title: "重ねて確かめる", steps: { current: 0, total: 0, caption: "重ね方 1 通り" }, slide: { stop: slide.stops[0], opens: 0, ends: 0 } });
   });
 
   it("leaves empty an arrow cell whose block would not fit in the room of a later block", () => {

@@ -2,8 +2,8 @@ import { Grid } from "../../core/grid.ts";
 import { lettersAsRead } from "../../core/hint-presenter.ts";
 import { boardOf, compiledTechnique, type RawDeduction } from "../../core/native.ts";
 import { EvolminoEngine } from "../../native/tokihodoki_engine.js";
-import type { BoardState, Contradiction, ContradictionCase, Deduction, Highlight, Side, Technique, TechniqueExample } from "../../core/types.ts";
-import { FEW_WAYS, cellHighlights, labeled, listed, pointTo } from "../common.ts";
+import type { BoardState, Contradiction, ContradictionCase, Deduction, Highlight, Side, Slide, SlideStop, Technique, TechniqueExample } from "../../core/types.ts";
+import { FEW_WAYS, cellHighlights, labeled, listed, pointTo, slideStops } from "../common.ts";
 import { EMPTY, SQUARE, UNKNOWN, createEvolminoProblem, engineOf, type EvolminoProblem } from "./model.ts";
 
 type EvolminoTechnique = Technique<EvolminoProblem>;
@@ -39,7 +39,8 @@ function lettered(told: Explained): Explained {
   const cases = told.reasonCases;
   const intro = told.reasonCasesIntro;
   const lead = told.reasonCasesLead;
-  const read = [...(intro === undefined ? [] : [intro]), ...(lead === undefined ? [] : [lead]), ...(cases ?? []).map((c) => c.message), ...(told.afterCases === undefined ? [] : [told.afterCases]), told.message, told.guide];
+  // The slides come last, though shown before the message: they name no place it does not, and the letters stay as they are without them.
+  const read = [...(intro === undefined ? [] : [intro]), ...(lead === undefined ? [] : [lead]), ...(cases ?? []).map((c) => c.message), ...(told.afterCases === undefined ? [] : [told.afterCases]), told.message, told.guide, ...(told.slides ?? []).map((slide) => slide.message)];
   const { retell, relabel } = lettersAsRead(read, [...told.reasons, ...(told.fills ?? []), ...(cases ?? []).flatMap((c) => c.highlights)], true);
   return {
     ...told,
@@ -51,6 +52,7 @@ function lettered(told: Explained): Explained {
     ...(intro === undefined ? {} : { reasonCasesIntro: retell(intro) }),
     ...(lead === undefined ? {} : { reasonCasesLead: retell(lead) }),
     ...(told.afterCases === undefined ? {} : { afterCases: retell(told.afterCases) }),
+    ...(told.slides ? { slides: told.slides.map((slide) => ({ ...slide, message: retell(slide.message) })) } : {}),
   };
 }
 
@@ -61,8 +63,8 @@ function compiled(technique: Omit<EvolminoTechnique, "find">, explain: (problem:
 
 /**
  * Such a technique that tells some of the blocks it makes apart from the others, by how far they
- * are to join or by what they would be one block with, when `apart`: `sorted` tells whether it
- * did. What it then tells differs from board to board where the reasoning does not, so that its
+ * are to join, by what they would be one block with or by a shape slid over a room, when `apart`:
+ * `sorted` tells whether it did. What it then tells differs from board to board where the reasoning does not, so that its
  * deductions are alike by what they tell without.
  */
 function compiledApart(
@@ -1193,6 +1195,8 @@ class ReasonCases {
 interface Told {
   text: string;
   cased: boolean;
+  /** The room it names by a letter, spaced as it goes after 「広がれるマス」. */
+  room?: string;
 }
 
 /** The reasons a hint goes through no cases for, in full sentences. */
@@ -1201,6 +1205,87 @@ function uncased(reasons: Told[]): string {
 }
 
 const MISFIT = "大きさや形が、同じ矢印の上のほかのブロックと合わなくなります";
+
+/**
+ * The most stops a hint moves a shape through. A stop takes a second or so to look at, and a
+ * player follows about twice as many as a text asks to try by hand (`FEW_WAYS`); past that, the
+ * stops in the middle are watched no more than a claim is read.
+ */
+const MOST_SLIDE_STOPS = 2 * FEW_WAYS;
+
+/** A shape in one piece that a block made surely holds and that lies nowhere in the room of the block placed later on its arrow. */
+interface Slid {
+  /** Whether the shape holds cells the block made holds only as it is in one piece no other way. */
+  forced: boolean;
+  /** Whether the room is less than its block may spread over, as it keeps off the shape. */
+  narrowed: boolean;
+  shape: number[];
+  room: number[];
+  other: number[];
+  stops: SlideStop[];
+}
+
+/**
+ * The shape and the room that tell alone, the one laid over the other at each stop, that the
+ * block on an arrow holding `anchor` cannot take the cells `taken`: of those the compiled engine
+ * finds, the one told in the fewest words, and of those the one with the fewest stops. None when
+ * each makes more stops than a hint moves a shape through, or none, as a room too low or too
+ * narrow for the shape is told by that.
+ */
+function slidOf(problem: EvolminoProblem, state: BoardState, anchor: number, taken: number[]): Slid | null {
+  const rows = engineOf(problem).joinedSlides(...boardOf(state), anchor, Uint32Array.from(taken)) as number[][];
+  let best: Slid | null = null;
+  const rank = ({ forced, narrowed, stops }: Slid) => (Number(forced) + Number(narrowed)) * (MOST_SLIDE_STOPS + 1) + stops.length;
+  for (let i = 0; i + 3 < rows.length; i += 4) {
+    const [[forced, narrowed], shape, room, other] = rows.slice(i, i + 4);
+    const stops = slideStops(problem.grid, shape, room);
+    if (stops.length === 0 || stops.length > MOST_SLIDE_STOPS || stops.some(({ off }) => off.length === 0)) continue;
+    const found: Slid = { forced: forced === 1, narrowed: narrowed === 1, shape, room, other, stops };
+    if (!best || rank(found) < rank(best)) best = found;
+  }
+  return best;
+}
+
+/**
+ * What the slide of a block made says beside its stops, in full sentences: what the shape is and
+ * why the room has to hold it, in as few words as tell both, as the movement shows the rest.
+ * `joined` tells how the block is made, as 「? を B とつなぐ」, and `other` names the block placed.
+ * The stops counted are those within the rows and columns the room spans, told as its extent.
+ */
+function tellSlide({ narrowed, shape, room, stops }: Slid, joined: string, other: string): Slide {
+  const within = `${other} が${narrowed ? "黄色の隣を避けて" : ""}広がれる水色の範囲`;
+  const laid = stops.length === 1 ? `${within}に置けるのは 1 か所だけで、そこでも × がはみ出します` : `${within}でどうずらしても、× がはみ出します（${stops.length} 通り）`;
+  return { message: spaced(`黄色は、${joined}とブロックに必ず入る形で、後にあるブロック ${other} もこの形を含みます。${laid}。`), shape, room, stops };
+}
+
+/** A block made that a slide tells of: the block placed later, as the hint names it, and its room where the hint letters it. */
+interface SlidBy {
+  other: string;
+  room: string;
+}
+
+/**
+ * The blocks made that slides tell of, among those given, each with the sentence telling it:
+ * those told by the room of one block share a sentence, where `several` names them together,
+ * as 「B と C のどちらとつないでも、できるブロック」, and `one` names a block alone.
+ */
+function slidTogether(among: number[], slid: (i: number) => SlidBy | null, one: (i: number) => string, several: (among: number[]) => string): { told: Told[]; left: number[] } {
+  const groups: (SlidBy & { among: number[] })[] = [];
+  const left: number[] = [];
+  for (const i of among) {
+    const by = slid(i);
+    const group = by && groups.find((g) => g.other === by.other && g.room === by.room);
+    if (group) group.among.push(i);
+    else if (by) groups.push({ ...by, among: [i] });
+    else left.push(i);
+  }
+  return { told: groups.map(({ among, other, room }) => ({ cased: false, text: tellSlid(among.length === 1 ? one(among[0]) : several(among), other, room) })), left };
+}
+
+/** What the message of a hint says of the blocks made, named by `made`, that slides tell of by the room of the block `other`, lettered `room` where the hint letters it: a sentence without its full stop. */
+function tellSlid(made: string, other: string, room: string): string {
+  return spaced(`${made}の形は、どうずらしても、矢印で後にあるブロック ${other} が広がれるマス${room}に収まりません`);
+}
 
 /** What a hint filling a shape and a room says of the fills. */
 const FILLS = "盤面では、比べるブロックの □ を黄色、広がれるマスを水色で塗っています";
@@ -2065,8 +2150,24 @@ const fittingAnchor = compiledApart(
     const counts = new Counts(problem, state, places, rooms, said);
     // The blocks ruled out by a shape with nothing told of it that a player checks on the board.
     let bare = 0;
-    const missed = () => {
-      bare++;
+    const slides: Slide[] = [];
+    // A block made that a shape lying nowhere in a room tells of, as the hint then tells it.
+    const slid = (anchor: number, taken: number[], joined: string, room = ""): SlidBy | null => {
+      const found = apart ? slidOf(problem, state, anchor, taken) : null;
+      if (!found) return null;
+      const other = places.nameAside(found.other);
+      slides.push(tellSlide(found, joined, other));
+      return { other, room };
+    };
+    // What a count tells in place of `tell`, or a slide where no count does: `made` tells how the block is made, and names it as the message does.
+    const countedOrSlid = (tell: () => Told, count: (() => Told | null) | null, anchor: number, taken: number[] | null, made: [joined: string, told: string]): Told => {
+      let missed = false;
+      const told = countedInstead(said, tell, count, () => {
+        bare++;
+        missed = true;
+      });
+      const by = missed && taken ? slid(anchor, taken, made[0], told.room) : null;
+      return by ? { cased: false, text: tellSlid(made[1], by.other, by.room) } : told;
     };
     // The block of each of several cells decided alike has cells of its own, which go unnamed.
     const ofOne: Fixed = target < 0 ? () => null : decided;
@@ -2074,7 +2175,7 @@ const fittingAnchor = compiledApart(
       const other = refusal.other.length > 0 ? places.name(refusal.other) : "";
       const room = roomName(places, rooms, refusal, refusal.numbers[0] ? other : self);
       const cased = cases.add(refusal, joins, other, room, fixed);
-      return { cased, text: tellRefusal(refusal, block, self, other, room, said, markBy(fixed, (cell) => places.name([cell]))) };
+      return { cased, room, text: tellRefusal(refusal, block, self, other, room, said, markBy(fixed, (cell) => places.name([cell]))) };
     };
     const [ruledFound, grownFound] = [refusals.slice(0, ruleds), refusals.slice(ruleds)];
     // Arrow cells among several decided alike have no names to tell each one's reason by.
@@ -2146,9 +2247,17 @@ const fittingAnchor = compiledApart(
       ...farTold(),
       ...tellNoneBeside(sorted, joinedAll, besideOnes),
     ];
+    const ruledMade = (i: number) => `A を ${joinedTo(ruled[i], ruledNames[i]!)}`;
+    const ruledJoined = (i: number) => `A を ${ruledNames[i]} ${ruled[i].placed ? "に" : "まで"}つなぐ`;
     const together = (): Told[] => {
-      const rest = untold.filter((i) => !shaped.includes(i) && !countedOf.has(i));
-      bare += shaped.length + rest.length;
+      const unshaped = untold.filter((i) => !shaped.includes(i) && !countedOf.has(i));
+      bare += shaped.length + unshaped.length;
+      const { told: slidOnes, left: rest } = slidTogether(
+        unshaped,
+        (i) => (ruledNames[i] === null ? null : slid(ruled[i].cells[0], piece, ruledJoined(i))),
+        ruledMade,
+        (among) => `${joinedAll(among)}、できるブロック`,
+      );
       return [
         ...toldTogether(alone, (i) => ruledWhy[i], told1, toldOfAll),
         ...beside.map(([i, rows]) => ({ cased: false, text: spaced(tellJoined(rows, `A を ${joinedTo(ruled[i], ruledNames[i]!)}`, places, false, said, true, true)!.text) })),
@@ -2158,6 +2267,7 @@ const fittingAnchor = compiledApart(
           : shaped.length > 1
             ? [{ cased: false, text: `${pairedFirst.length > 0 ? "" : `${paired(shaped)}。`}A を ${listedRuled(shaped)}${whichever(shaped.length)}、できるブロックは、前後に続く相手と 1 マス違いの同じ形にできません` }]
             : []),
+        ...slidOnes,
         ...(rest.length === 0
           ? []
           : rest.length < ruled.length
@@ -2175,7 +2285,8 @@ const fittingAnchor = compiledApart(
             : [{ cased: false, text: ruled.length === 1 ? `${ruledList}までつなぐと、できるブロックの${MISFIT}` : `${ruledList}${whichever(ruled.length)}、できるブロックの${MISFIT}` }]),
       ];
     };
-    const toldOrCounted = (i: number) => countedInstead(said, () => told1(i), apart && unmeasured(ruledWhy[i]) ? () => counted1(i) : null, missed);
+    const toldOrCounted = (i: number) =>
+      countedOrSlid(() => told1(i), apart && unmeasured(ruledWhy[i]) ? () => counted1(i) : null, ruled[i].cells[0], ruledNames[i] === null ? null : piece, [ruledJoined(i), ruledMade(i)]);
     const misfits: Told[] = [...dismissed, ...(ruledTold ? toldTogether(indices.filter((i) => !sorted.far.includes(i)), (i) => ruledWhy[i], toldOrCounted, toldOfAll) : together())];
     const ruledCases = cases.count;
     const names = listed(fittingNames);
@@ -2220,7 +2331,14 @@ const fittingAnchor = compiledApart(
                 ...toldTogether(
                   grownLeft,
                   (i) => grownWhy[i],
-                  (i) => countedInstead(said, () => grownTold(i), apart && unmeasured(grownWhy[i]) ? () => grownCounted(i) : null, missed),
+                  (i) =>
+                    countedOrSlid(
+                      () => grownTold(i),
+                      apart && unmeasured(grownWhy[i]) ? () => grownCounted(i) : null,
+                      fitting[i].cells[0],
+                      target < 0 ? null : [target],
+                      [`? を加えた A を ${fittingNames[i]} ${fitting[i].placed ? "に" : "まで"}つなぐ`, `それを ${joinedTo(fitting[i], fittingNames[i])}`],
+                    ),
                   (among, refusal) => tell(refusal, `${grownTo(among)}、できるブロック`, "", "", ofOne),
                 ),
               ]
@@ -2282,8 +2400,17 @@ const fittingAnchor = compiledApart(
       `${compared.length > 0 ? `、${comparing(compared)}` : ""}確かめて、? がどうなるか考えてみましょう`;
     const shown = [...places.aside(), ...cellHighlights([...sorted.way, ...grownSorted.way], "way")];
     return {
-      told: { pointers, reasons, guide, message, ...(shown.length > 0 ? { fills: shown } : {}), ...(bare > 0 ? { unchecked: bare } : {}), ...cases.led(places, grows, after, told === 3 ? "? に □ を置いたブロック" : "A ") },
-      sorted: sortsSome(sorted) || sortsSome(grownSorted) || beside.length > 0 || counts.count > 0,
+      told: {
+        pointers,
+        reasons,
+        guide,
+        message,
+        ...(shown.length > 0 ? { fills: shown } : {}),
+        ...(bare > 0 ? { unchecked: bare } : {}),
+        ...(slides.length > 0 ? { slides } : {}),
+        ...cases.led(places, grows, after, told === 3 ? "? に □ を置いたブロック" : "A "),
+      },
+      sorted: sortsSome(sorted) || sortsSome(grownSorted) || beside.length > 0 || counts.count > 0 || slides.length > 0,
     };
   },
 );
@@ -2329,7 +2456,7 @@ const noFit = compiledApart(
       const other = refusals[i].other.length > 0 ? places.name(refusals[i].other) : "";
       const room = roomName(places, rooms, refusals[i], refusals[i].numbers[0] ? other : names[i]);
       const cased = cases.add(refusals[i], `? に □ を置いて ${names[i]} とつなぐとき`, other, room, decided);
-      return { cased, text: tellRefusal(refusals[i], block, names[i], other, room, said, markBy(decided, (cell) => places.name([cell]))) };
+      return { cased, room, text: tellRefusal(refusals[i], block, names[i], other, room, said, markBy(decided, (cell) => places.name([cell]))) };
     };
     const cells = reached.flatMap((x) => x.cells);
     const joins = beside
@@ -2359,15 +2486,29 @@ const noFit = compiledApart(
     const counted = (i: number) =>
       !apart || changes.length > 1 || beside ? null : counts.tell(reached[i].cells[0], [changes[0].index], found[i], { full: made(i), joins: joinedAll([i]) }, names[i], decided);
     let bare = 0;
-    const toldOrCounted = (i: number) =>
-      countedInstead(
+    const slides: Slide[] = [];
+    // A block made that a shape lying nowhere in a room tells of, as the hint then tells it: of a cell decided alone, as each of several makes a block of its own.
+    const slid = (i: number, room = ""): SlidBy | null => {
+      const found = apart && changes.length === 1 ? slidOf(problem, state, reached[i].cells[0], [changes[0].index]) : null;
+      if (!found) return null;
+      const other = places.nameAside(found.other);
+      slides.push(tellSlide(found, beside ? "? に □ を置く" : `? を ${names[i]} とつなぐ`, other));
+      return { other, room };
+    };
+    const toldOrCounted = (i: number) => {
+      let missed = false;
+      const told = countedInstead(
         said,
         () => tell(i, made(i)),
         apart && !besides[i] && unmeasured(refusals[i]) ? () => counted(i) : null,
         () => {
           bare++;
+          missed = true;
         },
       );
+      const by = missed ? slid(i, told.room) : null;
+      return by ? { cased: false, text: tellSlid(made(i), by.other, by.room) } : told;
+    };
     // Those told together, but for the ones a count tells of.
     const countedOf = new Map<number, Counted>();
     if (!tellable) {
@@ -2376,14 +2517,17 @@ const noFit = compiledApart(
         if (told) countedOf.set(i, told);
       }
     }
-    const rest = left.filter((i) => !countedOf.has(i));
-    if (!tellable) bare += rest.length;
+    const uncounted = left.filter((i) => !countedOf.has(i));
+    if (!tellable) bare += uncounted.length;
+    const { told: slidOnes, left: rest } = tellable ? { told: [], left: uncounted } : slidTogether(uncounted, slid, made, (among) => `${joinedAll(among)}、できるブロック`);
     const misfit = beside
       ? `そうしてできるブロックは、${MISFIT}`
       : rest.length === reached.length
         ? `${reached.length === 1 ? `${names[0]} とつなぐと` : `${reached.length === 2 ? "どちら" : "どれ"}とつないでも`}、できるブロックの${MISFIT}`
         : `${joinedAll(rest)}、できるブロックの${MISFIT}`;
-    const told: Told[] = tellable ? [...dismissed, ...left.map(toldOrCounted)] : [...dismissed, ...countedTogether(countedOf, joinedAll), ...(rest.length > 0 ? [{ cased: false, text: misfit }] : [])];
+    const told: Told[] = tellable
+      ? [...dismissed, ...left.map(toldOrCounted)]
+      : [...dismissed, ...countedTogether(countedOf, joinedAll), ...slidOnes, ...(rest.length > 0 ? [{ cased: false, text: misfit }] : [])];
     const why = told.map(({ text }, i) => (i === 0 && !tellable && !beside ? `しかし、${text}` : text)).join("。");
     const fills = tellable ? comparedFills(refusals, (i) => [...(changes.length === 1 ? [changes[0].index] : []), ...reached[i].cells]) : [];
     const shown = [...places.aside(), ...cellHighlights(sorted.way, "way")];
@@ -2402,9 +2546,10 @@ const noFit = compiledApart(
       message: `${joins}。${why}${fills.length > 0 ? `。${FILLS}` : ""}`,
       ...(shown.length > 0 ? { fills: shown } : {}),
       ...(bare > 0 ? { unchecked: bare } : {}),
+      ...(slides.length > 0 ? { slides } : {}),
       ...cases.led(places, `${joins}。`, `${direct}${cases.ruledOut(direct !== "")}${joinsNone}`, "? に □ を置いたブロック"),
     };
-    return { told: explained, sorted: sortsSome(sorted) || counts.count > 0 };
+    return { told: explained, sorted: sortsSome(sorted) || counts.count > 0 || slides.length > 0 };
   },
 );
 
