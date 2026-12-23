@@ -302,6 +302,12 @@ export interface AssumptionCandidate {
   layer: Layer;
   index: number;
   values: number[];
+  /**
+   * How near the place of the last move it is, from 0, where the puzzle tells places a player
+   * stays at (as a block of Evolmino and what goes beside it). Among assumptions about as short as
+   * one another the nearest is chosen, so that the hints do not go from place to place.
+   */
+  near?: number;
 }
 
 export interface ViewContext<P extends Problem> {
@@ -390,13 +396,15 @@ export interface PuzzleDefinition<P extends Problem = Problem> {
   keyChangeLead?: number;
   findContradiction(problem: P, state: BoardState): Contradiction | null;
   check(problem: P, state: BoardState): CheckResult;
-  assumptionCandidates(problem: P, state: BoardState): AssumptionCandidate[];
+  /** The elements worth assuming, in the order to try them; `lastMove` lets a puzzle tell those near it. */
+  assumptionCandidates(problem: P, state: BoardState, lastMove?: readonly Change[]): AssumptionCandidate[];
   /**
-   * Why the element is worth assuming, told from what the player can see around it
-   * (e.g. a cell with only two candidates), with the elements it refers to.
-   * Null when nothing particular can be said.
+   * Why the element is worth assuming, or what assuming it looks into, told from what the player
+   * can see around it (e.g. a cell with only two candidates), with the elements it refers to.
+   * `lastMove` lets it tell that the hints go on where they were. Null when nothing particular
+   * can be said.
    */
-  describeAssumption?(problem: P, state: BoardState, assumption: Change): { message: string; highlights: Highlight[] } | null;
+  describeAssumption?(problem: P, state: BoardState, assumption: Change, lastMove?: readonly Change[]): { message: string; highlights: Highlight[] } | null;
   /** The search done by the compiled engine (wasm/), whose techniques must deduce as the ones here. */
   native: NativeSearch<P>;
   /** Changes that follow from the given ones and are made along with them (e.g. notes ruled out by a placed digit). */

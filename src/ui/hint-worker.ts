@@ -29,7 +29,7 @@ function respond(request: HintRequest): HintResponse {
   switch (request.type) {
     case "start": {
       const hint = hintWithoutAssumption(def, problem, state, request.lastMove);
-      return hint ? { id, hint: sent(hint) } : { id, candidates: def.assumptionCandidates(problem, state) };
+      return hint ? { id, hint: sent(hint) } : { id, candidates: def.assumptionCandidates(problem, state, request.lastMove) };
     }
     case "try":
       return { id, assessment: assessAssumption(def, problem, state, request.candidate, request.maxSteps, request.nested) };

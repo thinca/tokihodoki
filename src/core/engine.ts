@@ -282,6 +282,8 @@ export interface HypothesisOptions {
    */
   slack?: number;
   timeLimitMs?: number;
+  /** The player's last move, for the puzzles that prefer the candidates near it. */
+  lastMove?: readonly Change[];
 }
 
 /**
@@ -294,19 +296,51 @@ export function findHypothesis<P extends Problem>(
   state: BoardState,
   options: HypothesisOptions = {},
 ): Hypothesis | null {
+  const found = chooseAssumption(def, problem, state, options);
+  return found && followAssessment(def, problem, state, found.assessment);
+}
+
+/** The assumption chosen, with its hint where choosing took telling it. */
+function chooseAssumption<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, options: HypothesisOptions): { assessment: Assessment; hint?: Hint } | null {
   const deadline = performance.now() + (options.timeLimitMs ?? 3000);
-  const candidates = def.assumptionCandidates(problem, state);
+  const candidates = def.assumptionCandidates(problem, state, options.lastMove);
   for (const nested of [false, true]) {
-    const choice = new HypothesisChoice(options, nested);
+    const choice = new HypothesisChoice(options, nested, candidates);
     let late = false;
     for (let i = 0; i < candidates.length && !choice.settled && !late; i++) {
-      choice.add(i, assessAssumption(def, problem, state, candidates[i], choice.maxSteps, nested));
+      choice.add(i, choice.skips(i) ? null : assessAssumption(def, problem, state, candidates[i], choice.maxSteps, nested));
       late = performance.now() > deadline;
     }
-    if (choice.best) return followAssessment(def, problem, state, choice.best);
+    const turn = choice.inTurn;
+    if (turn.length === 1) return { assessment: turn[0] };
+    if (turn.length > 1) {
+      // Told one by one and only as far as needed, as telling an assumption takes long.
+      const hintOf = (assessment: Assessment) => hintFromHypothesis(def, problem, state, followAssessment(def, problem, state, assessment));
+      const last = { assessment: turn[turn.length - 1], hint: hintOf(turn[turn.length - 1]) };
+      for (const assessment of turn.slice(0, -1)) {
+        const hint = hintOf(assessment);
+        if (hintInTurn([hint, last.hint], choice.slack) === hint) return { assessment, hint };
+      }
+      return last;
+    }
     if (late) return null;
   }
   return null;
+}
+
+type ToldHint = { type: string; hypothesis?: { steps: readonly unknown[] } };
+
+/**
+ * The hint to give of those of the hypotheses to take in turn (`HypothesisChoice.inTurn`): the
+ * first that tells at most `slack` steps more than the last, which is the one chosen whatever
+ * lies near the last move. The search compares the steps it followed, of which the hint leaves
+ * out those the contradiction does not need: an assumption about as short as another by the
+ * former may be told in twice as many steps, which staying at a place is not worth.
+ */
+export function hintInTurn<H extends ToldHint>(hints: H[], slack: number): H {
+  const told = (hint: H) => hint.hypothesis?.steps.length ?? Infinity;
+  const last = hints[hints.length - 1];
+  return hints.slice(0, -1).find((hint) => told(hint) <= told(last) + slack) ?? last;
 }
 
 /**
@@ -428,39 +462,67 @@ export function propagateNested<P extends Problem>(def: PuzzleDefinition<P>, pro
 
 /**
  * Chooses among the hypotheses of the candidates as trying them all in order would: of those at
- * most `slack` steps longer than the shortest, the one whose conclusion leads furthest (`gain`),
- * the earliest of them. An assumption that decides little more than its own element is followed
- * by another one, which a few more steps are worth sparing, but not many. One within `slack`
- * steps is taken without trying the candidates after it. The candidates may be tried in any
- * order, as by several workers at once. Of assumptions read one level deeper (`nested`), the
- * earliest is chosen whatever its length, as each takes long to try and none reads quickly.
+ * most `slack` steps longer than the shortest, the one nearest the last move where the puzzle
+ * tells so (`near`), then the one whose conclusion leads furthest (`gain`), the earliest of them.
+ * An assumption that decides little more than its own element is followed by another one, which
+ * a few more steps are worth sparing, but not many. One within `slack` steps is taken without
+ * trying the candidates after it, but those nearer the last move, as staying where the hints are
+ * is worth no more steps than that, and looking for a nearer one before anything is found would
+ * let a search run out of time with nothing. The candidates may be tried in any order, as by
+ * several workers at once. Of assumptions read one level deeper (`nested`), the earliest is
+ * chosen whatever its length, as each takes long to try and none reads quickly.
  */
 export class HypothesisChoice {
   private readonly maxStepsAtMost: number;
-  private readonly slack: number;
+  /** Steps by which an assumption may be longer than another and still be chosen before it. */
+  readonly slack: number;
   private readonly nested: boolean;
   private readonly tried: (Assessment | null)[] = [];
+  private readonly near: number[];
   private inOrder = 0;
 
-  constructor(options: HypothesisOptions = {}, nested = false) {
+  constructor(options: HypothesisOptions = {}, nested = false, candidates: readonly AssumptionCandidate[] = []) {
     this.maxStepsAtMost = options.maxSteps ?? 300;
     this.slack = nested ? Infinity : (options.slack ?? 2);
     this.nested = nested;
+    this.near = candidates.map((candidate) => (nested ? Infinity : (candidate.near ?? Infinity)));
   }
 
-  /** Deductions to follow when trying a candidate: one longer than this is never chosen. */
+  /**
+   * Deductions to follow when trying a candidate: one longer than this is never chosen. Once one
+   * is taken at once, a candidate nearer the last move takes its place only when it would be
+   * taken at once as well.
+   */
   get maxSteps(): number {
     const shortest = this.shortest(this.tried);
-    return shortest ? Math.min(this.maxStepsAtMost, shortest.steps + this.slack) : this.maxStepsAtMost;
+    if (!shortest) return this.maxStepsAtMost;
+    return Math.min(this.maxStepsAtMost, this.takenAtOnce() ? this.slack : shortest.steps + this.slack);
   }
 
   /**
    * Whether the candidates after those tried in order are left untried: the one chosen among the
-   * latter reaches its contradiction within `slack` steps.
+   * latter reaches its contradiction within `slack` steps, and none of the former is nearer the
+   * last move.
    */
   get settled(): boolean {
-    const chosen = this.chosenAmong(this.tried.slice(0, this.inOrder));
-    return chosen !== null && chosen.steps <= this.slack;
+    const taken = this.takenAtOnce();
+    return taken !== null && !this.near.some((near, index) => index >= this.inOrder && near < taken.near);
+  }
+
+  /** Whether the candidate at `index` is left untried: one is taken at once already, and it is no nearer the last move. */
+  skips(index: number): boolean {
+    const taken = this.takenAtOnce();
+    return taken !== null && this.nearAt(index) >= taken.near;
+  }
+
+  private takenAtOnce(): { near: number } | null {
+    const tried = this.tried.slice(0, this.inOrder);
+    const chosen = this.chosenAmong(tried);
+    return chosen !== null && chosen.steps <= this.slack ? { near: this.nearAt(tried.indexOf(chosen)) } : null;
+  }
+
+  private nearAt(index: number): number {
+    return this.near[index] ?? Infinity;
   }
 
   /**
@@ -468,7 +530,16 @@ export class HypothesisChoice {
    * order, whatever was tried after them meanwhile.
    */
   get best(): Assessment | null {
-    return this.chosenAmong(this.settled ? this.tried.slice(0, this.inOrder) : this.tried);
+    return this.inTurn[0] ?? null;
+  }
+
+  /**
+   * The hypotheses to take in turn, as far as the steps followed tell: last the one chosen
+   * whatever lies near the last move, and before it those nearer than it, the nearest first.
+   * Which of them makes the hint is told by the steps their hints tell (`hintInTurn`).
+   */
+  get inTurn(): Assessment[] {
+    return this.inTurnAmong(this.settled ? this.tried.slice(0, this.inOrder) : this.tried);
   }
 
   /** Records the hypothesis of the candidate at `index` in the order, or null if it gave none. */
@@ -478,15 +549,17 @@ export class HypothesisChoice {
   }
 
   private chosenAmong(tried: (Assessment | null)[]): Assessment | null {
+    return this.inTurnAmong(tried)[0] ?? null;
+  }
+
+  private inTurnAmong(tried: (Assessment | null)[]): Assessment[] {
     const shortest = this.shortest(tried);
-    if (!shortest) return null;
-    let chosen: Assessment | null = null;
-    for (const hypothesis of tried) {
-      if (!hypothesis || hypothesis.steps > shortest.steps + this.slack) continue;
-      if (this.nested) return hypothesis;
-      if (!chosen || hypothesis.gain > chosen.gain) chosen = hypothesis;
-    }
-    return chosen;
+    if (!shortest) return [];
+    const within = tried.flatMap((hypothesis, index) => (hypothesis && hypothesis.steps <= shortest.steps + this.slack ? [{ hypothesis, near: this.nearAt(index) }] : []));
+    if (this.nested) return [within[0].hypothesis];
+    const last = within.reduce((chosen, other) => (other.hypothesis.gain > chosen.hypothesis.gain ? other : chosen));
+    const nearer = within.filter((other) => other.near < last.near).sort((a, b) => a.near - b.near || b.hypothesis.gain - a.hypothesis.gain);
+    return [...nearer, last].map(({ hypothesis }) => hypothesis);
   }
 
   private shortest(tried: (Assessment | null)[]): Assessment | null {
@@ -686,7 +759,8 @@ export function findHint<P extends Problem>(
 ): Hint {
   const hint = hintWithoutAssumption(def, problem, state, options.lastMove);
   if (hint) return hint;
-  return hintFromHypothesis(def, problem, state, findHypothesis(def, problem, state, options));
+  const found = chooseAssumption(def, problem, state, options);
+  return found?.hint ?? hintFromHypothesis(def, problem, state, found && followAssessment(def, problem, state, found.assessment));
 }
 
 /** The hint when one can be given without assuming anything, or null. */

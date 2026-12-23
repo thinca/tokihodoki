@@ -1,4 +1,4 @@
-import { HypothesisChoice, type Assessment, type Hint } from "../core/engine.ts";
+import { HypothesisChoice, hintInTurn, type Assessment, type Hint } from "../core/engine.ts";
 import type { PzprUrl } from "../core/pzpr-url.ts";
 import type { AssumptionCandidate, BoardState, Change, Problem, PuzzleDefinition } from "../core/types.ts";
 
@@ -76,20 +76,24 @@ export class HintSearch {
     if (!("candidates" in start)) throw new Error("unexpected answer");
     // Reading one level deeper only when no single assumption leads anywhere, as findHypothesis.
     const deadline = performance.now() + (options.timeLimitMs ?? DEFAULT_TIME_LIMIT_MS);
-    const hypothesis =
-      (await this.tryCandidates(url, state, start.candidates, deadline, false)) ??
-      (performance.now() < deadline ? await this.tryCandidates(url, state, start.candidates, deadline, true) : null);
-    const explained = await this.call(this.idleWorker(), { type: "explain", url, state, assessment: hypothesis });
-    if (!("hint" in explained)) throw new Error("unexpected answer");
-    return explained.hint;
+    let found = await this.tryCandidates(url, state, start.candidates, deadline, false);
+    if (found.inTurn.length === 0 && performance.now() < deadline) found = await this.tryCandidates(url, state, start.candidates, deadline, true);
+    const explain = async (assessment: Assessment | null) => {
+      const explained = await this.call(this.idleWorker(), { type: "explain", url, state, assessment });
+      if (!("hint" in explained)) throw new Error("unexpected answer");
+      return explained.hint;
+    };
+    if (found.inTurn.length === 0) return explain(null);
+    // Told all at once by the workers idle now, where findHypothesis tells them one by one: the choice is the same.
+    return hintInTurn(await Promise.all(found.inTurn.map(explain)), found.slack);
   }
 
   /**
-   * The hypothesis chosen as by trying the candidates in order, each worker taking the next
-   * candidate when done with one. Candidates are no longer taken after the time limit.
+   * The hypotheses to take in turn as by trying the candidates in order, each worker taking the
+   * next candidate when done with one. Candidates are no longer taken after the time limit.
    */
-  private tryCandidates(url: PzprUrl, state: BoardState, candidates: AssumptionCandidate[], deadline: number, nested: boolean): Promise<Assessment | null> {
-    const choice = new HypothesisChoice({}, nested);
+  private tryCandidates(url: PzprUrl, state: BoardState, candidates: AssumptionCandidate[], deadline: number, nested: boolean): Promise<{ inTurn: Assessment[]; slack: number }> {
+    const choice = new HypothesisChoice({}, nested, candidates);
     let next = 0;
     let running = 0;
     let finished = false;
@@ -100,10 +104,11 @@ export class HintSearch {
         // Workers still trying candidates are left to finish them rather than stopped, as a
         // worker made again takes long to load and to warm up.
         this.calls.clear();
-        resolve(choice.best);
+        resolve({ inTurn: choice.inTurn, slack: choice.slack });
       };
       const take = (worker: number) => {
         if (finished) return;
+        while (next < candidates.length && choice.skips(next)) choice.add(next++, null);
         if (choice.settled) return finish();
         if (next >= candidates.length || performance.now() > deadline) {
           if (running === 0) finish();

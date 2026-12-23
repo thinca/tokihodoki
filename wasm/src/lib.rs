@@ -349,6 +349,11 @@ impl EvolminoEngine {
         }
     }
 
+    /// The places an assumption may be about, laid out as `Evolmino::places` tells.
+    pub fn places(&self, cells: &[u8], edges: &[u8]) -> JsValue {
+        to_js(&self.0.places(&state(cells, edges)))
+    }
+
     /// Why two blocks on an arrow break the rule of their sizes or shapes, laid out as
     /// `Evolmino::broken_why` tells.
     #[wasm_bindgen(js_name = brokenWhy)]

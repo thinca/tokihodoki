@@ -161,6 +161,11 @@ The reason a hint gives must be true as stated, not just lead to the right concl
 - Choose places to assume as a player would.
   - Prefer rooms with few placements, line ends with few ways on, and islands with few ways to grow.
   - Say why only when the reason is one a player can see and that holds (see `FEW_WAYS`).
+  - Stay where the last move was made while an assumption there is about as short as any (`near`), by the steps the hint tells and not only those the search followed: a player works on one block until it is done.
+    Bad: in Evolmino, assuming at a cell a block may spread to, then on the arrow far from it, then at that block again.
+  - Tell what the assumption looks into, by the places on the board it is about, and that the hints go on there when the last move was made there: 「仮 は、ブロック A が広がれるマスです。引き続き、A がどこまで広がるかを調べます。」, 「仮 は、矢印でブロック A とブロック B の間にあるマスです。A と B の間にブロックをどう置けるかを調べます。」.
+    Tell nothing where the element assumed lies at no such place, and give no reason it was not chosen by.
+    Bad: 「置ける場所の少ないブロックです」 of a place the hints came to for another reason.
 
 ### Keep the steps that help and drop the rest
 

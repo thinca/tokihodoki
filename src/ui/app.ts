@@ -1354,7 +1354,7 @@ export class App {
 
   private currentHintView(): HintView | null {
     if (!this.session || !this.hint) return null;
-    return presentHint(this.session.def, this.session.problem, this.session.history.state, this.hint.hint, this.hint.level, this.hint.step);
+    return presentHint(this.session.def, this.session.problem, this.session.history.state, this.hint.hint, this.hint.level, this.hint.step, this.session.lastMove);
   }
 
   private pointerAction(secondaryButton: boolean): InputAction {

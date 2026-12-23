@@ -524,6 +524,7 @@ export function presentHint(
   hint: Hint,
   level: number,
   step?: number,
+  lastMove?: readonly Change[],
 ): HintView {
   switch (hint.type) {
     case "solved":
@@ -657,7 +658,7 @@ export function presentHint(
       const { hypothesis } = hint;
       const { assumption, steps, conclusion } = hypothesis;
       const assumed = labelAll(highlightsOfChanges([assumption], "assume"), ASSUMPTION_LABEL);
-      const reason = def.describeAssumption?.(problem, state, assumption) ?? null;
+      const reason = def.describeAssumption?.(problem, state, assumption, lastMove) ?? null;
       if (level <= 1) {
         return {
           title: "仮定を置いてみましょう",

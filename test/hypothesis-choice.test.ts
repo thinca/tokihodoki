@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HypothesisChoice, type Assessment } from "../src/core/engine.ts";
+import { HypothesisChoice, hintInTurn, type Assessment } from "../src/core/engine.ts";
 
 function hypothesis(steps: number, gain = 0): Assessment {
   return { assumption: { layer: "cells", index: steps, value: 1 }, steps, conclusion: [], nested: false, gain };
@@ -58,6 +58,71 @@ describe("HypothesisChoice", () => {
     expect(choice.settled).toBe(true);
     choice.add(2, hypothesis(3));
     expect(choice.best?.steps).toBe(40);
+  });
+
+  describe("with candidates near the last move", () => {
+    /** The choice made by trying the candidates in order, leaving out those it skips, with the candidates tried. */
+    function chooseNear(lengths: (number | null)[], near: (number | undefined)[], nested = false) {
+      const candidates = near.map((n, index) => ({ layer: "cells" as const, index, values: [1, 2], near: n }));
+      const choice = new HypothesisChoice({ slack: 2 }, nested, candidates);
+      const tried: number[] = [];
+      for (let i = 0; i < lengths.length && !choice.settled; i++) {
+        if (choice.skips(i)) {
+          choice.add(i, null);
+          continue;
+        }
+        tried.push(i);
+        const steps = lengths[i];
+        choice.add(i, steps === null || steps > choice.maxSteps ? null : hypothesis(steps, i));
+      }
+      return { best: choice.best?.steps, tried };
+    }
+
+    it("chooses the nearest of those about as short as the shortest, whatever their conclusions lead to", () => {
+      expect(chooseNear([5, 6, 7, 4], [undefined, 1, 0, undefined]).best).toBe(6);
+      expect(chooseNear([5, 6, 7, 4], [undefined, 1, 0, 0]).best).toBe(4);
+    });
+
+    it("tries on only the nearer candidates once one is taken at once, and takes one of them only if it breaks as soon", () => {
+      expect(chooseNear([1, 0, 2, 0, 0], [undefined, undefined, 1, undefined, 0])).toEqual({ best: 0, tried: [0, 2, 4] });
+      expect(chooseNear([1, 0, 3, 0], [undefined, undefined, 0, undefined])).toEqual({ best: 1, tried: [0, 2] });
+    });
+
+    it("takes the first breaking at once when it is the nearest", () => {
+      expect(chooseNear([2, 0, 0], [0, 0, undefined])).toEqual({ best: 2, tried: [0] });
+    });
+
+    it("looks for no nearer one before anything breaks, so that nothing is tried twice", () => {
+      expect(chooseNear([null, null, 9, null], [undefined, 0, undefined, 0])).toEqual({ best: 9, tried: [0, 1, 2, 3] });
+    });
+
+    it("gives those nearer than the one chosen whatever lies near in turn before it, the nearest first", () => {
+      const candidates = [undefined, 1, 0, 1, undefined].map((near, index) => ({ layer: "cells" as const, index, values: [1, 2], near }));
+      const choice = new HypothesisChoice({ slack: 2 }, false, candidates);
+      [hypothesis(5, 9), hypothesis(6, 1), hypothesis(7, 0), hypothesis(5, 4), hypothesis(8, 30)].forEach((h, i) => choice.add(i, h));
+      expect(choice.inTurn.map((h) => h.gain)).toEqual([0, 4, 1, 9]);
+      expect(choice.best?.gain).toBe(0);
+    });
+
+    it("takes the earliest of the assumptions read one level deeper all the same", () => {
+      expect(chooseNear([null, 40, 3], [undefined, undefined, 0], true)).toEqual({ best: 40, tried: [0, 1] });
+    });
+  });
+
+  describe("hintInTurn", () => {
+    const told = (steps: number) => ({ type: "hypothesis", hypothesis: { steps: new Array(steps).fill(null) } });
+    const chosen = (lengths: number[]) => hintInTurn(lengths.map(told), 2).hypothesis.steps.length;
+
+    it("gives the first of the hints in turn that tells at most the slack more steps than the last", () => {
+      expect(chosen([5, 3])).toBe(5);
+      expect(chosen([6, 4, 3])).toBe(4);
+      expect(chosen([1, 9])).toBe(1);
+    });
+
+    it("gives the last where every hint before it tells more steps than that, however few the search followed", () => {
+      expect(chosen([6, 7, 3])).toBe(3);
+      expect(chosen([3])).toBe(3);
+    });
   });
 
   it("follows deductions only as far as one still chosen could take", () => {

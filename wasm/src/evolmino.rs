@@ -2559,6 +2559,59 @@ impl Evolmino {
         result
     }
 
+    /// The places a player looks at while filling an arrow, each with the undecided cells that
+    /// belong to it. A row starting with 0 is a stretch of an arrow: the arrow cell of the block
+    /// placed before it and of the one after it, -1 where there is none, then the arrow cells
+    /// between them that may hold a block. A row starting with 1 is what a block placed on an
+    /// arrow may spread over: its arrow cell, -1, then the cells it may take that lie no further
+    /// from it than it may still grow, each told of the nearest block only.
+    pub fn places(&self, s: &State) -> Vec<Vec<i32>> {
+        let look = self.look(s);
+        let b = &look.analysis.board;
+        let grid = &self.problem.grid;
+        let apart = |x: usize, y: usize| {
+            let ((r, c), (q, d)) = (grid.position(x), grid.position(y));
+            r.abs_diff(q) + c.abs_diff(d)
+        };
+        let mut rows = Vec::new();
+        let mut spreads: Vec<(usize, Vec<usize>)> = Vec::new();
+        let mut nearest: Vec<Option<(usize, usize)>> = vec![None; self.count()];
+        for arrow in &look.analysis.arrows {
+            let mut before: i32 = -1;
+            let mut open: Vec<usize> = Vec::new();
+            for x in &arrow.chain {
+                if !x.placed {
+                    open.push(x.cell);
+                    continue;
+                }
+                if !open.is_empty() {
+                    rows.push([vec![0, before, x.cell as i32], ints(&open)].concat());
+                    open.clear();
+                }
+                before = x.cell as i32;
+                let block = &b.block(x.cell).unwrap().cells;
+                let reach = (max_of(arrow.feasible(x)) - block.len() as i64).max(0) as usize;
+                for &c in &x.hull.list {
+                    let far = block.iter().map(|&k| apart(k, c)).min().unwrap_or(0);
+                    if b.undecided(c) && far <= reach && nearest[c].is_none_or(|(least, _)| far < least) {
+                        nearest[c] = Some((far, spreads.len()));
+                    }
+                }
+                spreads.push((x.cell, Vec::new()));
+            }
+            if before >= 0 && !open.is_empty() {
+                rows.push([vec![0, before, -1], ints(&open)].concat());
+            }
+        }
+        for (c, found) in nearest.iter().enumerate() {
+            if let Some((_, k)) = found {
+                spreads[*k].1.push(c);
+            }
+        }
+        rows.extend(spreads.iter().filter(|(_, cells)| !cells.is_empty()).map(|(anchor, cells)| [vec![1, *anchor as i32, -1], ints(cells)].concat()));
+        rows
+    }
+
     /// The rule the board breaks at once and where, as `findContradiction`.
     pub fn broken_by(&self, s: &State) -> Option<(i32, Vec<usize>)> {
         let look = self.look(s);

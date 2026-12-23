@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NESTED_TECHNIQUE_ID, assessAssumption, chooseDeduction, followAssessment, hintFromHypothesis, type Hint } from "../src/core/engine.ts";
+import { NESTED_TECHNIQUE_ID, assessAssumption, chooseDeduction, findHint, followAssessment, hintFromHypothesis, type Hint } from "../src/core/engine.ts";
 import { hintSteps, presentHint } from "../src/core/hint-presenter.ts";
 import { type BoardState, type Deduction, type Problem, type PuzzleDefinition } from "../src/core/types.ts";
 import { plainText } from "./hint-views.ts";
@@ -195,4 +195,47 @@ it("tells in one step what two steps reasoning alike decide, though their messag
   };
   expect(steps(def(true))).toEqual([[1, 2]]);
   expect(steps(def(false))).toEqual([[1], [2]]);
+});
+
+describe("an assumption near the last move", () => {
+  /**
+   * Cell 0, near the last move, breaks by a chain of `length` deductions that all count; cell 1,
+   * which comes before it, breaks in three, of which the contradiction needs the last alone.
+   */
+  const puzzle = (length: number) => {
+    const sets = (index: number): Deduction => ({ techniqueId: "", reasons: [], changes: [{ layer: "cells", index, value: 1 }], guide: "", message: `cell ${index}` });
+    const technique = (id: string, difficulty: number, found: (cells: number[]) => number[]) => ({
+      id,
+      difficulty,
+      *find(_problem: Problem, state: BoardState) {
+        for (const index of found(state.cells)) if (state.cells[index] === 0) yield { ...sets(index), techniqueId: id };
+      },
+    });
+    const chain = Array.from({ length }, (_, k) => 4 + k);
+    return searchedHere({
+      techniques: [
+        technique("chain", 1, (cells) => chain.filter((index, k) => cells[index] === 0 && cells[k === 0 ? 0 : index - 1] === 1)),
+        technique("aside", 2, (cells) => (cells[1] === 1 ? [2, 3] : [])),
+        technique("needed", 3, (cells) => (cells[1] === 1 ? [chain.length + 4] : [])),
+      ],
+      findContradiction: (_problem: Problem, state: BoardState) => (state.cells[chain.length + 3] === 1 || state.cells[chain.length + 4] === 1 ? { message: "", highlights: [] } : null),
+      check: () => ({ solved: false, errors: [] }),
+      assumptionCandidates: () => [
+        { layer: "cells", index: 1, values: [1, 2] },
+        { layer: "cells", index: 0, values: [1, 2], near: 0 },
+      ],
+    } as unknown as PuzzleDefinition<Problem>);
+  };
+  const assumed = (length: number) => {
+    const hint = findHint(puzzle(length), {} as Problem, { cells: new Array(length + 5).fill(0), edges: [], notes: [] });
+    return hint.type === "hypothesis" ? { index: hint.hypothesis.assumption.index, steps: hint.hypothesis.steps.length } : null;
+  };
+
+  it("is taken while its hint tells at most two steps more than the hint of the one chosen otherwise", () => {
+    expect(assumed(3)).toEqual({ index: 0, steps: 3 });
+  });
+
+  it("gives way where its hint tells more steps than that, though the search followed about as many of both", () => {
+    expect(assumed(4)).toEqual({ index: 1, steps: 1 });
+  });
 });

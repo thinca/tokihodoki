@@ -154,7 +154,7 @@ export function transcript(puzzle: Puzzle, index: number, state: BoardState, las
     const steps = hintSteps(hint, level);
     let afterSteps: BoardState | undefined;
     for (let step = steps > 0 ? 0 : steps; step <= steps; step++) {
-      const view = presentHint(def, problem, state, hint, level, steps > 0 ? step : undefined);
+      const view = presentHint(def, problem, state, hint, level, steps > 0 ? step : undefined, lastMove);
       if (step === placed) afterSteps = view.hypotheticalState;
       const shown = step > placed && afterSteps && view.hypotheticalState ? told(differences(afterSteps, view.hypotheticalState)) : "";
       const labels = new Map<string, string[]>();

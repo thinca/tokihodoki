@@ -883,4 +883,64 @@ describe("evolmino hints", () => {
         "ほかに届く矢印のマスは ? だけです",
     );
   });
+
+  describe("of an assumption", () => {
+    /** An arrow along the middle row of a 7×5 board, with blocks on its first and fourth cells. */
+    const LONG: [number, number][][] = [[[2, 0], [2, 1], [2, 2], [2, 3], [2, 4], [2, 5], [2, 6]]];
+    const { problem, state } = evolminoExample([".......", ".......", "o..o...", ".......", "......."], LONG, []);
+    const at = (r: number, c: number) => problem.grid.cell(r, c);
+    const after = (r: number, c: number, value: number) => {
+      const lastMove = [{ layer: "cells" as const, index: at(r, c), value }];
+      return { lastMove, board: { ...state, cells: state.cells.map((v, cell) => (cell === at(r, c) ? value : v)) } };
+    };
+    const told = (board: typeof state, r: number, c: number, lastMove: { layer: "cells"; index: number; value: number }[] = []) =>
+      evolmino.describeAssumption!(problem, board, { layer: "cells", index: at(r, c), value: SQUARE }, lastMove);
+
+    it("tell the block that may spread to the cell assumed, or the blocks of the arrow it lies between or beside", () => {
+      expect(told(state, 1, 3)).toEqual({
+        message: "仮 は、ブロック A が広がれるマスです。A がどこまで広がるかを調べます。",
+        highlights: [{ kind: "cell", index: at(2, 3), role: "reason", label: "A" }],
+      });
+      expect(told(state, 2, 6)?.message).toBe("仮 は、矢印でブロック A より後にあるマスです。A の後にブロックを置けるかを調べます。");
+      const between = evolminoExample([".......", ".......", "o.....o", ".......", "......."], LONG, []);
+      expect(evolmino.describeAssumption!(between.problem, between.state, { layer: "cells", index: at(2, 3), value: SQUARE })).toEqual({
+        message: "仮 は、矢印でブロック A とブロック B の間にあるマスです。A と B の間にブロックをどう置けるかを調べます。",
+        highlights: [
+          { kind: "cell", index: at(2, 0), role: "reason", label: "A" },
+          { kind: "cell", index: at(2, 6), role: "reason", label: "B" },
+        ],
+      });
+    });
+
+    it("tell nothing of an arrow cell beside a block, which holds no block of its own", () => {
+      expect(told(state, 2, 1)).toBeNull();
+    });
+
+    it("tell that the hints go on where the last move was made, and only there", () => {
+      const emptied = after(2, 5, EMPTY);
+      expect(told(emptied.board, 2, 6, emptied.lastMove)?.message).toBe("仮 は、矢印でブロック A より後にあるマスです。引き続き、A の後にブロックを置けるかを調べます。");
+      expect(told(emptied.board, 1, 3, emptied.lastMove)?.message).toBe("仮 は、ブロック A が広がれるマスです。A がどこまで広がるかを調べます。");
+      const grown = after(1, 3, SQUARE);
+      expect(told(grown.board, 3, 3, grown.lastMove)?.message).toBe("仮 は、ブロック A が広がれるマスです。引き続き、A がどこまで広がるかを調べます。");
+      expect(told(grown.board, 2, 6, grown.lastMove)?.message).not.toContain("引き続き");
+    });
+
+    it("tell no going on after a move that cleared a cell", () => {
+      const cleared = [{ layer: "cells" as const, index: at(2, 5), value: 0 }];
+      expect(told(state, 2, 6, cleared)?.message).not.toContain("引き続き");
+    });
+
+    it("mark the candidates at the place of the last move as the nearest, and those beside the block it added to as the next", () => {
+      const near = (board: typeof state, lastMove: { layer: "cells"; index: number; value: number }[]) =>
+        new Map(evolmino.assumptionCandidates(problem, board, lastMove).flatMap((c) => (c.near === undefined ? [] : [[c.index, c.near] as const])));
+      expect(near(state, []).size).toBe(0);
+      const emptied = after(2, 5, EMPTY);
+      expect([...near(emptied.board, emptied.lastMove)]).toEqual([[at(2, 6), 0]]);
+      const grown = after(1, 3, SQUARE);
+      const marked = near(grown.board, grown.lastMove);
+      expect(marked.get(at(3, 3))).toBe(0);
+      expect(marked.get(at(2, 6))).toBe(1);
+      expect(marked.has(at(1, 0))).toBe(false);
+    });
+  });
 });

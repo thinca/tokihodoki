@@ -3,6 +3,7 @@ import { boardOf, nativeSearch } from "../../core/native.ts";
 import type { BoardState, CheckResult, Contradiction, PuzzleDefinition } from "../../core/types.ts";
 import { answerClass, cellHighlights, createCellToggleInput, drawGridLines } from "../common.ts";
 import { EMPTY, SQUARE, UNKNOWN, decodeEvolmino, engineOf, type EvolminoProblem } from "./model.ts";
+import { candidatesByPlace, describePlace } from "./places.ts";
 import { finishedErrors } from "./rules.ts";
 import { solveEvolmino } from "./solver.ts";
 import { evolminoTechniques, tellArrow, tellClash, tellNoFit } from "./techniques.ts";
@@ -93,7 +94,8 @@ export const evolmino: PuzzleDefinition<EvolminoProblem> = {
   isKeyChange: (change) => change.layer === "cells" && change.value === SQUARE,
   findContradiction,
   check,
-  assumptionCandidates: search.candidates,
+  assumptionCandidates: (problem, state, lastMove) => candidatesByPlace(problem, state, search.candidates(problem, state), lastMove),
+  describeAssumption: describePlace,
   native: search,
   solveAnswer: solveEvolmino,
   completeSolution(_problem, state) {
