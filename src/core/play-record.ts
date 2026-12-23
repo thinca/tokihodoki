@@ -16,7 +16,7 @@ const UNIT_MS: Record<Exclude<TimePrecision, "none" | "rough">, number> = { seco
  */
 const ROUGH_SECONDS = [0, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192];
 
-const RECORD = "4";
+const RECORD = "2";
 /** Written by their place here, so new ones go to the end. */
 const KINDS: Move["kind"][] = ["changes", "trial", "accept", "reject", "hint"];
 

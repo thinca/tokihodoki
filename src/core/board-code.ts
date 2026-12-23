@@ -18,8 +18,7 @@ import type { BoardState, Change, Layer, Problem, PuzzleDefinition } from "./typ
  */
 const DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 const BASE = BigInt(DIGITS.length);
-/** "1" and "2" stay unused, as texts without check digits were written with them. */
-const BOARD = "3";
+const BOARD = "1";
 /** A prime, so that one wrong digit and two neighbors swapped always change the remainder. */
 const CHECK_RADIX = 4093n;
 const CHECK_LENGTH = 2;

@@ -12,58 +12,58 @@ import { findPuzzleByPzprId, puzzles } from "../src/puzzles/registry.ts";
 const SHARED = [
   {
     url: "slither/5/5/cbcbcddad",
-    board: "30U3XEMdMxJriRBA_vPAyivdWdW",
-    record: "4p2JclqpjxFQrEdGSe75wNmRdowWaiqvp0oHtZdnqpu4Mp-3yzgxdT0WVeI8HBLKBVt",
+    board: "10U3XEMdMxJriRBA_vPAyivdWdW",
+    record: "2p2JclqpjxFQrEdGSe75wNmRdowWaiqvp0oHtZdnqpu4Mp-3yzgxdT0WVeI8HBLKBVt",
   },
   {
     url: "nurikabe/5/5/g5k2o1k3g",
-    board: "30ABEml75DMo_Qj",
-    record: "4VRDaoVpY2-iOtEBfou6fvmTDyeXDSlxBVmUxr9",
+    board: "10ABEml75DMo_Qj",
+    record: "2VRDaoVpY2-iOtEBfou6fvmTDyeXDSlxBVmUxr9",
   },
   {
     url: "heyawake/6/6/3jjjj0u001pvg2h5h",
-    board: "3kQPk8TRSuii_mUzhDlD",
-    record: "4flE2_CDYHJlTrtTXvaxXLoKagV9GwCEslYjdw2WOAqPs1J2r9",
+    board: "1kQPk8TRSuii_mUzhDlD",
+    record: "2flE2_CDYHJlTrtTXvaxXLoKagV9GwCEslYjdw2WOAqPs1J2r9",
   },
   {
     url: "sudoku/4/4/g1k23k3g",
-    board: "3SBBLeJR2cMxm0_CDZ",
-    record: "463OFujq3OBLix7MlNjVJNFCtJaVp1BVr3Wj6GRf",
+    board: "1SBBLeJR2cMxm0_CDZ",
+    record: "263OFujq3OBLix7MlNjVJNFCtJaVp1BVr3Wj6GRf",
   },
   {
     url: "akari/6/6/nekcakbl",
-    board: "3gfGNX4Cmo_7OGZR2uj",
-    record: "4EKGucPcyuwefIB8QHy7xbVJVrLKXvoAOxt2sQ9yfUkaWb9",
+    board: "1gfGNX4Cmo_7OGZR2uj",
+    record: "2EKGucPcyuwefIB8QHy7xbVJVrLKXvoAOxt2sQ9yfUkaWb9",
   },
   {
     url: "shikaku/6/6/j3g56h6t6h23g5j",
-    board: "3qo3XEMdMxJriRC588Mmv3oXnoG",
-    record: "4wQJ0UzYmL1z9Q4rm6qUMUWMOEAwtPryEUUAbkTDce5_ek0PBMDGUETlQJL_oVpvBVt",
+    board: "1qo3XEMdMxJriRC588Mmv3oXnoG",
+    record: "2wQJ0UzYmL1z9Q4rm6qUMUWMOEAwtPryEUUAbkTDce5_ek0PBMDGUETlQJL_oVpvBVt",
   },
   {
     url: "hashikake/7/7/i2h1m4h6g3h2n2i2m3g3g2g",
-    board: "3Y9HOM-PjdDWla",
-    record: "4BRBpRI7uvQ--GbliZEQ8S_V4WKV9BzLrUt",
+    board: "1Y9HOM-PjdDWla",
+    record: "2BRBpRI7uvQ--GbliZEQ8S_V4WKV9BzLrUt",
   },
   {
     url: "mashu/6/6/i90366003000",
-    board: "32m3XEMdMxJriRGyhEcxrSQifC2",
-    record: "47-QflRiXolY946PePAU6wu13QwzG9XBQk-dkrgkFxU9CMOMB8yqc8_hjneSJxIkBVt",
+    board: "12m3XEMdMxJriRGyhEcxrSQifC2",
+    record: "27-QflRiXolY946PePAU6wu13QwzG9XBQk-dkrgkFxU9CMOMB8yqc8_hjneSJxIkBVt",
   },
   {
     url: "yajilin/6/6/g21a31a11b21h3110c41b31a11a33",
-    board: "3QFhBs7fhZy1N1QZlUnpDjD",
-    record: "46Yes3F1_cwK4e7YVy0uYrb4-Q1hbpfzLYWNMbPTkRbIeTcsKhwq6J2FIWy9",
+    board: "1QFhBs7fhZy1N1QZlUnpDjD",
+    record: "26Yes3F1_cwK4e7YVy0uYrb4-Q1hbpfzLYWNMbPTkRbIeTcsKhwq6J2FIWy9",
   },
   {
     url: "numlin/6/6/i3g3g6h52o1g241l4g65",
-    board: "3T43XEMdMxJriRELaY3QHCJlM52",
-    record: "4EvQHxa3uT0uTUv_Qz9dqpe7CAYcQGj0mUa9hWW_D60KxhAbRzRpCudZsF_itKgIBVt",
+    board: "1T43XEMdMxJriRELaY3QHCJlM52",
+    record: "2EvQHxa3uT0uTUv_Qz9dqpe7CAYcQGj0mUa9hWW_D60KxhAbRzRpCudZsF_itKgIBVt",
   },
   {
     url: "evolmino/6/6/000090i02210f8p16j00qb",
-    board: "3QGYFU2dfmalzff__D",
-    record: "4OtX8X0b6qVnjBwjMzbeYUIXuqAdCcUtUhHfo1FsNC6Wb9",
+    board: "1QGYFU2dfmalzff__D",
+    record: "2OtX8X0b6qVnjBwjMzbeYUIXuqAdCcUtUhHfo1FsNC6Wb9",
   },
 ];
 
@@ -107,7 +107,7 @@ describe("a board with few cells decided", () => {
   const decided = (cells: number[]) => cells.flatMap((value, index) => (def.isEditable(problem, "cells", index) && value !== 0 ? [[index, value]] : []));
 
   it("opens", () => {
-    const shared = decodeSharedBoard(def, problem, "3MUNijr")!;
+    const shared = decodeSharedBoard(def, problem, "1MUNijr")!;
     expect(decided(shared.state.cells)).toEqual([
       [2, 1],
       [24, 2],
@@ -117,7 +117,7 @@ describe("a board with few cells decided", () => {
   });
 
   it("starts a record, with the times roughly told", () => {
-    const { record, precision } = decodeRecord(def, problem, "4ShJ0mJtQWrRGCZHW")!;
+    const { record, precision } = decodeRecord(def, problem, "2ShJ0mJtQWrRGCZHW")!;
     expect(precision).toBe("rough");
     expect(record.moves.map((m) => m.time)).toEqual([6000, 30000]);
     expect(decided(replay(def, problem, record).state.cells)).toEqual([
