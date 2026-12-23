@@ -162,4 +162,45 @@ const noSmallLoop = compiled(
   }),
 );
 
-export const yajilinTechniques: YajilinTechnique[] = [blackAround, fullCell, twoWays, noRoom, arrowCount, noSmallLoop];
+const blackBlocks = compiled(
+  {
+    id: "yajilin.black-blocks",
+    name: "黒マスにすると隣が行き止まり",
+    kind: "rule",
+    lookFor: "数字や黒マスに囲まれて、線を出し入れできる向きが少ないマスの隣を見てみましょう。",
+    description:
+      "黒マスは隣り合わないので、あるマスを黒マスにすると、その隣のマスには線が通ります。そのとき隣のマスで線を出し入れできる向きが 2 つ残らないなら、もとのマスは黒マスにできません。",
+    difficulty: 2,
+  },
+  (_problem, { facts: [[, beside, ways]] }, lookFor) => ({
+    pointers: pointTo(lookFor, cellHighlights([beside], "focus"), "枠で囲んだマスに線を通すとき、出し入れできる向きを数えてみましょう。"),
+    reasons: labeled("A", cellHighlights([beside], "reason")),
+    guide: "? を黒マスにしたとき、隣の A に線を通せるか考えてみましょう",
+    message: `? を黒マスにすると、隣の A は黒マスにできないので線が通りますが、線を出し入れできる向きが${ways === 0 ? "なくなって" : " 1 つだけになって"}しまいます`,
+  }),
+);
+
+const arrowLink = compiled(
+  {
+    id: "yajilin.arrow-link",
+    name: "矢印の先の 2 マスのどちらかが黒",
+    kind: "rule",
+    lookFor: "矢印の先に黒マスを置く余裕があまりない数字を探してみましょう。",
+    description:
+      "矢印の先で隣り合う 2 マスがどちらも黒マスでないと、数字の数だけ黒マスを置けなくなることがあります。そのときは 2 マスのどちらかが黒マスになるので、2 マスの間に線は引けません。",
+    difficulty: 3,
+  },
+  (problem, { facts: [[c]], changes }, lookFor) => {
+    const clue = problem.clues[c]!;
+    const label = `${ARROWS[clue.direction]}${clue.count}`;
+    const drawn = changes.length === 1 ? "? に線を引くと" : `? の${changes.length === 2 ? "どちら" : "どれ"}に線を引いても`;
+    return {
+      pointers: pointTo(lookFor, cellHighlights([c], "focus"), `枠で囲んだ ${label} の矢印の先を見てみましょう。`),
+      reasons: labeled("A", cellHighlights([c], "reason")),
+      guide: `? に線を引いたとき、A の ${label} の矢印の先に、隣り合わないように黒マスを ${clue.count} 個置けるか考えてみましょう`,
+      message: `${drawn}、その両側の 2 マスはどちらも黒マスにできず、A の矢印の先に黒マスを ${clue.count} 個置けなくなってしまいます`,
+    };
+  },
+);
+
+export const yajilinTechniques: YajilinTechnique[] = [blackAround, fullCell, twoWays, noRoom, arrowCount, noSmallLoop, blackBlocks, arrowLink];

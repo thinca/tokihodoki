@@ -257,6 +257,58 @@ fn arrow(p: &Yajilin, s: &State) -> Vec<Raw> {
     found
 }
 
+/// Facts: the cell that cannot be black, and the cell beside it the loop could then not pass.
+fn black_blocks(p: &Yajilin, s: &State) -> Vec<Raw> {
+    let mut found = Vec::new();
+    for c in 0..p.lines.cell_count() {
+        if s.cells[c] != UNKNOWN || !p.may_be_black(s, c) {
+            continue;
+        }
+        let blocked = SIDES.into_iter().find_map(|side| {
+            let next = p.lines.step_from(c, side)?;
+            if p.has_clue(next) {
+                return None;
+            }
+            let from_next = p.open_sides(s, next).into_iter().filter(|&back| p.lines.step_from(next, back) != Some(c)).count();
+            (from_next < 2).then_some((next, from_next))
+        });
+        let Some((next, ways)) = blocked else { continue };
+        found.push(Raw { changes: vec![cell(c, WHITE)], reasons: vec![cell(next, 0)], facts: vec![vec![c as i32, next as i32, ways as i32]] });
+    }
+    found
+}
+
+/// Facts: the clue, which needs a black cell among the two the link joins.
+fn arrow_link(p: &Yajilin, s: &State) -> Vec<Raw> {
+    let mut found = Vec::new();
+    let mut board = s.clone();
+    for c in 0..p.lines.cell_count() {
+        let Some((direction, count)) = p.counting(c) else { continue };
+        let seen = p.cells_seen(c, direction);
+        let mut links = Vec::new();
+        for pair in seen.windows(2) {
+            let Some(e) = p.lines.link_at(pair[0], direction) else { continue };
+            if s.edges[e] != OPEN || pair.iter().any(|&x| !p.may_be_black(s, x) || s.cells[x] == BLACK) {
+                continue;
+            }
+            for &x in pair {
+                board.cells[x] = WHITE;
+            }
+            if p.black_bounds(&board, &seen).1 < count {
+                links.push(e);
+            }
+            for &x in pair {
+                board.cells[x] = s.cells[x];
+            }
+        }
+        if links.is_empty() {
+            continue;
+        }
+        found.push(Raw { changes: edges_to(links, CROSS), reasons: vec![cell(c, 0)], facts: vec![vec![c as i32]] });
+    }
+    found
+}
+
 /// Facts: the cells of the line, its links, and the other cells the loop passes.
 fn no_small_loop(p: &Yajilin, s: &State) -> Vec<Raw> {
     let paths = p.lines.paths(&s.edges);
@@ -274,15 +326,26 @@ fn no_small_loop(p: &Yajilin, s: &State) -> Vec<Raw> {
 }
 
 /// In the order of `yajilinTechniques` sorted by difficulty.
-pub const TECHNIQUE_IDS: [&str; 6] = ["yajilin.black-around", "yajilin.full-cell", "yajilin.two-ways", "yajilin.no-room", "yajilin.arrow", "yajilin.no-small-loop"];
+pub const TECHNIQUE_IDS: [&str; 8] = [
+    "yajilin.black-around",
+    "yajilin.full-cell",
+    "yajilin.two-ways",
+    "yajilin.no-room",
+    "yajilin.arrow",
+    "yajilin.no-small-loop",
+    "yajilin.black-blocks",
+    "yajilin.arrow-link",
+];
 
-const TECHNIQUES: [Technique<Yajilin>; 6] = [
+const TECHNIQUES: [Technique<Yajilin>; 8] = [
     Technique { difficulty: 1, merges: true, find: black_around },
     Technique { difficulty: 1, merges: true, find: full_cell },
     Technique { difficulty: 1, merges: true, find: two_ways },
     Technique { difficulty: 1, merges: false, find: no_room },
     Technique { difficulty: 2, merges: false, find: arrow },
     Technique { difficulty: 2, merges: false, find: no_small_loop },
+    Technique { difficulty: 2, merges: false, find: black_blocks },
+    Technique { difficulty: 3, merges: false, find: arrow_link },
 ];
 
 impl Puzzle for Yajilin {

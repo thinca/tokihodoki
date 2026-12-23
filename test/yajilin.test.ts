@@ -97,4 +97,12 @@ describe("yajilin techniques", () => {
   it("crosses a link closing a loop that leaves out a white cell", () => {
     expect(deduce("yajilin.no-small-loop", [row(". . ."), row(". . ."), row(". . o")], [[[0, 0], [0, 1]], [[0, 1], [1, 1]], [[1, 1], [1, 0]]])).toEqual(["0,0-1,0 cross"]);
   });
+
+  it("keeps white a cell whose neighbor the loop could not pass if it were black", () => {
+    expect(deduce("yajilin.black-blocks", [row(". . . ."), row(">0 . . ."), row(". . . .")])).toEqual(["0,1 white", "0,2 white", "1,3 white", "2,1 white", "2,2 white"]);
+  });
+
+  it("draws no line between two cells an arrow needs a black cell among", () => {
+    expect(deduce("yajilin.arrow-link", [row(">2 . . . ."), row(". . . . ."), row(". . . . .")])).toEqual(["0,1-0,2 cross", "0,3-0,4 cross"]);
+  });
 });
