@@ -3,8 +3,8 @@ import { decodeNumber16 } from "../../core/pzpr-url.ts";
 import { nativeSearch } from "../../core/native.ts";
 import type { BoardState, CheckResult, Contradiction, Highlight, PuzzleDefinition } from "../../core/types.ts";
 import { CROSS, LINE, UNKNOWN, crossesAroundPassed, isLink, linkSegment } from "../center-lines.ts";
-import { answerClass, cellHighlights, createEdgeInput, drawGridLines } from "../common.ts";
-import { engineOf, type NumberlinkProblem } from "./model.ts";
+import { answerClass, cellHighlights, createEdgeInput, drawGridLines, labeled, letter } from "../common.ts";
+import { crossesBetweenApart, endsApart, engineOf, joiningApart, type NumberlinkProblem } from "./model.ts";
 import { finishedErrors } from "./rules.ts";
 import { solveNumberlink } from "./solver.ts";
 import { numberlinkTechniques } from "./techniques.ts";
@@ -20,11 +20,19 @@ const CONTRADICTION_MESSAGES = [
 
 /** The rule of a loop, which tells its links rather than cells. */
 const LOOP = 2;
+const DEAD_END = 4;
 
 function findContradiction(problem: NumberlinkProblem, state: BoardState): Contradiction | null {
   const [rule, ...at] = engineOf(problem).brokenBy(Uint8Array.from(state.edges));
   if (rule === undefined) return null;
   const highlights = rule === LOOP ? at.map((index): Highlight => ({ kind: "edge", index, role: "error" })) : cellHighlights(at, "error");
+  const apart = rule === DEAD_END ? endsApart(problem, state, at[0]) : [];
+  if (apart.length > 0) {
+    return {
+      message: `${CONTRADICTION_MESSAGES[rule]}! から ${joiningApart(apart, letter)}つながってしまいます。`,
+      highlights: [...labeled("!", highlights), ...apart.flatMap(({ cell }, i) => labeled(letter(i), cellHighlights([cell], "error")))],
+    };
+  }
   return { message: CONTRADICTION_MESSAGES[rule], highlights };
 }
 
@@ -70,7 +78,7 @@ export const numberlink: PuzzleDefinition<NumberlinkProblem> = {
   assumptionCandidates: search.candidates,
   native: search,
   solveAnswer: solveNumberlink,
-  evidentMarks: (problem, state) => crossesAroundPassed(problem.grid, state, (c) => (problem.numbers[c] === -1 ? 2 : 1)),
+  evidentMarks: (problem, state) => [...crossesAroundPassed(problem.grid, state, (c) => (problem.numbers[c] === -1 ? 2 : 1)), ...crossesBetweenApart(problem, state)],
   completeSolution(_problem, state) {
     return { cells: state.cells.slice(), edges: state.edges.map((v) => (v === UNKNOWN ? CROSS : v)), notes: state.notes.slice() };
   },

@@ -3,8 +3,8 @@ import { compiledTechnique, type RawDeduction } from "../../core/native.ts";
 import { NumberlinkEngine } from "../../native/tokihodoki_engine.js";
 import type { BoardState, Deduction, Highlight, Side, Technique, TechniqueExample } from "../../core/types.ts";
 import { CROSS, LINE, UNKNOWN, isLink } from "../center-lines.ts";
-import { cellHighlights, labeled, pointTo } from "../common.ts";
-import { engineOf, type NumberlinkProblem } from "./model.ts";
+import { cellHighlights, labeled, letter, pointTo } from "../common.ts";
+import { endsApart, engineOf, joiningApart, type NumberlinkProblem } from "./model.ts";
 
 type NumberlinkTechnique = Technique<NumberlinkProblem>;
 
@@ -24,7 +24,7 @@ function edgeHighlights(edges: Iterable<number>, role: Highlight["role"]): Highl
 /** A technique whose deductions wasm/src/numberlink.rs finds. */
 function compiled(
   technique: Omit<NumberlinkTechnique, "find">,
-  explain: (problem: NumberlinkProblem, raw: RawDeduction, lookFor: string) => Omit<Deduction, "techniqueId" | "changes">,
+  explain: (problem: NumberlinkProblem, raw: RawDeduction, lookFor: string, state: BoardState) => Omit<Deduction, "techniqueId" | "changes">,
 ): NumberlinkTechnique {
   return compiledTechnique(engineOf, () => NumberlinkEngine.techniqueIds(), technique, explain);
 }
@@ -54,17 +54,19 @@ const oneWay = compiled(
     name: "進める向きが 1 つ",
     kind: "rule",
     lookFor: "線の端や、線のまだ出ていない数字で、進める向きが 1 つしかないものを探してみましょう。",
-    description: "線は途切れず、数字からは必ず線が出ます。線の端や線のまだ出ていない数字から進める向きが 1 つしかなければ、そこへ線を延ばします。",
+    description: "線は途切れず、数字からは必ず線が出ます。線の端や線のまだ出ていない数字から進める向きが 1 つしかなければ、そこへ線を延ばします。違う数字につながる線のほうへは進めません。",
     difficulty: 1,
-    mergesAfterMove: true,
   },
-  (problem, { facts: [[end]] }, lookFor) => {
+  (problem, { facts: [[end]] }, lookFor, state) => {
     const numbered = problem.numbers[end] !== -1;
+    const apart = endsApart(problem, state, end);
+    const label = (i: number) => letter(i + 1);
+    const joined = apart.length > 0 ? `${joiningApart(apart, label)}つながってしまうので、` : "";
     return {
       pointers: pointTo(lookFor, cellHighlights([end], "focus"), "枠で囲んだマスから、線が進める向きを数えてみましょう。"),
-      reasons: labeled("A", cellHighlights([end], "reason")),
-      guide: `${numbered ? "数字 A" : "線の端 A"} から進める向きを数えて、? がどうなるか考えてみましょう`,
-      message: numbered ? "A の数字から線を出せる向きは ? しかありません" : "線は途切れないので、A から先へ延ばさなければなりません。進める向きは ? しか残っていません",
+      reasons: [...labeled("A", cellHighlights([end], "reason")), ...apart.flatMap(({ cell }, i) => labeled(label(i), cellHighlights([cell], "reason")))],
+      guide: `${apart.length > 0 ? `${apart.map((_, i) => label(i)).join("、")} へ進めるかも確かめながら、` : ""}${numbered ? "数字 A" : "線の端 A"} から進める向きを数えて、? がどうなるか考えてみましょう`,
+      message: numbered ? `A の数字から${joined === "" ? "" : ` ${joined}`}線を出せる向きは ? しかありません` : `線は途切れないので、A から先へ延ばさなければなりません。${joined}進める向きは ? しか残っていません`,
     };
   },
 );

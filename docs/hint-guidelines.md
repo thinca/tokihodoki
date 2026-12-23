@@ -192,6 +192,9 @@ The reason a hint gives must be true as stated, not just lead to the right concl
   - Bad: crossing out the links left at an island whose number is reached, which the board shows by the island's color.
   - Bad: in ましゅ, a cross on each side left of a cell the line has passed, which made half the hints of a board.
   - Give such marks in `evidentMarks`: the hints then take them as made, and neither put them nor count them as steps.
+  - A mark that only serves the next step is told as a reason of that step instead.
+    Bad: in ナンバーリンク, a cross between two lines from different numbers, then a line drawn the one way left.
+    Instead: 「B へ進むと 3 と 5 がつながってしまうので、進める向きは ? しか残っていません」.
   - Keep the marks a player has to count or compare for, as the sides left of a number reached in スリザーリンク.
   - Let the techniques treat such a place as decided, and leave it unmarked.
 

@@ -411,7 +411,8 @@ export interface PuzzleDefinition<P extends Problem = Problem> {
    * The marks not made yet that a player sees at a glance from what is drawn, as crosses around a
    * cell the line has passed. Hints take them as made and neither put them nor tell them, as
    * marking them all takes many moves and hides the board. What is drawn alone decides them, not
-   * other marks. Those a player has to count or compare for are not among them.
+   * other marks. Those a player has to count or compare for are not among them, unless the hints
+   * that rest on them tell why.
    */
   evidentMarks?(problem: P, state: BoardState): Change[];
   /** Changes that follow from the given ones and are made along with them (e.g. notes ruled out by a placed digit). */

@@ -64,6 +64,11 @@ export function labeled(label: string, highlights: Highlight[]): Highlight[] {
   return highlights.map((h) => ({ ...h, label }));
 }
 
+/** The name of the i-th place a hint tells of. */
+export function letter(i: number): string {
+  return i < 26 ? String.fromCharCode(65 + i) : `Z${i - 25}`;
+}
+
 const EDGE_LINE = 1;
 const EDGE_CROSS = 2;
 

@@ -2,7 +2,7 @@ import { Grid } from "../../core/grid.ts";
 import { compiledTechnique, type RawDeduction } from "../../core/native.ts";
 import type { BoardState, Change, ContradictionCase, Deduction, Highlight, Side, Technique, TechniqueExample, TechniqueSource } from "../../core/types.ts";
 import { HeyawakeEngine } from "../../native/tokihodoki_engine.js";
-import { cellHighlights, labeled, listed, pointTo } from "../common.ts";
+import { cellHighlights, labeled, letter, listed, pointTo } from "../common.ts";
 import { BLACK, UNKNOWN, WHITE, createHeyawakeProblem, engineOf, type HeyawakeProblem } from "./model.ts";
 
 type HeyawakeTechnique = Technique<HeyawakeProblem>;
@@ -1016,10 +1016,6 @@ const twoWays = compiled(
     };
   },
 );
-
-function letter(i: number): string {
-  return i < 26 ? String.fromCharCode(65 + i) : `Z${i - 25}`;
-}
 
 interface NamedPair {
   pair: [number, number];

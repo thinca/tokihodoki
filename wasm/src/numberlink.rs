@@ -285,7 +285,7 @@ pub const TECHNIQUE_IDS: [&str; 5] = ["numberlink.full-cell", "numberlink.one-wa
 
 const TECHNIQUES: [Technique<Numberlink>; 5] = [
     Technique { difficulty: 1, merges: true, find: full_cell },
-    Technique { difficulty: 1, merges: true, find: one_way },
+    Technique { difficulty: 1, merges: false, find: one_way },
     Technique { difficulty: 1, merges: false, find: unused },
     Technique { difficulty: 2, merges: false, find: different_numbers },
     Technique { difficulty: 2, merges: false, find: no_loop },
