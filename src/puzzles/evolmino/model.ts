@@ -66,6 +66,7 @@ export function decodeEvolmino(grid: Grid, body: string): EvolminoProblem {
         if (id < borders.length) {
           const [a, b] = borders[id];
           const [from, to] = towardsFirst ? [b, a] : [a, b];
+          if (next[from] >= 0 || prev[to] >= 0) throw new Error("枝分かれや合流のある矢印があります。");
           next[from] = to;
           prev[to] = from;
         }

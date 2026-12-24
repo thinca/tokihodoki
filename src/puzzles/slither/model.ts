@@ -6,7 +6,7 @@ export const LINE = 1;
 export const CROSS = 2;
 
 export interface SlitherProblem extends Problem {
-  /** -1: no clue, -2: "?", otherwise 0-3. */
+  /** -1: no clue, -2: "?", otherwise the number. */
   clues: number[];
 }
 

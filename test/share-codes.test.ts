@@ -52,7 +52,7 @@ const SHARED = [
   },
   {
     url: "yajilin/6/6/g21a31a11b21h3110c41b31a11a33",
-    board: "1QFhBs7fhZy1N1QZlUnpDjD",
+    board: "1JJQXGplqTQ-Gw07k25SnpDjD",
     record: "26Yes3F1_cwK4e7YVy0uYrb4-Q1hbpfzLYWNMbPTkRbIeTcsKhwq6J2FIWy9",
   },
   {

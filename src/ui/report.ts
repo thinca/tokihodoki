@@ -21,7 +21,7 @@ function issueUrl(title: string, sections: [heading: string, text: string][]): s
 
 function fittingUrl(error: string): string {
   let text = error;
-  while (encodeURIComponent(text).length > LONGEST_ERROR_IN_URL) text = text.slice(0, Math.floor(text.length * 0.9));
+  while (new URLSearchParams({ text }).toString().length > LONGEST_ERROR_IN_URL) text = text.slice(0, Math.floor(text.length * 0.9));
   return text;
 }
 

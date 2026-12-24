@@ -1,3 +1,4 @@
+import { numberAt } from "../../core/pzpr-url.ts";
 import type { Problem } from "../../core/types.ts";
 import { MasyuEngine } from "../../native/tokihodoki_engine.js";
 
@@ -16,7 +17,7 @@ export interface MasyuProblem extends Problem {
 export function decodeCircles(body: string, cellCount: number): number[] {
   const pearls = new Array<number>(cellCount).fill(NONE);
   for (let i = 0, c = 0; c < cellCount && i < body.length; i++) {
-    const v = parseInt(body[i], 27);
+    const v = numberAt(body, i, 1, 27);
     for (const w of [9, 3, 1]) {
       if (c < cellCount) pearls[c] = Math.floor(v / w) % 3;
       c++;

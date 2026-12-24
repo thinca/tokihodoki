@@ -4,9 +4,9 @@ import { HintStats } from "../core/hint-stats.ts";
 import { hintLevels, hintSteps, presentHint, type HintText, type HintView } from "../core/hint-presenter.ts";
 import { PlayHistory, type Move, type PlayRecord, type SavedProgress } from "../core/play-history.ts";
 import { TIME_PRECISIONS, decodeRecord, encodeRecord, replay, type TimePrecision } from "../core/play-record.ts";
-import { parsePzprUrl, type PzprUrl } from "../core/pzpr-url.ts";
+import { linkIn, parsePzprUrl, splitQuery, type PzprUrl } from "../core/pzpr-url.ts";
 import { TECHNIQUE_KIND_LABELS, cloneState, geometryOf, statesEqual, type BoardState, type Change, type Highlight, type Layer, type InputAction, type InputContext, type Problem, type PuzzleDefinition, type SlideStop, type Technique } from "../core/types.ts";
-import { findPuzzleByPzprId, puzzles } from "../puzzles/registry.ts";
+import { findPuzzleByPzprId, hasOtherRules, puzzles } from "../puzzles/registry.ts";
 import { sudokuQueryFromText } from "../puzzles/sudoku/text.ts";
 import { samples } from "../samples.ts";
 import { renderExample } from "./example.ts";
@@ -16,7 +16,7 @@ import { HintSearch } from "./hint-search.ts";
 import { PlayTimer, formatDuration, type SavedTime } from "./play-timer.ts";
 import { APP_VERSION, REPOSITORY_URL, bugReportUrl, hintReportUrl } from "./report.ts";
 import { STORAGE_PREFIX, forgetAllPuzzles, forgetPuzzle, markMoved, markOpened, savedKey, savedPuzzles, type SavedPuzzle } from "./saved-puzzles.ts";
-import { SvgBuilder } from "./svg.ts";
+import { SvgBuilder, dragPath } from "./svg.ts";
 
 interface Session {
   def: PuzzleDefinition<Problem>;
@@ -56,6 +56,13 @@ interface ReplayPosition {
   step: number;
   /** Whether the replay is of the player's own record rather than one in the URL. */
   own: boolean;
+}
+
+interface HintControls {
+  root: HTMLElement;
+  level: HTMLElement;
+  replay: HTMLButtonElement;
+  back: HTMLButtonElement;
 }
 
 interface ReplayControls {
@@ -138,15 +145,6 @@ const NARROW_SCREEN = window.matchMedia("(max-width: 720px)");
  */
 const BOARD_FITS_ROOM_PX = 160;
 
-/** Options go before the puzzle as "key=value&", the only form pzprjs skips over. */
-const LEADING_OPTIONS = /^(?:\w+=\w*(?:&|$))+/;
-
-function splitSearch(search: string): { options: URLSearchParams; puzzle: string } {
-  const query = search.slice(1);
-  const options = query.match(LEADING_OPTIONS)?.[0] ?? "";
-  return { options: new URLSearchParams(options), puzzle: query.slice(options.length) };
-}
-
 /**
  * Time to look for an assumption. Searched for in the worker, a hint may take long without
  * freezing the page, and where hints stop tells what they miss rather than how long they take.
@@ -176,7 +174,7 @@ interface SlideCopy {
 const SEARCH_NOTICE_DELAY_MS = 300;
 
 /** "?debug=1&<puzzle>" enables debugging features. The flag stays in the URL across puzzles. */
-const DEBUG = splitSearch(location.search).options.get("debug") === "1";
+const DEBUG = splitQuery(location.search.slice(1)).options.get("debug") === "1";
 
 /** Moves data saved under the former name of the app, so that players keep their progress. */
 function migrateStorage(): void {
@@ -248,6 +246,8 @@ function $(id: string): HTMLElement {
 export class App {
   private session: Session | null = null;
   private hint: HintSession | null = null;
+  /** Kept as the panel is filled anew below them, as a press on one of them under way would be lost with it. */
+  private readonly hintControls = this.createHintControls();
   private readonly hintSearch = new HintSearch();
   /**
    * The hint being searched for, told once it takes long enough to be noticed, with the time it has
@@ -262,24 +262,28 @@ export class App {
    * whether it is playing through its stops, and the timeout that moves it on while it does.
    */
   private slide: { key: string; at: { dr: number; dc: number }; playing: boolean; timeout: number | null } | null = null;
-  /** A gesture of a finger or the mouse on the board, until it ends, and whether it changed the board. */
-  /** `panelWas` is the cell whose panel was open when the gesture began, for a tap on it to close it. */
+  /**
+   * A gesture of a finger or the mouse on the board, until it ends, and whether it changed the board.
+   * `panelWas` is the cell whose panel was open when it began, for a tap on it to close it.
+   */
   private boardGesture: { changed: boolean; solved: boolean; panelWas: number | null } | null = null;
-  /** The hint shown when a finger last touched the board, for a pinch to bring back. */
-  private hintBeforeGesture: { hint: HintSession | null; hintApplied: boolean; notice: App["notice"] } | null = null;
+  /** The hint shown and the last move when a finger last touched the board, for a pinch to bring back. */
+  private beforeGesture: { hint: HintSession | null; hintApplied: boolean; notice: App["notice"]; lastMove: Change[] } | null = null;
   private replaying: ReplaySession | null = null;
   /** The session being advanced hint by hint for debugging, until it is stopped. */
   private advancing: Session | null = null;
   /** Pending update of the page history with the replay position, which reloading keeps. */
   private replayUrlTimeout: number | null = null;
+  /** Whether the replay has moved on since it was last kept in the page history. */
+  private replayUrlBehind = false;
   private boardResizeObserver: ResizeObserver | null = null;
   /** `board` replaces the player's board while the notice is shown. */
   private notice: { message: string; highlights: Highlight[]; success?: boolean; board?: BoardState; details?: string[] } | null = null;
   private gestureStarted = false;
   /** Whether the last hint was just applied, to offer the next one in the same place. */
   private hintApplied = false;
-  /** Until when the hint panel tells that the link to the board and the hint was copied, as it takes the place of notices. */
-  private hintCopiedUntil = 0;
+  /** What was copied while the panel shows a hint or the search for one, which take the place of notices, and until when to tell it. */
+  private copied: { told: string; until: number } | null = null;
   /**
    * The record of the hint shown last and the board it was shown on. The same board gives the same
    * hint, so showing it again, even after closing it, raises the level recorded instead.
@@ -310,7 +314,7 @@ export class App {
       if (location.hash) this.loadFromLocation("replace");
     });
     window.addEventListener("pagehide", () => {
-      if (this.replayUrlTimeout !== null) this.rememberReplay(true);
+      if (this.replayUrlBehind) this.rememberReplay(true);
     });
     migrateStorage();
     this.setupTimer();
@@ -318,18 +322,16 @@ export class App {
     this.loadFromLocation("replace");
   }
 
+  /** The first screen where the address names no puzzle, or one that does not open. */
   private loadFromLocation(historyMode: HistoryMode): void {
-    const query = splitSearch(location.search).puzzle;
-    if (query) {
-      this.load(query + location.hash, historyMode);
-    } else {
-      this.saveTime();
-      this.stopReplay();
-      this.stopAdvancing();
-      this.replaying = null;
-      this.session = null;
-      this.renderEmpty();
-    }
+    const query = splitQuery(location.search.slice(1)).puzzle;
+    if (query && this.load(query + location.hash, historyMode)) return;
+    this.saveTime();
+    this.stopReplay();
+    this.stopAdvancing();
+    this.replaying = null;
+    this.session = null;
+    this.renderEmpty();
   }
 
   private setupImport(): void {
@@ -337,20 +339,29 @@ export class App {
     const input = $("import-url") as HTMLInputElement;
     form.addEventListener("submit", (e) => {
       e.preventDefault();
-      if (this.load(input.value)) input.value = "";
+      if (!this.load(input.value)) return;
+      input.value = "";
+      // Keys pressed next are for the board.
+      input.blur();
     });
+    const isPuzzle = (text: string) => {
+      const url = parsePzprUrl(sudokuQueryFromText(text) ?? text);
+      return url !== null && findPuzzleByPzprId(url.pid) !== undefined;
+    };
     // Pasting is all there is to do with the field, so text pasted is loaded at once, telling why
     // when it does not open. Not the paste event: keyboards on phones paste from their clipboard
-    // bar as text input, without one. Text typed one character at a time may read as a puzzle
-    // before it is complete, so it waits for Enter; other text put in at once opens only as a puzzle.
+    // bar as text input, without one. Text typed may read as a puzzle before it is complete, so it
+    // waits for Enter, also where a keyboard composes words of it, telling each so far as a whole;
+    // other text put in at once opens only as a puzzle.
     input.addEventListener("input", (e) => {
       const { inputType, data } = e as InputEvent;
       const pasted = inputType === "insertFromPaste" || inputType === "insertFromDrop";
-      const bulk = pasted || inputType === "insertReplacementText" || (data?.length ?? 0) > 1;
-      const url = bulk && parsePzprUrl(sudokuQueryFromText(input.value) ?? input.value);
-      const opens = url && findPuzzleByPzprId(url.pid);
-      if (!opens && !(pasted && input.value.trim() !== "")) return;
-      if (this.load(input.value)) input.value = "";
+      const added = data ?? "";
+      if (!pasted && inputType !== "insertReplacementText" && !(inputType === "insertText" && added.length > 1)) return;
+      // What was pasted alone comes first, as text refused before may still stand beside it.
+      const text = [added, input.value].find(isPuzzle) ?? (pasted ? added || input.value : "");
+      if (text.trim() === "") return;
+      input.value = this.load(text) ? "" : text;
       input.blur();
     });
     this.setupSampleSelect($("sample-select") as HTMLSelectElement);
@@ -457,7 +468,8 @@ export class App {
       menu.style.right = align === "right" ? `${clientWidth - anchor.right}px` : "auto";
     });
     menu.addEventListener("click", (e) => {
-      if (e.target instanceof HTMLButtonElement && menu.matches(":popover-open")) menu.hidePopover();
+      // Without popovers the menu lies open in the page, and the selector is an error.
+      if (e.target instanceof HTMLButtonElement && "popover" in menu && menu.matches(":popover-open")) menu.hidePopover();
     });
   }
 
@@ -488,7 +500,9 @@ export class App {
 
   private setupKeyboard(): void {
     document.addEventListener("keydown", (e) => {
-      if (!this.session || (e.target instanceof HTMLElement && e.target.closest("input, textarea, select"))) return;
+      const focused = e.target instanceof HTMLElement ? e.target : null;
+      if (!this.session || document.querySelector("dialog[open]") || focused?.closest("input, textarea, select")) return;
+      if (e.key === " " && focused?.closest("button, summary")) return;
       if (this.replaying) {
         const delta = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
         if (delta) {
@@ -515,10 +529,12 @@ export class App {
         return;
       }
       // With Shift, e.key is the symbol on the digit key, which depends on the keyboard layout.
-      const shiftedDigit = e.shiftKey && this.session.def.input.takesNotes ? /^(?:Digit|Numpad)(\d)$/.exec(e.code)?.[1] : undefined;
-      const handled = this.withGesture(() => this.session!.def.input.key?.(this.inputContext(shiftedDigit !== undefined), shiftedDigit ?? e.key) ?? false);
-      if (handled) e.preventDefault();
-      if (handled && !this.inputContext(shiftedDigit !== undefined).notes) this.closeCellPanel();
+      const shifted = e.shiftKey && this.session.def.input.takesNotes ? (/^(?:Digit|Numpad)(\d)$/.exec(e.code)?.[1] ?? /^[a-z]$/i.exec(e.key)?.[0]) : undefined;
+      const handled = this.withGesture(() => this.session!.def.input.key?.(this.inputContext(shifted !== undefined), shifted ?? e.key) ?? false);
+      if (!handled) return;
+      e.preventDefault();
+      focused?.blur();
+      if (!this.inputContext(shifted !== undefined).notes) this.closeCellPanel();
     });
     this.setupCellPanel();
   }
@@ -543,24 +559,31 @@ export class App {
     try {
       problem = def.decode(url);
     } catch (e) {
-      alert(`問題の読み込みに失敗しました: ${e}`);
+      alert(`問題の読み込みに失敗しました: ${e instanceof Error ? e.message : e}`);
       return false;
     }
+    const own = this.restoreProgress(url, def, problem);
+    if (!own && hasOtherRules(def, url)) {
+      const told = `標準とは違うルールの${def.name}です。標準のルールだけを見るので、ヒントや答え合わせが正しくないことがあります。`;
+      if (!confirm(`${told}それでも開きますか？`)) return false;
+    }
     const svg = new SvgBuilder(problem.grid.cols, problem.grid.rows);
-    const { board: shared, record } = this.sharedData(def, problem, text);
-    const sharedHistory = shared && this.acceptShared(url, def, problem, shared.state, "共有された盤面");
-    const history = sharedHistory || this.restoreProgress(url, def, problem) || new PlayHistory(def.createState(problem));
+    const { board: shared, record } = this.sharedData(def, problem, linkIn(text));
+    const sharedHistory = shared && this.acceptShared(def, problem, own, shared.state);
+    const history = sharedHistory || own || new PlayHistory(def.createState(problem));
     const solved = def.check(problem, history.state).solved;
+    this.saveTime();
     const timer = new PlayTimer(this.restoreTime(url));
     history.clock = () => timer.elapsedMs(performance.now());
     if (solved) timer.finish(performance.now());
-    this.saveTime();
+    else timer.reopen();
     this.stopAdvancing();
     this.cancelHintSearch();
     this.session = { def, problem, url, history, cursor: null, svg, solved, lastMove: sharedHistory ? shared.lastMove : lastMoveOf(history), timer };
     markOpened(url.query);
     this.updateTimer();
     this.hint = null;
+    this.hintApplied = false;
     this.notice = null;
     if (historyMode === "replace" || (historyMode === "push" && location.search === pageSearch(url.query))) {
       window.history.replaceState(null, "", pageSearch(url.query));
@@ -568,7 +591,7 @@ export class App {
       window.history.pushState(null, "", pageSearch(url.query));
     }
     if (location.hash) window.history.replaceState(null, "", pageSearch(url.query));
-    if (shared) this.saveProgress();
+    if (sharedHistory && sharedHistory !== own) this.saveProgress();
     this.stopReplay();
     this.replaying = null;
     this.setupBoard(svg);
@@ -600,20 +623,20 @@ export class App {
     return {};
   }
 
-  /** A history starting from the shared board, unless the player keeps their own board instead. */
-  private acceptShared(url: PzprUrl, def: PuzzleDefinition<Problem>, problem: Problem, shared: BoardState, what: string): PlayHistory | null {
-    const own = this.restoreProgress(url, def, problem)?.state;
-    const untouched = !own || statesEqual(own, def.createState(problem)) || statesEqual(own, shared);
-    if (!untouched && !confirm(`${what}を開きます。この問題を解いている途中の盤面は、${what}に置き換わります。よろしいですか？`)) return null;
+  /** The history the shared board goes on with: the player's own where it led to the same board. Null where the player keeps another board of their own instead. */
+  private acceptShared(def: PuzzleDefinition<Problem>, problem: Problem, own: PlayHistory | null, shared: BoardState): PlayHistory | null {
+    if (own && statesEqual(own.state, shared)) return own;
+    const untouched = !own || statesEqual(own.state, def.createState(problem));
+    if (!untouched && !confirm("共有された盤面を開きます。この問題を解いている途中の盤面は、共有された盤面に置き換わります。よろしいですか？")) return null;
     return new PlayHistory(shared);
   }
 
-  private async copyLink(link: string, done: string): Promise<void> {
+  private async copyLink(link: string, what: string): Promise<void> {
     try {
       await navigator.clipboard.writeText(link);
-      this.notice = { message: done, highlights: [] };
+      this.notice = { message: `${what} をコピーしました。`, highlights: [] };
     } catch {
-      prompt(`${done.replace("をコピーしました。", "")}です。コピーしてください。`, link);
+      prompt(`${what} です。コピーしてください。`, link);
     }
     this.render();
   }
@@ -621,8 +644,10 @@ export class App {
   /** Opens the hint shared with the board at the level and step it was shown at. */
   private openSharedHint(session: Session, shared: SharedHint): void {
     this.reopeningHint = session;
-    void this.searchHint(session).then((hint) => {
+    const search = this.searchHint(session).finally(() => {
       if (this.reopeningHint === session) this.reopeningHint = null;
+    });
+    void search.then((hint) => {
       if (!hint || this.session !== session) return;
       const level = Math.min(shared.level, hintLevels(hint));
       const steps = hintSteps(hint, level);
@@ -677,15 +702,15 @@ export class App {
       const chosen = new FormData($("share-record-form") as HTMLFormElement).get("share-precision");
       const option = options.find((o) => o.precision === chosen)!;
       dialog.close();
-      this.hint = null;
-      void this.copyLink(option.link, "手順を再生する URL をコピーしました。");
+      this.dropHint();
+      void this.copyLink(option.link, "手順を再生する URL");
     };
     dialog.showModal();
   }
 
   private startReplay(record: PlayRecord, precision: TimePrecision, code: string | null, step = 0): void {
     this.stopReplay();
-    this.hint = null;
+    this.dropHint();
     this.notice = null;
     this.replaying = { record, precision, code, step: 0, board: replay(this.session!.def, this.session!.problem, record, 0), speed: 1, skipPauses: true, timeout: null };
     this.seekReplay(step);
@@ -711,22 +736,25 @@ export class App {
   /**
    * Keeps the replay in the page history, so that reloading resumes it: a shared record stays in the
    * URL, and the position in the state of the page. Browsers limit how often the history may change,
-   * so changes while playing are put together.
+   * so changes soon after one are put together.
    */
   private rememberReplay(now = false): void {
-    if (this.replayUrlTimeout !== null && !now) return;
+    if (this.replayUrlTimeout !== null && !now) {
+      this.replayUrlBehind = true;
+      return;
+    }
     if (this.replayUrlTimeout !== null) clearTimeout(this.replayUrlTimeout);
-    const write = () => {
+    this.replayUrlTimeout = window.setTimeout(() => {
       this.replayUrlTimeout = null;
-      const session = this.session;
-      const replaying = this.replaying;
-      if (!session) return;
-      const search = pageSearch(session.url.query);
-      if (!replaying) window.history.replaceState(null, "", search);
-      else window.history.replaceState({ step: replaying.step, own: replaying.code === null } satisfies ReplayPosition, "", replaying.code ? `${search}#${replaying.code}` : search);
-    };
-    if (now) write();
-    else this.replayUrlTimeout = window.setTimeout(write, 500);
+      if (this.replayUrlBehind) this.rememberReplay();
+    }, 500);
+    this.replayUrlBehind = false;
+    const session = this.session;
+    const replaying = this.replaying;
+    if (!session) return;
+    const search = pageSearch(session.url.query);
+    if (!replaying) window.history.replaceState(null, "", search);
+    else window.history.replaceState({ step: replaying.step, own: replaying.code === null } satisfies ReplayPosition, "", replaying.code ? `${search}#${replaying.code}` : search);
   }
 
   private togglePlay(): void {
@@ -770,6 +798,7 @@ export class App {
     this.stopReplay();
     this.replaying = null;
     this.rememberReplay(true);
+    if (this.session) this.reopenHint(this.session);
     this.render();
     this.renderTimer();
   }
@@ -784,6 +813,8 @@ export class App {
     if (!untouched && !confirm("この盤面から解きます。この問題を解いている途中の盤面は、再生している盤面に置き換わります。よろしいですか？")) return;
     const board = replaying.board;
     board.clock = () => session.timer.elapsedMs(performance.now());
+    // Another player's moves may be later than the time played here, which the moves to come are given.
+    for (const move of board.record.moves) move.time = Math.min(move.time, board.clock());
     session.history = board;
     this.closeReplay();
     this.onHistoryMoved();
@@ -793,20 +824,20 @@ export class App {
   private async shareBoard(): Promise<void> {
     const session = this.session;
     if (!session) return;
-    const hint = this.hint;
     const link = this.shareLink(this.boardCode(session));
-    if (!hint) {
-      await this.copyLink(link, "今の盤面を開く URL をコピーしました。");
+    const what = this.hint ? "盤面とこのヒントを開く URL" : "今の盤面を開く URL";
+    if (!this.hint && !this.searching) {
+      await this.copyLink(link, what);
       return;
     }
     try {
       await navigator.clipboard.writeText(link);
       const shownMs = 2500;
-      this.hintCopiedUntil = performance.now() + shownMs;
+      this.copied = { told: `${what} をコピーしました。`, until: performance.now() + shownMs };
       this.render();
       window.setTimeout(() => this.render(), shownMs);
     } catch {
-      prompt("盤面とこのヒントを開く URL です。コピーしてください。", link);
+      prompt(`${what} です。コピーしてください。`, link);
     }
   }
 
@@ -826,6 +857,7 @@ export class App {
         return state?.cells?.length === initial.cells.length && state?.edges?.length === initial.edges.length && state?.notes?.length === initial.notes.length;
       };
       if (!fits(progress.state) || !Array.isArray(progress.trials) || !progress.trials.every((t) => fits(t.base))) return null;
+      if (!fits(progress.record?.origin) || !Array.isArray(progress.record?.moves)) progress.record = undefined;
       return PlayHistory.restore(progress);
     } catch {
       return null;
@@ -905,7 +937,8 @@ export class App {
       const { record, step, precision, waiting } = replaying;
       node.hidden = precision === "none";
       // While waiting for the next move, the time runs on towards it, faster over a shortened pause.
-      const time = waiting ? waiting.from + (waiting.to - waiting.from) * Math.min(1, (performance.now() - waiting.since) / waiting.duration) : (record.moves[step - 1]?.time ?? 0);
+      const waited = waiting && waiting.duration > 0 ? Math.min(1, (performance.now() - waiting.since) / waiting.duration) : 1;
+      const time = waiting ? waiting.from + (waiting.to - waiting.from) * waited : (record.moves[step - 1]?.time ?? 0);
       node.textContent = `経過時間 ${formatDuration(time)} / ${formatDuration(record.moves.at(-1)?.time ?? 0)}`;
       node.classList.remove("finished");
       return;
@@ -942,11 +975,40 @@ export class App {
     this.boardZoom = zoom;
     this.revealed = null;
     zoom.reset();
+    // A gesture under way on the board before has no end on this one.
+    this.boardGesture = null;
+    this.gestureStarted = false;
     let activePointer: number | null = null;
+    /** Where the active pointer was seen last, in client coordinates. */
+    let seenAt: Point = { x: 0, y: 0 };
     const touches = new Map<number, Point>();
     // Set while two fingers pinch, until all are lifted, so that the last one does not draw.
     let pinching = false;
+    /** Ends the gesture of the active pointer, keeping what it entered. */
+    const finish = () => {
+      activePointer = null;
+      this.session!.def.input.pointerUp?.(this.inputContext());
+      this.endGesture();
+      const gesture = this.boardGesture;
+      this.boardGesture = null;
+      if (gesture?.changed) {
+        this.closeHint(gesture.solved);
+        this.render();
+      }
+      return gesture;
+    };
+    /** Notices a finger or button lifted, and whether it was entering something. */
+    const lifted = (e: PointerEvent): boolean => {
+      touches.delete(e.pointerId);
+      if (pinching) {
+        if (touches.size === 0) pinching = false;
+        return false;
+      }
+      return this.session !== null && e.pointerId === activePointer;
+    };
     root.addEventListener("pointerdown", (e) => {
+      // The same pointer pressed again, or the first finger of new touches, tells of a lift gone unnoticed.
+      if (activePointer !== null && this.session && (e.pointerId === activePointer || (e.isPrimary && touches.has(activePointer)))) finish();
       if (e.pointerType === "touch") {
         // A finger whose lift went unnoticed would turn later single touches into pinches; the
         // first finger of new touches tells that none is left.
@@ -970,17 +1032,20 @@ export class App {
         }
         if (pinching || touches.size > 1) return;
       }
+      if (e.pointerType === "mouse" && e.button !== 0 && e.button !== 2) return;
       if (!this.session || activePointer !== null || this.replaying || this.notice?.board) return;
-      this.hintBeforeGesture = { hint: this.hint, hintApplied: this.hintApplied, notice: this.notice };
-      this.boardGesture = { changed: false, solved: false, panelWas: this.cellPanel };
       const view = this.currentHintView();
       if (view?.hypotheticalState && !view.previewsChanges) return;
+      this.beforeGesture = { hint: this.hint, hintApplied: this.hintApplied, notice: this.notice, lastMove: this.session.lastMove };
+      this.boardGesture = { changed: false, solved: false, panelWas: this.cellPanel };
       // Entering something on the board instead of applying the hint closes its preview.
       if (view?.previewsChanges) {
         this.hint = null;
         this.render();
       }
       e.preventDefault();
+      // The focus stays where it was then, so a button or field used before would get the next keys.
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       activePointer = e.pointerId;
       try {
         root.setPointerCapture(e.pointerId);
@@ -988,8 +1053,8 @@ export class App {
         // Capture only keeps the drag going outside the board; input works without it.
       }
       this.gestureStarted = false;
-      const { x, y } = svg.toBoard(e.clientX, e.clientY);
-      this.session.def.input.pointerDown(this.inputContext(), { x, y, action: this.pointerAction(e.button === 2) });
+      seenAt = { x: e.clientX, y: e.clientY };
+      this.session.def.input.pointerDown(this.inputContext(), { ...svg.toBoard(e.clientX, e.clientY), action: this.pointerAction(e.button === 2) });
     });
     root.addEventListener("pointermove", (e) => {
       if (touches.has(e.pointerId)) {
@@ -1001,32 +1066,25 @@ export class App {
         }
       }
       if (!this.session || e.pointerId !== activePointer) return;
-      const { x, y } = svg.toBoard(e.clientX, e.clientY);
-      this.session.def.input.pointerMove?.(this.inputContext(), { x, y, action: this.pointerAction(e.buttons === 2) });
+      const passed = [...(e.getCoalescedEvents?.() ?? []), e].map(({ clientX, clientY }) => ({ x: clientX, y: clientY }));
+      const path = dragPath([seenAt, ...passed].map(({ x, y }) => svg.toBoard(x, y)));
+      seenAt = passed.at(-1)!;
+      const action = this.pointerAction(e.buttons === 2);
+      for (const point of path) this.session.def.input.pointerMove?.(this.inputContext(), { ...point, action });
     });
-    const end = (e: PointerEvent) => {
-      touches.delete(e.pointerId);
-      if (pinching) {
-        if (touches.size === 0) pinching = false;
-        return;
-      }
-      if (!this.session || e.pointerId !== activePointer) return;
-      activePointer = null;
+    root.addEventListener("pointerup", (e) => {
+      if (!lifted(e)) return;
       if (root.hasPointerCapture(e.pointerId)) root.releasePointerCapture(e.pointerId);
-      this.session.def.input.pointerUp?.(this.inputContext());
-      this.endGesture();
-      const gesture = this.boardGesture;
-      this.boardGesture = null;
-      if (gesture?.changed) {
-        this.closeHint(gesture.solved);
-        this.render();
-      }
-      if (e.type !== "pointerup") return;
-      if (gesture && gesture.panelWas !== null && gesture.panelWas === this.session.cursor) this.closeCellPanel();
+      const gesture = finish();
+      if (gesture && gesture.panelWas !== null && gesture.panelWas === this.session!.cursor) this.closeCellPanel();
       else this.openCellPanel();
-    };
-    root.addEventListener("pointerup", end);
-    root.addEventListener("pointercancel", end);
+    });
+    // The system took the finger over, as for a swipe from the edge of the screen.
+    root.addEventListener("pointercancel", (e) => {
+      if (!lifted(e)) return;
+      this.cancelGesture(activePointer);
+      activePointer = null;
+    });
     root.addEventListener("lostpointercapture", (e) => {
       if (!touches.has(e.pointerId)) return;
       touches.delete(e.pointerId);
@@ -1034,19 +1092,19 @@ export class App {
     });
   }
 
-  /** Takes back what a finger entered before a second one turned the gesture into a pinch. */
+  /** Takes back what a finger entered before the gesture turned out to be another one, as a pinch when a second finger comes. */
   private cancelGesture(pointer: number | null): void {
     const session = this.session;
     // The finger keeps its capture, as it goes on pinching.
     if (!session || pointer === null) return;
     session.def.input.pointerUp?.(this.inputContext());
-    if (this.gestureStarted && session.history.undo()) this.onHistoryMoved();
+    if (this.gestureStarted && session.history.takeBack()) this.onHistoryMoved();
     this.gestureStarted = false;
     this.boardGesture = null;
     // Touching the board closed a preview of the hint; a pinch is only looking closer.
-    const before = this.hintBeforeGesture;
+    const before = this.beforeGesture;
     if (before) {
-      ({ hint: this.hint, hintApplied: this.hintApplied, notice: this.notice } = before);
+      ({ hint: this.hint, hintApplied: this.hintApplied, notice: this.notice, lastMove: session.lastMove } = before);
       this.render();
     }
   }
@@ -1061,7 +1119,8 @@ export class App {
   }
 
   private endGesture(): void {
-    const merged = this.gestureStarted && this.session?.history.endGesture();
+    const session = this.session;
+    const merged = this.gestureStarted && session?.history.endGesture((state, changes) => session.def.impliedChanges?.(session.problem, state, changes) ?? []);
     this.gestureStarted = false;
     if (!merged) return;
     this.saveProgress();
@@ -1088,7 +1147,7 @@ export class App {
     const session = this.session!;
     const { def, problem, history } = session;
     if (this.locked) return;
-    const editable = changes.filter((ch) => def.isEditable(problem, ch.layer, ch.index));
+    const editable = changes.filter((ch) => def.isEditable(problem, ch.layer, ch.index) && history.state[ch.layer][ch.index] !== ch.value);
     const implied = def.impliedChanges?.(problem, history.state, editable) ?? [];
     if (!history.apply(editable, !this.gestureStarted, implied)) return;
     const moves = editable.filter((ch) => ch.layer !== "notes");
@@ -1103,6 +1162,10 @@ export class App {
     session.solved = session.def.check(session.problem, session.history.state).solved;
     const justSolved = session.solved && !wasSolved;
     if (justSolved) session.timer.finish(performance.now());
+    if (!session.solved && session.timer.finished) {
+      session.timer.reopen();
+      this.updateTimer();
+    }
     // A gesture on the board may still turn into a pinch, which takes its changes back, so the
     // hint closes once the gesture ends with them; closing at once would flicker.
     if (this.boardGesture) {
@@ -1119,24 +1182,23 @@ export class App {
 
   /** Puts the hint away after the board changed. */
   private closeHint(solved: boolean): void {
-    this.cancelHintSearch();
-    this.hint = null;
+    this.dropHint();
     this.hintApplied = false;
     this.notice = solved ? this.solvedNotice() : null;
   }
 
   private undo(): void {
-    if (this.locked) return;
+    if (this.locked || this.boardGesture) return;
     if (this.session?.history.undo()) this.onHistoryMoved();
   }
 
   private redo(): void {
-    if (this.locked) return;
+    if (this.locked || this.boardGesture) return;
     if (this.session?.history.redo()) this.onHistoryMoved();
   }
 
   private trialAction(action: (history: PlayHistory) => void): void {
-    if (!this.session || this.locked) return;
+    if (!this.session || this.locked || this.boardGesture) return;
     action(this.session.history);
     this.onHistoryMoved();
   }
@@ -1147,7 +1209,10 @@ export class App {
   }
 
   private onHistoryMoved(): void {
-    this.session!.lastMove = [];
+    const session = this.session!;
+    session.lastMove = [];
+    // Moves come back with later times when 最初から is undone, or with a replay taken over.
+    session.timer.catchUp(session.history.record.moves.reduce((latest, { time }) => Math.max(latest, time), 0), performance.now());
     this.onStateChanged();
   }
 
@@ -1166,7 +1231,7 @@ export class App {
     const session = this.session;
     if (!session) return;
     const result = session.def.check(session.problem, session.history.state);
-    this.hint = null;
+    this.dropHint();
     this.notice = result.solved
       ? this.solvedNotice()
       : { message: result.errors[0].message, highlights: result.errors[0].highlights };
@@ -1191,7 +1256,7 @@ export class App {
   private checkMistakes(): void {
     const session = this.session;
     if (!session) return;
-    this.hint = null;
+    this.dropHint();
     this.withBusy(() => {
       const solution = this.solution();
       if ("reason" in solution) {
@@ -1209,7 +1274,7 @@ export class App {
 
   private showAnswer(): void {
     if (!this.session) return;
-    this.hint = null;
+    this.dropHint();
     this.withBusy(() => {
       const solution = this.solution();
       this.notice =
@@ -1225,8 +1290,8 @@ export class App {
   private advanceByHints(): void {
     const session = this.session;
     if (!session) return;
+    this.dropHint();
     this.advancing = session;
-    this.hint = null;
     let count = 0;
     const stats = HintStats.of(session.def);
     const finish = (message: string) => {
@@ -1341,6 +1406,12 @@ export class App {
   private cancelHintSearch(): void {
     this.hintSearch.cancel();
     this.endSearch();
+  }
+
+  /** Puts the hint away for what is told in its place, the one searched for included. */
+  private dropHint(): void {
+    this.cancelHintSearch();
+    this.hint = null;
   }
 
   private endSearch(): void {
@@ -1521,9 +1592,10 @@ export class App {
     $("btn-notes").hidden = true;
     $("input-mode").hidden = true;
     $("hint-panel").classList.remove("visible");
-    document.body.classList.remove("panel-open", "solved", "trial");
+    document.body.classList.remove("panel-open", "solved", "trial", "replaying");
     document.body.classList.add("empty");
     document.title = APP_NAME;
+    this.renderCellPanel();
   }
 
   /**
@@ -1688,8 +1760,9 @@ export class App {
     ($("btn-reset") as HTMLButtonElement).disabled = history.trialDepth > 0;
     this.renderTrialControls(history);
     const action = this.hintAction(view);
-    ($("btn-hint") as HTMLButtonElement).textContent = action.label;
-    ($("btn-hint") as HTMLButtonElement).disabled = !action.run;
+    $("btn-hint").textContent = action.label;
+    // Disabled, it would lose the focus during the search, and the next press of a key would go to the board.
+    $("btn-hint").setAttribute("aria-disabled", String(!action.run));
     for (const details of document.querySelectorAll<HTMLDetailsElement>("#techniques details")) {
       details.classList.toggle("active", view?.techniqueIds.includes(details.dataset.technique!) ?? false);
     }
@@ -1822,7 +1895,6 @@ export class App {
     this.render();
   }
 
-  /** `previewed` are changes drawn on the board before they are applied, lighter than the rest. */
   private sameView(a: HintView, b: HintView | null): boolean {
     return b !== null && JSON.stringify([a.title, a.paragraphs]) === JSON.stringify([b.title, b.paragraphs]) && a.steps?.current === b.steps?.current;
   }
@@ -1844,6 +1916,7 @@ export class App {
     });
   }
 
+  /** `previewed` are changes drawn on the board before they are applied, lighter than the rest. */
   private drawBoard(session: Session, history: PlayHistory, state: BoardState, highlights: Highlight[], hypothetical: boolean, previewed: Change[] = [], slide?: SlideCopy): void {
     const { svg, def, problem } = session;
     const geometry = geometryOf(def, problem);
@@ -1911,24 +1984,29 @@ export class App {
     return { label: "もっとヒント", run: null };
   }
 
+  /** A technique opened keeps the focus, though the text naming it is made anew. */
   private renderHintPanel(view: HintView | null): void {
     const panel = $("hint-panel");
+    const pressed = panel.contains(document.activeElement) ? document.activeElement!.textContent : null;
+    this.fillHintPanel(panel, view);
+    if (pressed !== null) [...panel.querySelectorAll("button")].find((button) => button.textContent === pressed)?.focus({ preventScroll: true });
+  }
+
+  private fillHintPanel(panel: HTMLElement, view: HintView | null): void {
     const searchedMs = this.searching ? performance.now() - this.searching.startedAt : 0;
     if (this.searching && !this.advancing && searchedMs >= SEARCH_NOTICE_DELAY_MS) {
       const seconds = Math.floor(searchedMs / 1000);
-      panel.replaceChildren(this.hintControls("ヒント"), el("p", { class: "searching" }, seconds > 0 ? `ヒントを探しています（${seconds} 秒）` : "ヒントを探しています"));
-      panel.classList.add("visible", "showing-hint");
+      const searching = el("p", { class: "searching" }, seconds > 0 ? `ヒントを探しています（${seconds} 秒）` : "ヒントを探しています");
+      this.showBelowControls(panel, "ヒント", [this.copiedNotice(), searching]);
       return;
     }
     if (!view && !this.notice && this.hintApplied) {
-      panel.replaceChildren(this.hintControls("ヒント"), el("p", {}, "盤面に反映しました。"));
-      panel.classList.add("visible", "showing-hint");
+      this.showBelowControls(panel, "ヒント", [el("p", {}, "盤面に反映しました。")]);
       return;
     }
     const answer = this.notice?.board;
     if (!view && answer) {
-      panel.replaceChildren(this.hintControls("答え"), el("p", {}, this.notice!.message));
-      panel.classList.add("visible", "showing-hint");
+      this.showBelowControls(panel, "答え", [el("p", {}, this.notice!.message)]);
       return;
     }
     if (!view) {
@@ -1941,16 +2019,7 @@ export class App {
     const hint = this.hint!;
     const levels = hintLevels(hint.hint);
     const { steps } = view;
-    // Going forward is the hint button's; going back, the other way through the same steps, is here.
-    const back = el("button", { type: "button" }, "◀ 戻る") as HTMLButtonElement;
-    back.disabled = hint.level === 1;
-    back.addEventListener("click", () => this.previousHint());
-    // Beside the way back, not below it with the count: on a narrow screen a row more would push the end of the text out of the panel.
-    const replay = el("button", { type: "button", class: "slide-replay", title: "もう一度再生します", "aria-label": "もう一度再生" }, "↻ 再生") as HTMLButtonElement;
-    replay.addEventListener("click", () => this.replaySlide());
-    const plays = view.slide && view.slide.opens < view.slide.ends && !REDUCED_MOTION.matches;
-    const controls = this.hintControls(levels > 1 ? `ヒント ${hint.level} / ${levels}` : "ヒント", back, plays ? replay : undefined);
-    const copied = performance.now() < this.hintCopiedUntil ? [el("p", { class: "notice" }, "盤面とこのヒントを開く URL をコピーしました。")] : [];
+    const plays = view.slide !== undefined && view.slide.opens < view.slide.ends && !REDUCED_MOTION.matches;
     const lead = steps ? (view.lead ?? 0) : view.paragraphs.length;
     const counted = steps
       ? [
@@ -1959,8 +2028,25 @@ export class App {
         ]
       : [];
     const paragraphs = (ps: HintText[]) => ps.flatMap((p) => this.hintText("p", p));
-    panel.replaceChildren(controls, ...copied, ...this.hintText("h3", view.title), ...paragraphs(view.paragraphs.slice(0, lead)), ...counted, ...paragraphs(view.paragraphs.slice(lead)), this.hintReport(view, levels));
+    const content = [this.copiedNotice(), ...this.hintText("h3", view.title), ...paragraphs(view.paragraphs.slice(0, lead)), ...counted, ...paragraphs(view.paragraphs.slice(lead)), this.hintReport(view, levels)];
+    this.showBelowControls(panel, levels > 1 ? `ヒント ${hint.level} / ${levels}` : "ヒント", content, { first: hint.level === 1, plays });
+  }
+
+  /** The way back is shown with a hint only, and the button playing its slide again where it plays one. */
+  private showBelowControls(panel: HTMLElement, level: string, content: HTMLElement[], hint?: { first: boolean; plays: boolean }): void {
+    const { root, back, replay } = this.hintControls;
+    this.hintControls.level.textContent = level;
+    back.hidden = !hint;
+    back.setAttribute("aria-disabled", String(hint?.first ?? false));
+    replay.hidden = !hint?.plays;
+    if (root.parentNode !== panel) panel.replaceChildren(root);
+    while (root.nextSibling) root.nextSibling.remove();
+    panel.append(...content);
     panel.classList.add("visible", "showing-hint");
+  }
+
+  private copiedNotice(): HTMLElement {
+    return el("p", { class: "notice" }, this.copied && performance.now() < this.copied.until ? this.copied.told : "");
   }
 
   private hintReport(view: HintView, levels: number): HTMLElement {
@@ -2007,16 +2093,22 @@ export class App {
   }
 
   /** Controls come first, so that they stay in place while stepping through. */
-  private hintControls(level: string, back?: HTMLButtonElement, replay?: HTMLButtonElement): HTMLElement {
+  private createHintControls(): HintControls {
+    // Going forward is the hint button's; going back, the other way through the same steps, is here.
+    const back = el("button", { type: "button" }, "◀ 戻る") as HTMLButtonElement;
+    back.addEventListener("click", () => this.previousHint());
+    // Beside the way back, not below it with the count: on a narrow screen a row more would push the end of the text out of the panel.
+    const replay = el("button", { type: "button", class: "slide-replay", title: "もう一度再生します", "aria-label": "もう一度再生" }, "↻ 再生") as HTMLButtonElement;
+    replay.addEventListener("click", () => this.replaySlide());
     const close = el("button", { type: "button" }, "閉じる");
     close.addEventListener("click", () => {
-      this.cancelHintSearch();
-      this.hint = null;
+      this.dropHint();
       this.hintApplied = false;
       this.notice = null;
       this.render();
     });
-    return el("div", { class: "hint-controls" }, el("div", { class: "hint-level" }, level), el("div", { class: "hint-actions" }, ...(replay ? [replay] : []), ...(back ? [back] : []), close));
+    const level = el("div", { class: "hint-level" });
+    return { root: el("div", { class: "hint-controls" }, level, el("div", { class: "hint-actions" }, replay, back, close)), level, replay, back };
   }
 
   private applyHint(changes: Change[]): void {
@@ -2029,8 +2121,8 @@ export class App {
   private previousHint(): void {
     const hint = this.hint;
     if (!hint) return;
-    const steps = hintSteps(hint.hint, hint.level) > 0 ? hint.step : undefined;
-    if (steps !== undefined && steps > 0) {
+    const steps = hintSteps(hint.hint, hint.level);
+    if (steps > 0 && hint.step !== 0) {
       this.stepHint(-1);
       return;
     }

@@ -20,15 +20,18 @@ const RECORD = "2";
 /** Written by their place here, so new ones go to the end. */
 const KINDS: Move["kind"][] = ["changes", "trial", "accept", "reject", "hint"];
 
+/** Makes a change with what it implies, starting a move or going on with the last one. Returns whether it changed anything. */
+function change<P extends Problem>(def: PuzzleDefinition<P>, problem: P, history: PlayHistory, ch: Change, starts: boolean): boolean {
+  return history.apply([ch], starts, def.impliedChanges?.(problem, history.state, [ch]) ?? []);
+}
+
 /**
  * Plays a move as the player made it: changes one by one, as a gesture may change an element more
  * than once. Returns whether every part of it did something.
  */
 function play<P extends Problem>(def: PuzzleDefinition<P>, problem: P, history: PlayHistory, move: Move): boolean {
   history.clock = () => move.time;
-  if (move.kind === "changes") {
-    return move.changes.every((ch, i) => history.apply([ch], i === 0, def.impliedChanges?.(problem, history.state, [ch]) ?? []));
-  }
+  if (move.kind === "changes") return move.changes.every((ch, i) => change(def, problem, history, ch, i === 0));
   if (move.kind === "hint") {
     history.showHint(move.level, move.levels);
     return true;
@@ -189,6 +192,11 @@ export function decodeRecord<P extends Problem>(def: PuzzleDefinition<P>, proble
       if (!precision) return null;
       const maxRough = precision === "rough" ? Number(r.take(ROUGH_SECONDS.length)) + 1 : 0;
       const gapBits = precision !== "rough" && precision !== "none" ? r.takeUint() : 0;
+      // Played while they are read, leaving out the changes that do nothing, as they may have done
+      // something when other changes were implied. Digits past the end of the text read as 0, so
+      // that a short text can claim such changes without end; every real one takes a character.
+      const history = new PlayHistory(structuredClone(origin));
+      let idle = 0;
       let time = 0;
       let position = 0;
       for (let m = 0; m < count; m++) {
@@ -196,36 +204,32 @@ export function decodeRecord<P extends Problem>(def: PuzzleDefinition<P>, proble
         if (!kind) return null;
         if (precision === "rough") time += ROUGH_SECONDS[Number(r.take(maxRough))] * 1000;
         else if (precision !== "none") time += r.takeUint(gapBits) * UNIT_MS[precision];
-        if (kind === "hint") {
-          const levels = r.takeUint();
-          if (levels === 0) return null;
-          moves.push({ kind, time, level: Number(r.take(levels)) + 1, levels });
+        if (kind === "changes") {
+          const changes: Change[] = [];
+          const n = Number(r.take(maxChanges)) + 1;
+          for (let c = 0; c < n; c++) {
+            position = byStep ? position + unzigzag(r.takeUint(stepBits)) : Number(r.take(elements.length));
+            const element = elements[position];
+            if (!element) return null;
+            const ch = { ...element, value: Number(r.take(radixOf.get(element.layer)!)) };
+            if (change(def, problem, history, ch, changes.length === 0)) changes.push(ch);
+            else if (++idle > text.length) return null;
+          }
+          if (changes.length > 0) moves.push({ kind, time, changes });
           continue;
         }
-        if (kind !== "changes") {
-          moves.push({ kind, time });
-          continue;
-        }
-        const changes: Change[] = [];
-        const n = Number(r.take(maxChanges)) + 1;
-        for (let c = 0; c < n; c++) {
-          position = byStep ? position + unzigzag(r.takeUint(stepBits)) : Number(r.take(elements.length));
-          const element = elements[position];
-          if (!element) return null;
-          changes.push({ ...element, value: Number(r.take(radixOf.get(element.layer)!)) });
-        }
-        moves.push({ kind, time, changes });
+        const move: Move = kind === "hint" ? hintRead(r, time) : { kind, time };
+        if (!play(def, problem, history, move)) return null;
+        moves.push(move);
       }
     }
-    if (!r.done) return null;
-    const record = { origin, moves };
-    return playable(def, problem, record) ? { record, precision } : null;
+    return r.done ? { record: { origin, moves }, precision } : null;
   } catch {
     return null;
   }
 }
 
-function playable<P extends Problem>(def: PuzzleDefinition<P>, problem: P, record: PlayRecord): boolean {
-  const history = new PlayHistory(structuredClone(record.origin));
-  return record.moves.every((move) => play(def, problem, history, move));
+function hintRead(r: Reader, time: number): Move {
+  const levels = r.takeUint();
+  return { kind: "hint", time, level: Number(r.take(levels)) + 1, levels };
 }

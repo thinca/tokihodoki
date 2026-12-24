@@ -44,8 +44,9 @@ function check(problem: ShikakuProblem, state: BoardState): CheckResult {
 function describeAssumption(problem: ShikakuProblem, state: BoardState, assumption: Change): { message: string; highlights: Highlight[] } | null {
   const [found, clue, ways] = engineOf(problem).candidateInfo(...boardOf(state), assumption.index);
   if (!found || ways > FEW_WAYS) return null;
+  const size = problem.clues[clue];
   return {
-    message: `仮 は A の ${problem.clues[clue]} の長方形が届く辺で、A の長方形の作り方は ${ways} 通りしかありません。作り方の少ない数字のまわりは、仮定を試しやすい場所です。`,
+    message: `仮 は A の${size < 0 ? "数字" : ` ${size} `}の長方形が届く辺で、A の長方形の作り方は ${ways} 通りしかありません。作り方の少ない数字のまわりは、仮定を試しやすい場所です。`,
     highlights: labeled("A", cellHighlights([clue], "reason")),
   };
 }
@@ -78,6 +79,7 @@ export const shikaku: PuzzleDefinition<ShikakuProblem> = {
   },
 
   techniques: shikakuTechniques,
+  reasonsNameCells: true,
   isKeyChange: (change) => change.layer === "edges" && change.value === BORDER,
   findContradiction,
   check,

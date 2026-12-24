@@ -182,7 +182,7 @@ function drawShadedMargins(svg: SvgBuilder, problem: HeyawakeProblem, state: Boa
 export const heyawake: PuzzleDefinition<HeyawakeProblem> = {
   id: "heyawake",
   name: "へやわけ",
-  pzprIds: ["heyawake"],
+  pzprIds: ["heyawake", "heyawacky"],
   rulesUrl: "https://www.nikoli.co.jp/ja/puzzles/heyawake/",
   inputHelp: ["白マスは薄い緑で表示されます。", "ドラッグすると、最初のマスと同じものを続けて塗れます。"],
 

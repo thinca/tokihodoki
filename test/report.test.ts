@@ -24,7 +24,7 @@ describe("a report", () => {
   });
 
   it("keeps its address short enough for GitHub however long the error is", () => {
-    for (const line of ["at step (https://example.com/a.js:1:2)\n", "読み込めませんでした。"]) {
+    for (const line of ["at step (https://example.com/a.js:1:2)\n", "読み込めませんでした。", "𠮷", " 𠮷"]) {
       expect(bugReportUrl(BOARD, "Browser/1", line.repeat(500)).length).toBeLessThan(8000);
     }
   });

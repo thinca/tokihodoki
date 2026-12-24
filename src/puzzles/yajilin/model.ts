@@ -1,4 +1,5 @@
 import type { Grid } from "../../core/grid.ts";
+import { numberAt } from "../../core/pzpr-url.ts";
 import type { Problem } from "../../core/types.ts";
 import { YajilinEngine } from "../../native/tokihodoki_engine.js";
 import { DOWN, LEFT, RIGHT, UP, stepFrom } from "../center-lines.ts";
@@ -41,14 +42,13 @@ export function decodeArrowNumbers(body: string, cellCount: number): (Clue | nul
     const ch = body[i];
     if (ch === "+") clues[c] = { direction: -1, count: -2 };
     else if (ch >= "0" && ch <= "4") {
-      const next = body[i + 1];
-      clues[c] = { direction: FROM_PZPR[parseInt(ch, 16)], count: next === "." ? -1 : parseInt(next, 16) };
+      clues[c] = { direction: FROM_PZPR[parseInt(ch, 16)], count: body[i + 1] === "." ? -1 : numberAt(body, i + 1, 1) };
       i++;
     } else if (ch >= "5" && ch <= "9") {
-      clues[c] = { direction: FROM_PZPR[parseInt(ch, 16) - 5], count: parseInt(body.substr(i + 1, 2), 16) };
+      clues[c] = { direction: FROM_PZPR[parseInt(ch, 16) - 5], count: numberAt(body, i + 1, 2) };
       i += 2;
     } else if (ch === "-") {
-      clues[c] = { direction: FROM_PZPR[parseInt(body[i + 1], 16)], count: parseInt(body.substr(i + 2, 3), 16) };
+      clues[c] = { direction: FROM_PZPR[numberAt(body, i + 1, 1)] ?? -1, count: numberAt(body, i + 2, 3) };
       i += 4;
     } else if (ch >= "a" && ch <= "z") c += parseInt(ch, 36) - 10;
     c++;

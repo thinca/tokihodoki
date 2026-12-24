@@ -72,10 +72,28 @@ export function letter(i: number): string {
 
 const EDGE_LINE = 1;
 const EDGE_CROSS = 2;
+/** In cell units, how far a finger may slip and still tap. */
+const TAP_REACH = 0.5;
+/** In cell units, how near the middle of an edge a drag marking edges passes it. */
+const PASS_REACH = 0.3;
+
+interface EdgeDrag {
+  x: number;
+  y: number;
+  vertex: number;
+  cell: number;
+  mode: "line" | "erase" | null;
+  action: InputAction;
+  moved: boolean;
+  startEdge: number;
+  /** Edges a drag marking them has passed but not marked, the first until a second one tells that it is no tap. */
+  passed: number[];
+}
 
 /**
  * Input for puzzles drawing lines along the edges of cells (1) or marking them as having none (2):
- * dragging from point to point draws lines, a secondary drag marks, and tapping an edge toggles it.
+ * dragging from point to point draws lines, a secondary drag marks, and tapping an edge toggles it,
+ * unless the pointer went elsewhere before it was released.
  * With `secondaryAcrossCells`, a secondary drag goes from cell to cell, marking the edges it crosses;
  * with `acrossCells`, a primary drag does too, drawing lines across them, for lines joining the
  * centers of cells.
@@ -84,44 +102,55 @@ export function createEdgeInput<P extends Problem>(
   modes: { primary: string; secondary: string },
   options: { secondaryAcrossCells?: boolean; acrossCells?: boolean } = {},
 ): InputHandler<P> {
-  let drag: { vertex: number; cell: number; mode: "line" | "erase" | null; action: InputAction; moved: boolean; startEdge: number } | null = null;
+  let drag: EdgeDrag | null = null;
+  const isSecondary = (action: InputAction) => action === "secondary" || action === "cycleBack";
+  const acrossCells = (action: InputAction) => options.acrossCells || (isSecondary(action) && options.secondaryAcrossCells);
 
   return {
     modes,
     pointerDown(ctx, pointer) {
       const { grid } = ctx.problem;
+      const { edge, distance } = grid.nearestEdge(pointer.x, pointer.y);
       drag = {
+        x: pointer.x,
+        y: pointer.y,
         vertex: grid.nearestVertex(pointer.x, pointer.y).vertex,
         cell: grid.cellAt(pointer.x, pointer.y),
         mode: null,
         action: pointer.action,
         moved: false,
-        startEdge: grid.nearestEdge(pointer.x, pointer.y).edge,
+        startEdge: edge,
+        passed: isSecondary(pointer.action) && !acrossCells(pointer.action) && distance <= PASS_REACH ? [edge] : [],
       };
     },
     pointerMove(ctx, pointer) {
       if (!drag) return;
       const { grid } = ctx.problem;
-      const secondary = drag.action === "secondary" || drag.action === "cycleBack";
-      if ((secondary && options.secondaryAcrossCells) || options.acrossCells) {
+      const secondary = isSecondary(drag.action);
+      if (acrossCells(drag.action)) {
         // Marks go from cell to cell across the edge between them, as auxiliary lines in puzz.link.
         const cell = grid.cellAt(pointer.x, pointer.y);
-        if (cell < 0 || cell === drag.cell) return;
+        if (cell === drag.cell) return;
+        drag.moved = true;
+        if (cell < 0) return;
         const edge = drag.cell < 0 ? -1 : grid.cellEdges[cell].find((e) => grid.edgeCells[e].includes(drag!.cell));
         drag.cell = cell;
         if (edge === undefined || edge < 0) return;
-        drag.moved = true;
         const mark = secondary ? EDGE_CROSS : EDGE_LINE;
         drag.mode ??= ctx.state.edges[edge] === mark ? "erase" : "line";
         ctx.apply([{ layer: "edges", index: edge, value: drag.mode === "erase" ? 0 : mark }]);
         return;
       }
+      drag.moved ||= Math.hypot(pointer.x - drag.x, pointer.y - drag.y) > TAP_REACH;
       if (secondary) {
         const { edge, distance } = grid.nearestEdge(pointer.x, pointer.y);
-        if (edge < 0 || distance > 0.3 || edge === drag.startEdge) return;
-        drag.moved = true;
-        drag.mode ??= ctx.state.edges[edge] === EDGE_CROSS ? "erase" : "line";
-        ctx.apply([{ layer: "edges", index: edge, value: drag.mode === "erase" ? 0 : EDGE_CROSS }]);
+        if (edge < 0 || distance > PASS_REACH) return;
+        if (!drag.passed.includes(edge)) drag.passed.push(edge);
+        if (edge === drag.startEdge) return;
+        drag.mode ??= ctx.state.edges[drag.passed[0]] === EDGE_CROSS ? "erase" : "line";
+        const value = drag.mode === "erase" ? 0 : EDGE_CROSS;
+        ctx.apply(drag.passed.map((index) => ({ layer: "edges", index, value })));
+        drag.passed = [];
         drag.startEdge = edge;
         return;
       }
@@ -135,7 +164,7 @@ export function createEdgeInput<P extends Problem>(
       ctx.apply([{ layer: "edges", index: edge, value: drag.mode === "erase" ? 0 : EDGE_LINE }]);
     },
     pointerUp(ctx) {
-      if (drag && !drag.moved && drag.startEdge >= 0) {
+      if (drag && drag.startEdge >= 0 && drag.mode === null && (!drag.moved || drag.passed.length > 0)) {
         const current = ctx.state.edges[drag.startEdge];
         ctx.apply([{ layer: "edges", index: drag.startEdge, value: nextMarkValue(drag.action, current, EDGE_LINE, EDGE_CROSS) }]);
       }
@@ -195,21 +224,8 @@ export function createCellToggleInput<P extends Problem>(
   };
 }
 
-/** Sorts items by keys compared element by element, keeping the order of equal ones. */
 /** Most ways something can go that a hint calls few, as a player can try them one by one. */
 export const FEW_WAYS = 3;
-
-export function sortByKey<T>(items: T[], keyOf: (item: T) => number[]): T[] {
-  const keyed = items.map((item) => ({ item, key: keyOf(item) }));
-  keyed.sort((a, b) => {
-    for (let i = 0; i < Math.max(a.key.length, b.key.length); i++) {
-      const d = (a.key[i] ?? 0) - (b.key[i] ?? 0);
-      if (d !== 0) return d;
-    }
-    return 0;
-  });
-  return keyed.map(({ item }) => item);
-}
 
 /** Groups of the cells for which `member` holds, joined through their sides. */
 export function cellGroups(grid: Grid, member: (cell: number) => boolean): number[][] {

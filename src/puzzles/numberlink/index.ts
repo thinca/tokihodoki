@@ -68,6 +68,7 @@ export const numberlink: PuzzleDefinition<NumberlinkProblem> = {
   },
 
   techniques: numberlinkTechniques,
+  reasonsNameCells: true,
   isKeyChange: (change) => change.layer === "edges" && change.value === LINE,
   findContradiction,
   check,

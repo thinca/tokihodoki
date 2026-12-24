@@ -12,6 +12,9 @@
   --hint: #0e7490;
   --trial: #d9730d;
   --trial-marker: #db2777;
+  /* Clear of the notch of a phone held sideways. */
+  --edge-left: max(1.25rem, env(safe-area-inset-left, 0px));
+  --edge-right: max(1.25rem, env(safe-area-inset-right, 0px));
   font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
   color: var(--text);
   background: var(--bg);
@@ -30,7 +33,7 @@ header {
   flex-wrap: wrap;
   align-items: center;
   gap: 1rem;
-  padding: 0.75rem 1.25rem;
+  padding: 0.75rem var(--edge-right) 0.75rem var(--edge-left);
   background: var(--panel);
   border-bottom: 1px solid #ddd;
 }
@@ -80,16 +83,17 @@ select {
 }
 
 @media (hover: hover) {
-  button:hover:not(:disabled) {
+  button:hover:not(:disabled, [aria-disabled="true"]) {
     background: #f0f4fa;
   }
 
-  button.primary:hover:not(:disabled) {
+  button.primary:hover:not(:disabled, [aria-disabled="true"]) {
     background: #245a93;
   }
 }
 
-button:disabled {
+button:disabled,
+button[aria-disabled="true"] {
   opacity: 0.45;
   cursor: default;
 }
@@ -105,7 +109,7 @@ main {
   display: grid;
   justify-content: center;
   gap: 1.5rem 2rem;
-  padding: 1.25rem;
+  padding: 1.25rem var(--edge-right) 1.25rem var(--edge-left);
   align-items: start;
 }
 
@@ -128,6 +132,7 @@ body.empty #tools {
 }
 
 #board.zoomed {
+  max-width: 100%;
   overflow: auto;
   overscroll-behavior: contain;
 }
@@ -399,6 +404,7 @@ body.replaying #puzzle-actions {
   width: 0.5rem;
   height: 0.6rem;
   min-width: 0;
+  min-height: 0;
   padding: 0;
   border: none;
   border-radius: 0;
@@ -723,6 +729,10 @@ body.trial #board svg {
   font-size: 0.95rem;
 }
 
+.notice:empty {
+  display: none;
+}
+
 .notice.success {
   font-size: 1.1rem;
   font-weight: bold;
@@ -786,6 +796,7 @@ p.technique-source {
 /* A technique named in a hint reads as part of the sentence, opening its description below. */
 #hint-panel button.technique-ref {
   font: inherit;
+  min-height: 0;
   padding: 0;
   border: none;
   background: none;
@@ -820,7 +831,7 @@ p.technique-source {
 }
 
 /* Laid out in grids of even columns, so that the edges of the rows line up. */
-@media (min-width: 721px) {
+@media not all and (max-width: 720px) {
   #board-status {
     contain: inline-size;
   }
@@ -896,6 +907,12 @@ p.technique-source {
     min-height: 2.6rem;
     padding: 0.4rem 0.8rem;
   }
+
+  /* Safari on phones zooms the page in on a field with smaller text. */
+  #import-url,
+  select {
+    font-size: 1rem;
+  }
 }
 
 @media (max-width: 720px) {
@@ -945,10 +962,6 @@ p.technique-source {
     border-top: 1px solid #ddd;
   }
 
-  main {
-    padding-bottom: calc(var(--controls-height, 0px) + 0.5rem);
-  }
-
   /* As wide as the trial button and kept apart from it by the menu button, so that a tap meant for
      it does not open a hint, yet wide enough for its longest label on one line. Stretched to the
      height of the other buttons; its own padding and larger text would make the row taller. */
@@ -994,7 +1007,7 @@ p.technique-source {
     flex-direction: column;
     align-items: stretch;
     gap: 0.75rem;
-    padding: 0.5rem;
+    padding: 0.5rem 0.5rem calc(var(--controls-height, 0px) + 0.5rem);
   }
 
   #board-area,
@@ -1258,16 +1271,12 @@ svg.hypothetical .square:not(.given) {
   pointer-events: none;
 }
 
-/* Hashikake: islands and the bridges between them, over a grid only faint, as islands sit in cells but bridges ignore them. */
-.faint .grid-line {
-  opacity: 0.35;
-}
-
 .arrow-head {
   fill: var(--line);
   pointer-events: none;
 }
 
+/* Hashikake: the islands and the bridges between them. */
 .island {
   fill: #fff;
   stroke: var(--line);
@@ -1318,6 +1327,14 @@ svg.hypothetical .bridge {
   font-size: 15px;
 }
 
+.note.size-4 {
+  font-size: 10px;
+}
+
+.note.size-5 {
+  font-size: 8px;
+}
+
 .note.trial,
 .answer.trial {
   fill: var(--trial);
@@ -1339,7 +1356,8 @@ svg.hypothetical .shaded {
   fill: #5b4a8a;
 }
 
-svg.hypothetical .answer {
+svg.hypothetical .answer,
+svg.hypothetical .bulb {
   fill: var(--hypo);
 }
 

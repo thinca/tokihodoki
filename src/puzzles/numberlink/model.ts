@@ -1,6 +1,7 @@
 import type { BoardState, Change, Problem } from "../../core/types.ts";
 import { NumberlinkEngine } from "../../native/tokihodoki_engine.js";
 import { CROSS, UNKNOWN, pathsOf } from "../center-lines.ts";
+import { listed } from "../common.ts";
 
 export interface NumberlinkProblem extends Problem {
   /** Per cell: its number, -2 for "?", or -1 for none. */
@@ -77,7 +78,7 @@ export function joiningApart(apart: { numbers: [number, number] }[], label: (i: 
     const joined = `${own} と ${other} が`;
     labels.set(joined, [...(labels.get(joined) ?? []), label(i)]);
   });
-  const ways = (names: string[]) => (names.length === 1 ? `${names[0]} へ進むと` : `${names.join("、")} の${names.length === 2 ? "どちら" : "どれ"}へ進んでも`);
+  const ways = (names: string[]) => (names.length === 1 ? `${names[0]} へ進むと` : `${listed(names)} の${names.length === 2 ? "どちら" : "どれ"}へ進んでも`);
   return [...labels].map(([joined, names]) => `${ways(names)} ${joined}`).join("、");
 }
 

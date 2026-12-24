@@ -2,8 +2,8 @@ import { Grid } from "../../core/grid.ts";
 import { decodeNumber16 } from "../../core/pzpr-url.ts";
 import { nativeSearch } from "../../core/native.ts";
 import { cloneState, type BoardState, type Change, type CheckResult, type Highlight, type Contradiction, type InputHandler, type PuzzleDefinition } from "../../core/types.ts";
-import { FEW_WAYS, answerClass, cellHighlights, drawGridLines } from "../common.ts";
-import { EMPTY, candidates, createSudokuProblem, engineOf, houseLabel, type SudokuProblem } from "./model.ts";
+import { FEW_WAYS, answerClass, cellHighlights, drawGridLines, labeled, listed } from "../common.ts";
+import { EMPTY, SIZES, candidates, createSudokuProblem, engineOf, houseLabel, type SudokuProblem } from "./model.ts";
 import { sudokuTechniques } from "./techniques.ts";
 import { solveSudoku } from "./solver.ts";
 
@@ -32,9 +32,9 @@ function findContradiction(problem: SudokuProblem, state: BoardState): Contradic
     const [house, digit, ...cells] = rest;
     return { message: `同じ${houseLabel(problem.houses[house])}に ${digit} が 2 つあります。`, highlights: cellHighlights(cells, "error") };
   }
-  if (rule === 1) return { message: "このマスに入る数字がありません。", highlights: cellHighlights([rest[0]], "error") };
+  if (rule === 1) return { message: "! のマスに入る数字がありません。", highlights: labeled("!", cellHighlights([rest[0]], "error")) };
   const [house, digit] = rest;
-  return { message: `この${houseLabel(problem.houses[house])}には ${digit} を置ける場所がありません。`, highlights: cellHighlights(problem.houses[house].cells, "error") };
+  return { message: `! の${houseLabel(problem.houses[house])}には ${digit} を置ける場所がありません。`, highlights: labeled("!", cellHighlights(problem.houses[house].cells, "error")) };
 }
 
 function check(problem: SudokuProblem, state: BoardState): CheckResult {
@@ -50,12 +50,12 @@ function describeAssumption(problem: SudokuProblem, state: BoardState, assumptio
   const values = candidates(problem, state, assumption.index);
   if (values.length > FEW_WAYS) return null;
   return {
-    message: `仮 のマスに入る候補は ${values.join(" と ")} の ${values.length} つだけです。候補の少ないマスは、仮定を試しやすい場所です。`,
+    message: `仮 のマスに入る候補は ${listed(values.map(String))} の ${values.length} つだけです。候補の少ないマスは、仮定を試しやすい場所です。`,
     highlights: [],
   };
 }
 
-const DIGIT_KEYS = "123456789abcdefg";
+const DIGIT_KEYS = "123456789abcdefghijklmnop";
 
 /** Notes of the peers that a digit placed in a cell rules out. */
 function impliedChanges(problem: SudokuProblem, state: BoardState, changes: Change[]): Change[] {
@@ -140,8 +140,11 @@ export const sudoku: PuzzleDefinition<SudokuProblem> = {
 
   decode(url) {
     const size = Math.max(url.cols, url.rows);
+    if (!SIZES.includes(size)) throw new Error(`数独の大きさは ${SIZES.map((n) => `${n}×${n}`).join("、")} のどれかです。`);
     const grid = new Grid(size, size);
-    return createSudokuProblem(grid, decodeNumber16(url.body, grid.cellCount));
+    const clues = decodeNumber16(url.body, grid.cellCount);
+    if (clues.some((v) => v > size)) throw new Error(`${size} より大きい数字があります。`);
+    return createSudokuProblem(grid, clues);
   },
   createState(problem) {
     return { cells: problem.clues.map((v) => (v > 0 ? v : EMPTY)), edges: [], notes: problem.clues.map(() => 0) };

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { withEvidentMarks } from "../src/core/evident-marks.ts";
 import { yajilin } from "../src/puzzles/yajilin/index.ts";
 import { BLACK, decodeArrowNumbers, encodeArrowNumbers, type Clue } from "../src/puzzles/yajilin/model.ts";
 import { solveYajilin } from "../src/puzzles/yajilin/solver.ts";
@@ -105,4 +106,12 @@ describe("yajilin techniques", () => {
   it("draws no line between two cells an arrow needs a black cell among", () => {
     expect(deduce("yajilin.arrow-link", [row(">2 . . . ."), row(". . . . ."), row(". . . . .")])).toEqual(["0,1-0,2 cross", "0,3-0,4 cross"]);
   });
+});
+
+it("reads the links to a black cell as having no line without marking them", () => {
+  const { problem, state } = yajilinExample([row(". . ."), row(". # ."), row(". . .")], []);
+  const links = problem.grid.cellEdges[4];
+  expect(links.map((e) => state.edges[e])).toEqual([0, 0, 0, 0]);
+  const read = withEvidentMarks(yajilin, problem, state);
+  expect(links.map((e) => read.edges[e])).toEqual([2, 2, 2, 2]);
 });

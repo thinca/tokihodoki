@@ -59,6 +59,7 @@ export const masyu: PuzzleDefinition<MasyuProblem> = {
   },
 
   techniques: masyuTechniques,
+  reasonsNameCells: true,
   isKeyChange: (change) => change.layer === "edges" && change.value === LINE,
   findContradiction,
   check,

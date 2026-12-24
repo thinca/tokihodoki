@@ -108,6 +108,11 @@ export interface Deduction {
    */
   tellsValue?: boolean;
   /**
+   * `message` without what it tells of `?`, for a deduction deciding places its reasons name too:
+   * a step of an assumption may make its changes at those alone.
+   */
+  messageOfReasons?: string;
+  /**
    * Hints that lead to this deduction before the technique is named, the vaguest first. How to
    * narrow down depends on the puzzle and the technique. Without them, the hint tells what to look
    * for and then frames the reasons and the decided elements.
@@ -379,6 +384,8 @@ export interface PuzzleDefinition<P extends Problem = Problem> {
   name: string;
   /** Puzzle ids used in pzprjs URLs (puzz.link, pzplus, pzv.jp). */
   pzprIds: string[];
+  /** The flags of its URLs that change only how the puzzle is drawn, any other telling of other rules. */
+  displayFlags?: string;
   /** Where the puzzle's publisher tells the rules, whose text is not free to be copied here. */
   rulesUrl: string;
   inputHelp: string[];
@@ -390,6 +397,8 @@ export interface PuzzleDefinition<P extends Problem = Problem> {
   describeValue(layer: Layer, value: number): string;
 
   techniques: Technique<P>[];
+  /** Whether the reasons of the techniques name the cells beside an edge for the edge, as where lines join cells: what they tell of these then follows a move on the edge. */
+  reasonsNameCells?: boolean;
   /**
    * Changes that visibly advance the solution (e.g. lines rather than crosses). Hints prefer
    * them, and otherwise the deductions that make one of them possible.

@@ -38,6 +38,16 @@ export class PlayTimer {
     this.done = true;
   }
 
+  /** Lets it run on from where it stopped, as another board has taken the place of the solved one. */
+  reopen(): void {
+    this.done = false;
+  }
+
+  /** Counts at least the time given as played. */
+  catchUp(elapsedMs: number, now: number): void {
+    this.elapsed += Math.max(0, elapsedMs - this.elapsedMs(now));
+  }
+
   reset(): void {
     this.elapsed = 0;
     this.since = null;

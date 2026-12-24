@@ -1,3 +1,4 @@
+import type { PzprUrl } from "../core/pzpr-url.ts";
 import type { Problem, PuzzleDefinition } from "../core/types.ts";
 import { evolmino } from "./evolmino/index.ts";
 import { hashi } from "./hashi/index.ts";
@@ -27,4 +28,9 @@ export const puzzles: PuzzleDefinition<Problem>[] = [
 
 export function findPuzzleByPzprId(pid: string): PuzzleDefinition<Problem> | undefined {
   return puzzles.find((p) => p.pzprIds.includes(pid));
+}
+
+/** Whether the URL tells of rules beside those of the puzzle, as a loop that has to pass every point. */
+export function hasOtherRules({ displayFlags }: PuzzleDefinition<Problem>, { variant, pflag }: PzprUrl): boolean {
+  return variant !== null || [...pflag].some((flag) => !displayFlags?.includes(flag));
 }

@@ -23,6 +23,9 @@ export interface SudokuProblem extends Problem {
   peers: number[][];
 }
 
+/** The sizes whose blocks hold every digit once. */
+export const SIZES = [4, 6, 9, 16, 25];
+
 export function boxShape(size: number): { boxWidth: number; boxHeight: number } {
   const base = Math.floor(Math.sqrt(size));
   if (size === 6) return { boxWidth: 3, boxHeight: 2 };

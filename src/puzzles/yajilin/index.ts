@@ -61,6 +61,11 @@ function createYajilinInput(): InputHandler<YajilinProblem> {
   };
 }
 
+/** The links to black cells not crossed out yet, as the board shows that no line passes them. */
+function crossesAroundBlack({ grid }: YajilinProblem, { cells, edges }: BoardState): Change[] {
+  return edges.flatMap((v, index): Change[] => (v === OPEN && isLink(grid, index) && grid.edgeCells[index].some((c) => cells[c] === BLACK) ? [{ layer: "edges", index, value: CROSS }] : []));
+}
+
 const DIRECTIONS = [[0, -1], [0, 1], [-1, 0], [1, 0]];
 
 /** The number with its arrow above it, or to its right where the arrow points up or down. */
@@ -78,6 +83,7 @@ export const yajilin: PuzzleDefinition<YajilinProblem> = {
   id: "yajilin",
   name: "ヤジリン",
   pzprIds: ["yajilin", "yajirin"],
+  displayFlags: "b",
   rulesUrl: "https://www.nikoli.co.jp/ja/puzzles/yajilin/",
   inputHelp: [
     "マスをタップ（クリック）すると、黒マスや、黒マスにしない印の白マスを置きます。",
@@ -105,19 +111,14 @@ export const yajilin: PuzzleDefinition<YajilinProblem> = {
   },
 
   techniques: yajilinTechniques,
+  reasonsNameCells: true,
   isKeyChange: (change) => (change.layer === "edges" && change.value === LINE) || (change.layer === "cells" && change.value === BLACK),
   findContradiction,
   check,
   assumptionCandidates: search.candidates,
   native: search,
   solveAnswer: solveYajilin,
-  evidentMarks: ({ grid }, state) => crossesAroundPassed(grid, state),
-  impliedChanges(problem, state, changes) {
-    const { grid } = problem;
-    return changes
-      .filter((ch) => ch.layer === "cells" && ch.value === BLACK)
-      .flatMap((ch) => grid.cellEdges[ch.index].filter((e) => isLink(grid, e) && state.edges[e] === OPEN).map((index): Change => ({ layer: "edges", index, value: CROSS })));
-  },
+  evidentMarks: (problem, state) => [...crossesAroundPassed(problem.grid, state), ...crossesAroundBlack(problem, state)],
   completeSolution(problem, state) {
     const { degree } = pathsOf(problem.grid, state);
     return {
@@ -149,7 +150,7 @@ export const yajilin: PuzzleDefinition<YajilinProblem> = {
     });
     svg.group("edges", () => {
       for (let e = 0; e < grid.edgeCount; e++) {
-        if (!isLink(grid, e) || grid.edgeCells[e].some((c) => clues[c] !== null || state.cells[c] === BLACK)) continue;
+        if (!isLink(grid, e) || grid.edgeCells[e].some((c) => clues[c] !== null)) continue;
         const [x1, y1, x2, y2] = linkSegment(grid, e);
         if (state.edges[e] === LINE) svg.line(x1, y1, x2, y2, { class: answerClass("line", view, "edges", e) });
         else if (state.edges[e] === CROSS) svg.cross((x1 + x2) / 2, (y1 + y2) / 2, 0.1, { class: answerClass("cross", view, "edges", e) });

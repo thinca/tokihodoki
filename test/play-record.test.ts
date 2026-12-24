@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { propagate } from "../src/core/engine.ts";
+import { Writer } from "../src/core/board-code.ts";
 import { PlayHistory } from "../src/core/play-history.ts";
 import { TIME_PRECISIONS, decodeRecord, encodeRecord, replay } from "../src/core/play-record.ts";
 import { parsePzprUrl } from "../src/core/pzpr-url.ts";
-import { statesEqual, type Problem, type PuzzleDefinition } from "../src/core/types.ts";
+import { statesEqual, type BoardState, type Change, type Problem, type PuzzleDefinition } from "../src/core/types.ts";
 import { findPuzzleByPzprId } from "../src/puzzles/registry.ts";
 import { samples } from "../src/samples.ts";
 
@@ -79,6 +80,15 @@ describe("play record", () => {
     expect(history.record.moves.filter((m) => m.kind === "hint").map((m) => m.kind === "hint" && m.level)).toEqual([2, 3]);
   });
 
+  it("keeps no fewer levels than the level of a hint found again as another", () => {
+    const history = new PlayHistory(def.createState(problem));
+    const hint = history.showHint(2, 2);
+    history.showHint(3, 5, hint);
+    history.showHint(1, 2, hint);
+    const { record } = decodeRecord(def, problem, encodeRecord(def, problem, history.record, "none"))!;
+    expect(record.moves).toEqual([{ kind: "hint", time: 0, level: 3, levels: 5 }]);
+  });
+
   it("keeps hints shown when undoing the moves before them", () => {
     const history = new PlayHistory(def.createState(problem));
     history.apply([{ layer: "cells", index: 0, value: 1 }], true);
@@ -152,6 +162,73 @@ describe("play record", () => {
     drag(history, [8, 9], 1);
     expect(drag(history, [9, 17], 2)).toBe(false);
     expect(history.record.moves).toHaveLength(2);
+  });
+
+  it("leaves out changes that others in the same move imply, as the record could not be played again", () => {
+    const sudoku = load("sudoku/4/4/g1k23k3g");
+    const history = new PlayHistory(sudoku.def.createState(sudoku.problem));
+    history.apply([{ layer: "notes", index: 4, value: (1 << 2) | (1 << 4) }], true);
+    const digit: Change = { layer: "cells", index: 0, value: 4 };
+    const implied = sudoku.def.impliedChanges!(sudoku.problem, history.state, [digit]);
+    expect(implied).toHaveLength(1);
+    history.apply([digit, ...implied], true, implied);
+    expect(history.record.moves.map((m) => (m.kind === "changes" ? m.changes : [])).at(-1)).toEqual([digit]);
+    const decoded = decodeRecord(sudoku.def, sudoku.problem, encodeRecord(sudoku.def, sudoku.problem, history.record, "none"));
+    expect(statesEqual(replay(sudoku.def, sudoku.problem, decoded!.record).state, history.state)).toBe(true);
+  });
+
+  describe("with changes implied by the values passed through", () => {
+    const enterOn = ({ def, problem }: ReturnType<typeof load>, history: PlayHistory) => {
+      const implied = (state: BoardState, changes: Change[]) => def.impliedChanges!(problem, state, changes);
+      return (layer: Change["layer"], index: number, value: number) => {
+        const changes = [{ layer, index, value }];
+        history.apply(changes, true, implied(history.state, changes));
+        history.endGesture(implied);
+      };
+    };
+    it("rules out only the last digit from the notes as a sudoku cell is cycled through digits", () => {
+      const sudoku = load("sudoku/4/4/g1k23k3g");
+      const history = new PlayHistory(sudoku.def.createState(sudoku.problem));
+      const enter = enterOn(sudoku, history);
+      enter("notes", 4, (1 << 2) | (1 << 4));
+      enter("cells", 0, 2);
+      enter("cells", 0, 4);
+      expect(history.state.notes[4]).toBe(1 << 2);
+      expect(history.record.moves).toHaveLength(2);
+      expect(statesEqual(replay(sudoku.def, sudoku.problem, history.record).state, history.state)).toBe(true);
+    });
+
+    it("leaves out moves that do nothing", () => {
+      const yajilin = load("yajilin/3/3/i");
+      const links = yajilin.problem.grid.cellEdges[4];
+      const [BLACK, WHITE] = [1, 2];
+      const record = {
+        origin: yajilin.def.createState(yajilin.problem),
+        moves: [
+          { kind: "changes" as const, time: 0, changes: [{ layer: "cells" as const, index: 4, value: BLACK }] },
+          { kind: "changes" as const, time: 0, changes: [{ layer: "cells" as const, index: 4, value: WHITE }] },
+          { kind: "changes" as const, time: 0, changes: [{ layer: "edges" as const, index: links[0], value: 0 }] },
+        ],
+      };
+      const decoded = decodeRecord(yajilin.def, yajilin.problem, encodeRecord(yajilin.def, yajilin.problem, record, "none"));
+      expect(decoded?.record.moves).toEqual(record.moves.slice(0, 2));
+    });
+  });
+
+  it("rejects a text claiming far more moves than it holds, without reading them all", () => {
+    const w = new Writer();
+    // From the start, moves of one change of a cell, written as they are and without times.
+    w.put(1, 2);
+    w.putUint(2 ** 24);
+    w.put(1, 2);
+    w.putUint(2);
+    w.put(0, 2);
+    w.put(0, 2);
+    w.putUint(1);
+    w.putUint(1);
+    w.put(0, 2);
+    w.putUint(TIME_PRECISIONS.indexOf("none"));
+    expect(decodeRecord(def, problem, w.toText("2"))).toBeNull();
   });
 
   it("rejects moves that cannot be played", () => {

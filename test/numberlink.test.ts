@@ -84,7 +84,7 @@ describe("numberlink techniques", () => {
     const { problem, state } = numberlinkExample([row(". . 2 . ."), row(". . 1 . 1"), row(". . 2 . ."), row(". . . . .")], [], [[[1, 2], [1, 1]], [[0, 2], [0, 1]], [[2, 2], [2, 1]]]);
     const oneWay = numberlinkTechniques.find((t) => t.id === "numberlink.one-way")!;
     const messages = [...oneWay.find(problem, withEvidentMarks(numberlink, problem, state))].map((d) => d.message);
-    expect(messages).toContain("線は途切れないので、A から先へ延ばさなければなりません。B、C のどちらへ進んでも 1 と 2 がつながってしまうので、進める向きは ? しか残っていません");
+    expect(messages).toContain("線は途切れないので、A から先へ延ばさなければなりません。B と C のどちらへ進んでも 1 と 2 がつながってしまうので、進める向きは ? しか残っていません");
   });
 
   it("crosses the other links of a number with its line", () => {

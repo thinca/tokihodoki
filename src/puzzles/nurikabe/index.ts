@@ -15,12 +15,15 @@ const CONTRADICTION_MESSAGES = [
   "数字のないシマが閉じ込められています。",
   "シマが数字の大きさまで広がれません。",
   "黒マスが分断されています。",
-  "この白マスにはどのシマも届きません。",
+  "! の白マスにはどのシマも届きません。",
 ];
 
 function findContradiction(problem: NurikabeProblem, state: BoardState): Contradiction | null {
   const [rule, ...cells] = engineOf(problem).brokenBy(Uint8Array.from(state.cells));
-  return rule === undefined ? null : { message: CONTRADICTION_MESSAGES[rule], highlights: cellHighlights(cells, "error") };
+  if (rule === undefined) return null;
+  const message = CONTRADICTION_MESSAGES[rule];
+  const highlights = cellHighlights(cells, "error");
+  return { message, highlights: message.startsWith("!") ? labeled("!", highlights) : highlights };
 }
 
 function check(problem: NurikabeProblem, state: BoardState): CheckResult {

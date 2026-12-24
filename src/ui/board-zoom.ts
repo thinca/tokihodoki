@@ -36,10 +36,6 @@ export class BoardZoom {
 
   begin(a: Point, b: Point): void {
     const rect = this.board.getBoundingClientRect();
-    if (this.scale === 1) {
-      this.baseWidth = rect.width;
-      this.container.style.height = `${this.container.getBoundingClientRect().height}px`;
-    }
     const mid = midpoint(a, b);
     this.start = { scale: this.scale, distance: distance(a, b), fx: (mid.x - rect.left) / rect.width, fy: (mid.y - rect.top) / rect.height };
   }
@@ -76,10 +72,23 @@ export class BoardZoom {
   }
 
   private apply(scale: number): void {
-    this.scale = scale;
     const zoomed = scale > 1;
+    if (zoomed && this.scale === 1) this.holdSize();
+    this.scale = scale;
     this.container.classList.toggle("zoomed", zoomed);
     this.board.style.width = zoomed ? `${this.baseWidth * scale}px` : "";
-    if (!zoomed) this.container.style.height = "";
+    if (!zoomed) this.sizeContainer("", "");
+  }
+
+  /** Fixes the size of the container, which would grow along with the board. */
+  private holdSize(): void {
+    this.baseWidth = this.board.getBoundingClientRect().width;
+    const { width, height } = this.container.getBoundingClientRect();
+    this.sizeContainer(`${width}px`, `${height}px`);
+  }
+
+  private sizeContainer(width: string, height: string): void {
+    this.container.style.width = width;
+    this.container.style.height = height;
   }
 }

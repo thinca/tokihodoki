@@ -1,5 +1,8 @@
 export type ElementKind = "cell" | "edge" | "vertex";
 
+/** Larger boards than any puzzle has would hang the page or run out of memory. */
+const MAX_CELLS = 40_000;
+
 /** A line from (x1, y1) to (x2, y2) in cell units. */
 export type Segment = [x1: number, y1: number, x2: number, y2: number];
 
@@ -30,6 +33,7 @@ export class Grid {
   readonly vertexCells: readonly (readonly number[])[];
 
   constructor(cols: number, rows: number) {
+    if (cols * rows > MAX_CELLS) throw new Error(`盤面が大きすぎます（${MAX_CELLS} マスまで）。`);
     this.cols = cols;
     this.rows = rows;
     this.cellCount = cols * rows;

@@ -6,7 +6,8 @@
  */
 export interface PzprUrl {
   pid: string;
-  variant: string;
+  /** What follows `v:`, which is often nothing, or null without it. */
+  variant: string | null;
   pflag: string;
   cols: number;
   rows: number;
@@ -15,19 +16,35 @@ export interface PzprUrl {
   query: string;
 }
 
+/** The link in a text pasted with words around it, or the first word of a text without one. */
+export function linkIn(text: string): string {
+  return /https?:\/\/[^\s"'<>()[\]\u0080-\uffff]+/.exec(text)?.[0] ?? text.trim().split(/\s/)[0];
+}
+
+/**
+ * The options of a query, as `debug=1`, and the puzzle among them. pzprjs skips over options before
+ * the puzzle, while apps links are shared in add theirs after it, or to a link without a puzzle.
+ */
+export function splitQuery(query: string): { options: URLSearchParams; puzzle: string } {
+  const parts = query.split("&");
+  const isOption = (part: string) => /^[^/]*=/.test(part);
+  return { options: new URLSearchParams(parts.filter(isOption).join("&")), puzzle: parts.find((part) => part !== "" && !isOption(part)) ?? "" };
+}
+
 export function parsePzprUrl(input: string): PzprUrl | null {
-  let text = input.trim();
+  let text = linkIn(input);
   const hashIndex = text.indexOf("#");
   if (hashIndex >= 0) text = text.slice(0, hashIndex);
   const queryIndex = text.indexOf("?");
   if (queryIndex >= 0) text = text.slice(queryIndex + 1);
-  text = text.replace(/^(\w+=\w*&)+/, "");
+  // Links to edit a puzzle hold it all the same.
+  text = splitQuery(text).puzzle.replace(/^([\w-]+)_(edit|play)(?=\/)/, "$1");
 
   const parts = text.split("/");
   const pid = parts.shift();
   if (!pid || !/^[\w-]+$/.test(pid)) return null;
 
-  let variant = "";
+  let variant: string | null = null;
   if (parts[0]?.startsWith("v:")) {
     variant = parts.shift()!.slice(2);
   }
@@ -41,6 +58,13 @@ export function parsePzprUrl(input: string): PzprUrl | null {
   return { pid, variant, pflag, cols, rows, body: parts.join("/"), query: text };
 }
 
+/** The number in the digits from `start`, hexadecimal unless told, which a URL cut short lacks. */
+export function numberAt(body: string, start: number, digits: number, radix = 16): number {
+  const value = parseInt(body.slice(start, start + digits), radix);
+  if (Number.isNaN(value)) throw new Error("URL が途中で切れているか、壊れています。");
+  return value;
+}
+
 /** pzprjs `decodeNumber16`: returns clue values per cell (-1: none, -2: "?"). */
 export function decodeNumber16(body: string, length: number): number[] {
   const result = new Array<number>(length).fill(-1);
@@ -52,16 +76,16 @@ export function decodeNumber16(body: string, length: number): number[] {
       result[c++] = parseInt(ca, 16);
       i += 1;
     } else if (ca === "-") {
-      result[c++] = parseInt(body.substr(i + 1, 2), 16);
+      result[c++] = numberAt(body, i + 1, 2);
       i += 3;
     } else if (ca === "+") {
-      result[c++] = parseInt(body.substr(i + 1, 3), 16);
+      result[c++] = numberAt(body, i + 1, 3);
       i += 4;
     } else if (ca === "=") {
-      result[c++] = parseInt(body.substr(i + 1, 3), 16) + 4096;
+      result[c++] = numberAt(body, i + 1, 3) + 4096;
       i += 4;
     } else if (ca === "%" || ca === "@") {
-      result[c++] = parseInt(body.substr(i + 1, 3), 16) + 8192;
+      result[c++] = numberAt(body, i + 1, 3) + 8192;
       i += 4;
     } else if (ca === ".") {
       result[c++] = -2;

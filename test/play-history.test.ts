@@ -33,6 +33,31 @@ describe("PlayHistory", () => {
     expect(h.canRedo).toBe(false);
   });
 
+  it("brings back the board the record starts from with the moves when starting over is undone", () => {
+    const h = new PlayHistory({ cells: [0, 2, 0, 0], edges: [], notes: [] });
+    h.apply(set(0, 1), true);
+    h.restart({ cells: [0, 0, 0, 0], edges: [], notes: [] });
+    expect(h.record.origin.cells).toEqual([0, 0, 0, 0]);
+    h.undo();
+    expect(h.record.origin.cells).toEqual([0, 2, 0, 0]);
+    expect(h.record.moves).toHaveLength(1);
+    h.redo();
+    expect(h.record).toEqual({ origin: { cells: [0, 0, 0, 0], edges: [], notes: [] }, moves: [] });
+  });
+
+  it("takes back a step as if it never was, keeping what could be redone before it", () => {
+    const h = create();
+    h.apply(set(0, 1), true);
+    h.apply(set(1, 1), true);
+    h.undo();
+    h.apply(set(3, 1), true);
+    expect(h.takeBack()).toBe(true);
+    expect(h.state.cells).toEqual([1, 0, 0, 0]);
+    expect(h.redo()).toBe(true);
+    expect(h.state.cells).toEqual([1, 1, 0, 0]);
+    expect(h.canRedo).toBe(false);
+  });
+
   it("marks values entered during a trial and remembers the first one", () => {
     const h = create();
     h.apply(set(0, 1), true);

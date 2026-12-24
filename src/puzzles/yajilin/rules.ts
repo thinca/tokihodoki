@@ -1,9 +1,9 @@
 import type { BoardState, Contradiction } from "../../core/types.ts";
 import { CROSS, LINE, pathsOf } from "../center-lines.ts";
 import { cellHighlights } from "../common.ts";
-import { cellsSeen, type YajilinProblem } from "./model.ts";
+import { BLACK, cellsSeen, type YajilinProblem } from "./model.ts";
 
-/** What the finished board breaks, taking undecided links as having no line and the cells no line passes as black. */
+/** What the finished board breaks, taking undecided links as having no line and the cells no line passes as black, marked or not. */
 export function finishedErrors(problem: YajilinProblem, state: BoardState): Contradiction[] {
   const { grid, clues } = problem;
   const lines: BoardState = { ...state, edges: state.edges.map((v) => (v === LINE ? LINE : CROSS)) };
@@ -14,6 +14,7 @@ export function finishedErrors(problem: YajilinProblem, state: BoardState): Cont
   for (let c = 0; c < grid.cellCount; c++) {
     if (degree[c] === 1) errors.push({ message: "線が途切れています。", highlights: at([c]) });
     if (degree[c] > 2) errors.push({ message: "線が枝分かれしています。", highlights: at([c]) });
+    if (degree[c] > 0 && state.cells[c] === BLACK) errors.push({ message: "黒マスに線が通っています。", highlights: at([c]) });
     if (black(c) && grid.cellNeighbors[c].some((n) => n > c && black(n))) errors.push({ message: "黒マスが隣り合っています。", highlights: at([c]) });
     const clue = clues[c];
     if (clue && clue.direction >= 0 && clue.count >= 0 && cellsSeen(grid, c, clue.direction).filter(black).length !== clue.count) {

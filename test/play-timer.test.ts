@@ -20,6 +20,23 @@ describe("PlayTimer", () => {
     expect(timer.save(9000)).toEqual({ elapsedMs: 5000, finished: true });
   });
 
+  it("runs on from where it stopped once reopened", () => {
+    const timer = new PlayTimer({ elapsedMs: 5000, finished: true });
+    timer.reopen();
+    timer.resume(9000);
+    expect(timer.elapsedMs(10000)).toBe(6000);
+    expect(timer.save(10000)).toEqual({ elapsedMs: 6000, finished: false });
+  });
+
+  it("counts at least the time of moves played before", () => {
+    const timer = new PlayTimer({ elapsedMs: 7000, finished: false });
+    timer.resume(100);
+    timer.catchUp(5000, 1100);
+    expect(timer.elapsedMs(1100)).toBe(8000);
+    timer.catchUp(20000, 1100);
+    expect(timer.elapsedMs(2100)).toBe(21000);
+  });
+
   it("continues from a saved time", () => {
     const timer = new PlayTimer({ elapsedMs: 7000, finished: false });
     timer.resume(100);

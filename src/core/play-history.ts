@@ -28,6 +28,7 @@ export interface PlayRecord {
 interface Snapshot {
   state: BoardState;
   trials: TrialStage[];
+  origin: BoardState;
   moves: Move[];
 }
 
@@ -53,13 +54,10 @@ export class PlayHistory {
   clock: () => number = () => 0;
   private origin: BoardState;
   private moves: Move[] = [];
-  /**
-   * Moves of this session that `endGesture` may merge: those whose changes implied none, as a
-   * merged move would not imply the same when replayed. Moves of a restored record are not known.
-   */
-  private mergeable = new WeakSet<Move>();
   private undoStack: Snapshot[] = [];
   private redoStack: Snapshot[] = [];
+  /** What the last step dropped from `redoStack`, for `takeBack`. */
+  private redoBeforeStep: Snapshot[] = [];
 
   constructor(state: BoardState) {
     this.state = state;
@@ -87,26 +85,23 @@ export class PlayHistory {
 
   /**
    * @param newStep Whether the changes start a new undo step.
-   * @param implied Changes following from `changes`, applied but not recorded.
+   * @param implied Changes following from `changes`, applied but not recorded, not even those also
+   * among `changes`: as the record is played again, they are made already.
    * @returns Whether anything changed.
    */
   apply(changes: Change[], newStep: boolean, implied: Change[] = []): boolean {
-    const effective = changes.filter((ch) => this.state[ch.layer][ch.index] !== ch.value);
+    const follows = (ch: Change) => implied.some((i) => i.layer === ch.layer && i.index === ch.index && i.value === ch.value);
+    const effective = changes.filter((ch) => this.state[ch.layer][ch.index] !== ch.value && !follows(ch));
     if (effective.length === 0) return false;
     if (newStep) {
       this.undoStack.push(this.snapshot());
+      this.redoBeforeStep = this.redoStack;
       this.redoStack = [];
     }
     const last = this.moves.at(-1);
-    if (!newStep && last?.kind === "changes") {
-      last.changes.push(...effective);
-      if (implied.length > 0) this.mergeable.delete(last);
-    } else {
-      const move: Move = { kind: "changes", time: this.clock(), changes: effective };
-      if (implied.length === 0) this.mergeable.add(move);
-      this.addMove(move);
-    }
-    for (const ch of [...effective, ...implied]) this.state[ch.layer][ch.index] = ch.value;
+    if (!newStep && last?.kind === "changes") last.changes.push(...effective);
+    else this.addMove({ kind: "changes", time: this.clock(), changes: effective });
+    for (const ch of [...implied, ...effective]) this.state[ch.layer][ch.index] = ch.value;
     const stage = this.trials.at(-1);
     if (stage && !stage.start) stage.start = effective[0];
     return true;
@@ -117,13 +112,14 @@ export class PlayHistory {
    * through shaded to unshaded, the two become one step that gives the elements their last values;
    * and when that leaves the board as it was before them, the step is dropped, as a slip taken back.
    * A drag repeated along the same cells often misses one or passes one more, so one of the two
-   * only has to cover the other. Returns whether the steps changed.
+   * only has to cover the other. What the values passed through implied goes with them: `implied`
+   * tells what follows from the last ones on the board before the two. Returns whether the steps
+   * changed.
    */
-  endGesture(): boolean {
+  endGesture(implied: (state: BoardState, changes: Change[]) => Change[] = () => []): boolean {
     const [before, between] = this.undoStack.slice(-2);
     const [previous, last] = this.moves.slice(-2);
     if (!before || !between || previous?.kind !== "changes" || last?.kind !== "changes") return false;
-    if (!this.mergeable.has(previous) || !this.mergeable.has(last)) return false;
     if (before.moves.length !== this.moves.length - 2 || between.moves.length !== this.moves.length - 1) return false;
     const key = (ch: Change) => `${ch.layer}:${ch.index}`;
     const elements = new Set(previous.changes.map(key));
@@ -131,19 +127,20 @@ export class PlayHistory {
     const covers = (a: Set<string>, b: Set<string>) => [...b].every((k) => a.has(k));
     if (!covers(elements, touched) && !covers(touched, elements)) return false;
     this.undoStack.pop();
-    if (statesEqual(this.state, before.state)) {
+    const state = cloneState(before.state);
+    const changes: Change[] = [];
+    for (const { layer, index } of new Map([...previous.changes, ...last.changes].map((ch) => [key(ch), ch])).values()) {
+      const ch = { layer, index, value: this.state[layer][index] };
+      if (state[layer][index] === ch.value) continue;
+      for (const made of [...implied(state, [ch]), ch]) state[made.layer][made.index] = made.value;
+      changes.push(ch);
+    }
+    if (changes.length === 0) {
       this.restoreSnapshot(this.undoStack.pop()!);
       return true;
     }
-    const merged: Move = {
-      kind: "changes",
-      time: last.time,
-      changes: [...new Map([...previous.changes, ...last.changes].map((ch) => [key(ch), ch])).values()]
-        .filter((ch) => this.state[ch.layer][ch.index] !== before.state[ch.layer][ch.index])
-        .map((ch) => ({ ...ch, value: this.state[ch.layer][ch.index] })),
-    };
-    this.mergeable.add(merged);
-    this.moves = [...this.moves.slice(0, -2), merged];
+    this.state = state;
+    this.moves = [...this.moves.slice(0, -2), { kind: "changes", time: last.time, changes }];
     return true;
   }
 
@@ -171,6 +168,14 @@ export class PlayHistory {
     if (!this.canUndo) return false;
     this.redoStack.push(this.snapshot());
     this.restoreSnapshot(this.undoStack.pop()!);
+    return true;
+  }
+
+  /** Takes back the step just made as if it never was: it cannot be redone, and what could be before it can be again. */
+  takeBack(): boolean {
+    if (!this.canUndo) return false;
+    this.restoreSnapshot(this.undoStack.pop()!);
+    this.redoStack = this.redoBeforeStep;
     return true;
   }
 
@@ -233,11 +238,13 @@ export class PlayHistory {
 
   /**
    * Records that a hint was shown up to `level`. Showing the hint recorded as `shown` again, while it
-   * is still the last move, keeps the highest level shown in it instead.
+   * is still the last move, keeps the highest level shown in it instead, and the most levels, as the
+   * hint found again may be another one.
    */
   showHint(level: number, levels: number, shown?: Move): Move {
     if (shown?.kind === "hint" && shown === this.moves.at(-1)) {
       shown.level = Math.max(shown.level, level);
+      shown.levels = Math.max(shown.levels, levels);
       return shown;
     }
     const move: Move = { kind: "hint", time: this.clock(), level, levels };
@@ -251,12 +258,13 @@ export class PlayHistory {
   }
 
   private snapshot(): Snapshot {
-    return { state: cloneState(this.state), trials: this.trials.map((t) => ({ ...t })), moves: this.moves };
+    return { state: cloneState(this.state), trials: this.trials.map((t) => ({ ...t })), origin: this.origin, moves: this.moves };
   }
 
   private restoreSnapshot(snapshot: Snapshot): void {
     this.state = snapshot.state;
     this.trials = snapshot.trials;
+    this.origin = snapshot.origin;
     const kept = new Set(snapshot.moves);
     const hints = this.moves.filter((m) => m.kind === "hint" && !kept.has(m));
     this.moves = hints.length > 0 ? [...snapshot.moves, ...hints] : snapshot.moves;

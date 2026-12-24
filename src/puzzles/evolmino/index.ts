@@ -1,7 +1,7 @@
 import { Grid } from "../../core/grid.ts";
 import { boardOf, nativeSearch } from "../../core/native.ts";
 import type { BoardState, CheckResult, Contradiction, PuzzleDefinition } from "../../core/types.ts";
-import { answerClass, cellHighlights, createCellToggleInput, drawGridLines } from "../common.ts";
+import { answerClass, cellHighlights, createCellToggleInput, drawGridLines, labeled } from "../common.ts";
 import { EMPTY, SQUARE, UNKNOWN, decodeEvolmino, engineOf, type EvolminoProblem } from "./model.ts";
 import { candidatesByPlace, describePlace } from "./places.ts";
 import { finishedErrors } from "./rules.ts";
@@ -12,12 +12,12 @@ import { evolminoTechniques, tellArrow, tellClash, tellNoFit } from "./technique
 const BROKEN_MESSAGES = [
   "1 つのブロックが矢印のマスを 2 つ以上含んでいます。",
   "どの矢印のマスにも届かないブロックがあります。",
-  "この矢印の上には、ブロックを 2 つ置けません。",
+  "! の矢印の上には、ブロックを 2 つ置けません。",
   "矢印に沿って、ブロックを 1 マスずつ大きくできません。",
   "矢印の上で、前のブロックに □ を 1 つ加えた形にできません。",
   "矢印の上のブロックのすぐ前にもすぐ後にも、大きさと形の合うブロックを置けません。",
-  "この矢印の上には、大きさと形の合うブロックを 2 つ置けません。",
-  "この矢印の上に、前のブロックに □ を 1 つ加えた形で続くブロックを並べられません。",
+  "! の矢印の上には、大きさと形の合うブロックを 2 つ置けません。",
+  "! の矢印の上に、前のブロックに □ を 1 つ加えた形で続くブロックを並べられません。",
   "どの矢印のマスまで広げても、矢印の上のほかのブロックと大きさや形が合わなくなるブロックがあります。",
 ];
 
@@ -48,7 +48,10 @@ function findContradiction(problem: EvolminoProblem, state: BoardState): Contrad
   };
   const told =
     rule === NO_FIT ? tellNoFit(problem, state, cells, engine.noFitWhy(...board, cells[0])) : rule === SIZES || rule === SHAPES ? byBlocks() : rule >= ALONE && rule <= CHAIN ? byArrow() : null;
-  return told ?? { message: BROKEN_MESSAGES[rule], highlights: cellHighlights(cells, "error") };
+  if (told) return told;
+  const message = BROKEN_MESSAGES[rule];
+  const highlights = cellHighlights(cells, "error");
+  return { message, highlights: message.startsWith("!") ? labeled("!", highlights) : highlights };
 }
 
 function check(problem: EvolminoProblem, state: BoardState): CheckResult {

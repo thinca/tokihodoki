@@ -1,7 +1,7 @@
 import { Grid, type Segment } from "../../core/grid.ts";
 import type { BoardState, CheckResult, Contradiction, Highlight, InputAction, InputContext, InputHandler, PuzzleDefinition } from "../../core/types.ts";
 import { nativeSearch } from "../../core/native.ts";
-import { answerClass, cellHighlights, labeled } from "../common.ts";
+import { answerClass, cellHighlights, labeled, listed } from "../common.ts";
 import {
   BRIDGE,
   NONE,
@@ -74,7 +74,7 @@ function findContradiction(problem: HashiProblem, state: BoardState): Contradict
       const names = capping.flatMap((kind) => kind.islands).map((_, n) => String.fromCharCode("A".charCodeAt(0) + n));
       const crossedLabel = String.fromCharCode("A".charCodeAt(0) + names.length);
       let next = 0;
-      const limits = capping.map((kind) => kind.why(kind.islands.map(() => names[next++]).join(" と ")));
+      const limits = capping.map((kind) => kind.why(listed(kind.islands.map(() => names[next++]))));
       const ways = waysAlong(problem, short, crossed);
       if (crossed.length > 0) limits.push(`! から${ways.join("と")}の ${crossedLabel} には${ways.length > 1 ? "、それぞれ" : ""}ほかの橋が交差していてかけられ`);
       const why = limits.map((limit, n) => `${limit}${n < limits.length - 1 ? "ず、" : "ないため、"}`).join("");
@@ -113,8 +113,8 @@ function check(problem: HashiProblem, state: BoardState): CheckResult {
 
 const search = nativeSearch<HashiProblem>(engineOf, () => [BRIDGE, NONE]);
 
-/** Where a bridge goes between the circles of its islands, slightly inside them so that the shortest still shows. */
 const ISLAND_RADIUS = 0.4;
+/** Where a bridge goes between the circles of its islands, slightly inside them so that the shortest still shows. */
 const SEGMENT_INSET = 0.3;
 
 function edgeSegment(problem: HashiProblem, index: number): Segment {
@@ -231,7 +231,7 @@ function createHashiInput(): InputHandler<HashiProblem> {
 export const hashi: PuzzleDefinition<HashiProblem> = {
   id: "hashi",
   name: "橋をかけろ",
-  pzprIds: ["hashikake", "hashi"],
+  pzprIds: ["hashikake", "hashi", "bridges"],
   rulesUrl: "https://www.nikoli.co.jp/ja/puzzles/hashiwokakero/",
   inputHelp: [
     "島から島へドラッグするか、島の間のマスをクリックすると、橋が 1 本、2 本、なしの順に変わります。",

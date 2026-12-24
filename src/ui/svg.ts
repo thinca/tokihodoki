@@ -2,6 +2,18 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 
 type Attrs = Record<string, string | number>;
 
+/** In cell units, short enough for a drag not to step over a side or a corner it passes. */
+const DRAG_STEP = 0.1;
+
+/** The way of a drag from the first of the points on, which a fast pointer is seen at only now and then. */
+export function dragPath([from, ...points]: { x: number; y: number }[]): { x: number; y: number }[] {
+  return points.flatMap((to, i) => {
+    const { x, y } = i === 0 ? from : points[i - 1];
+    const steps = Math.ceil(Math.hypot(to.x - x, to.y - y) / DRAG_STEP);
+    return Array.from({ length: steps }, (_, s) => ({ x: x + ((to.x - x) * (s + 1)) / steps, y: y + ((to.y - y) * (s + 1)) / steps }));
+  });
+}
+
 /** Draws into an SVG element using cell units as coordinates. */
 export class SvgBuilder {
   readonly root: SVGSVGElement;
