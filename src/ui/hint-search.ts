@@ -170,6 +170,15 @@ export class HintSearch {
         entry.busy--;
         this.answer(data);
       };
+      // A worker that fails to load answers nothing, which would leave the search waiting for ever.
+      worker.onerror = (event) => {
+        event.preventDefault();
+        const waiting = [...this.calls.values()];
+        worker.terminate();
+        if (this.workers[index] === entry) this.workers[index] = null;
+        this.stopBusyWorkers();
+        for (const { reject } of waiting) reject(new Error(event.message || "the worker for hints could not be loaded"));
+      };
       made = this.workers[index] = entry;
     }
     return made;

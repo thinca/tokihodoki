@@ -99,8 +99,11 @@
         <li>プレイ時間: ページを表示している間だけ数えます。</li>
         <li>進み具合とプレイ時間は、問題ごとにブラウザに保存されます。</li>
       </ul>
+      <h3>不具合の報告と提案</h3>
+      <p><a id="report-bug" target="_blank" rel="noopener">GitHub で不具合を報告する</a>と、開いている盤面の URL とブラウザの種類が入力された状態で投稿画面が開きます。内容を確かめ、必要なら書き直してから投稿してください。投稿には GitHub のアカウントが必要で、投稿した内容は公開されます。ヒントについては、ヒント欄の「このヒントの改善を提案する」から送れます。</p>
+      <p>バージョン: <a id="version" target="_blank" rel="noopener"></a></p>
       <h3>ライセンス</h3>
-      <p>このアプリは MIT-0 ライセンスで公開しています。<a href="third-party-licenses.txt" target="_blank" rel="noopener">含まれているほかの作者の著作物とそのライセンス</a></p>
+      <p>このアプリは MIT-0 ライセンスで<a id="source-code" target="_blank" rel="noopener">ソースコード</a>を公開しています。<a href="third-party-licenses.txt" target="_blank" rel="noopener">含まれているほかの作者の著作物とそのライセンス</a></p>
       <form method="dialog">
         <button type="submit" class="primary">閉じる</button>
       </form>
@@ -131,6 +134,14 @@
       </form>
     </dialog>
     <div id="cell-panel" hidden></div>
+    <div id="error-notice" role="alert" hidden>
+      <p>予期しない問題が起きました。ページを読み直すと直ることがあります。解いた手順は保存されています。</p>
+      <div class="dialog-buttons">
+        <button id="error-reload" type="button" class="primary">読み直す</button>
+        <a id="error-report" target="_blank" rel="noopener">GitHub で報告する</a>
+        <button id="error-close" type="button">閉じる</button>
+      </div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

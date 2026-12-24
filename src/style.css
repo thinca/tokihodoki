@@ -331,6 +331,33 @@ body.empty #tools {
   margin-top: 0.75rem;
 }
 
+#error-notice {
+  position: fixed;
+  inset: 0.5rem 0.5rem auto;
+  z-index: 30;
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: 0.75rem 1rem;
+  border: 2px solid #c0392b;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
+}
+
+#error-notice[hidden] {
+  display: none;
+}
+
+#error-notice p {
+  margin: 0;
+  line-height: 1.6;
+}
+
+#error-notice .dialog-buttons {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
 body.replaying #controls,
 body.replaying #trial-controls,
 body.replaying #help,
@@ -680,6 +707,15 @@ body.trial #board svg {
   min-width: 5.5em;
   text-align: center;
   font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.hint-report {
+  margin-top: 0.8rem;
+  font-size: 0.8rem;
+}
+
+.hint-report a {
   color: var(--muted);
 }
 

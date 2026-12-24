@@ -23,6 +23,8 @@ Gestures changing the elements the previous one changed, such as cycling a cell 
 
 Supported puzzles: Slitherlink (`slither`), Nurikabe (`nurikabe`), Sudoku (`sudoku`), Heyawake (`heyawake`), Light Up (美術館, `akari`), Shikaku (四角に切れ, `shikaku`), Hashikake (橋をかけろ, `hashikake`), Masyu (ましゅ, `mashu`), Yajilin (ヤジリン, `yajilin`), Numberlink (ナンバーリンク, `numlin`), Evolmino (シンカミノ, `evolmino`).
 
+"このヒントの改善を提案する" below a hint and the link in the dialog about the app open the page for a new issue on GitHub, filled with the URL of the board, the hint included, and the commit the page was built from (`src/ui/report.ts`), as a hint can be shown again only by the code that gave it. Nothing is sent before the player posts the issue. An error that nothing else tells of shows a notice with the same link and the error (`src/ui/error-notice.ts`).
+
 The play time is measured while the page is visible and stops when the puzzle is solved. It is saved with the progress, and "最初から" resets it.
 
 Trial mode (仮置き) works like puzz.link: values entered in trial mode are drawn in orange, the first move of each stage is marked, and stages can be nested, rejected one by one, or accepted at once.

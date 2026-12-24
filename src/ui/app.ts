@@ -14,6 +14,7 @@ import { BoardZoom, type Point } from "./board-zoom.ts";
 import { drawHighlights, extentOf } from "./highlights.ts";
 import { HintSearch } from "./hint-search.ts";
 import { PlayTimer, formatDuration, type SavedTime } from "./play-timer.ts";
+import { APP_VERSION, REPOSITORY_URL, bugReportUrl, hintReportUrl } from "./report.ts";
 import { STORAGE_PREFIX, forgetAllPuzzles, forgetPuzzle, markMoved, markOpened, savedKey, savedPuzzles, type SavedPuzzle } from "./saved-puzzles.ts";
 import { SvgBuilder } from "./svg.ts";
 
@@ -358,6 +359,10 @@ export class App {
   private setupAbout(): void {
     $("supported-puzzles").textContent = puzzles.map((p) => p.name).join("、");
     $("puzzle-sources").replaceChildren(...puzzleSources());
+    ($("source-code") as HTMLAnchorElement).href = REPOSITORY_URL;
+    const version = $("version") as HTMLAnchorElement;
+    version.textContent = APP_VERSION.slice(0, 7);
+    version.href = `${REPOSITORY_URL}/commit/${APP_VERSION.replace("-dirty", "")}`;
     $("btn-about").addEventListener("click", () => this.showAbout());
   }
 
@@ -375,6 +380,7 @@ export class App {
   }
 
   private showAbout(): void {
+    ($("report-bug") as HTMLAnchorElement).href = bugReportUrl(this.boardLink(), navigator.userAgent);
     const dialog = $("about") as HTMLDialogElement;
     dialog.showModal();
     // The close button at the bottom gets the focus, and the dialog scrolls down to it.
@@ -647,6 +653,11 @@ export class App {
 
   private shareLink(code: string): string {
     return `${location.origin}${location.pathname}?${this.session!.url.query}#${code}`;
+  }
+
+  /** The address of the board as it is, with the hint shown, or null on the first screen. */
+  boardLink(): string | null {
+    return this.session && this.shareLink(this.boardCode(this.session));
   }
 
   private showShareRecord(): void {
@@ -1948,8 +1959,17 @@ export class App {
         ]
       : [];
     const paragraphs = (ps: HintText[]) => ps.flatMap((p) => this.hintText("p", p));
-    panel.replaceChildren(controls, ...copied, ...this.hintText("h3", view.title), ...paragraphs(view.paragraphs.slice(0, lead)), ...counted, ...paragraphs(view.paragraphs.slice(lead)));
+    panel.replaceChildren(controls, ...copied, ...this.hintText("h3", view.title), ...paragraphs(view.paragraphs.slice(0, lead)), ...counted, ...paragraphs(view.paragraphs.slice(lead)), this.hintReport(view, levels));
     panel.classList.add("visible", "showing-hint");
+  }
+
+  private hintReport(view: HintView, levels: number): HTMLElement {
+    const { level } = this.hint!;
+    const { steps } = view;
+    const title = (typeof view.title === "string" ? [view.title] : view.title).map((part) => (typeof part === "string" ? part : (this.session!.def.techniques.find((t) => t.id === part.technique)?.name ?? ""))).join("");
+    const where = `ヒント ${level} / ${levels}${steps ? `（${steps.caption ?? `${steps.current} / ${steps.total}`}）` : ""}`;
+    const href = hintReportUrl(this.session!.def.name, this.boardLink()!, { level: where, title });
+    return el("p", { class: "hint-report" }, el("a", { href, target: "_blank", rel: "noopener", title: "GitHub の投稿画面を、この盤面とヒントの URL を入れて開きます" }, "このヒントの改善を提案する"));
   }
 
   /** The text, with the descriptions opened of the techniques it names following it. */
