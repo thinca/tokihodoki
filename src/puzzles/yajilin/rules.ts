@@ -3,12 +3,12 @@ import { CROSS, LINE, pathsOf } from "../center-lines.ts";
 import { cellHighlights } from "../common.ts";
 import { BLACK, cellsSeen, type YajilinProblem } from "./model.ts";
 
-/** What the finished board breaks, taking undecided links as having no line and the cells no line passes as black, marked or not. */
+/** What the finished board breaks, taking undecided links as having no line. Cells no line passes have to be shaded, as in puzz.link. */
 export function finishedErrors(problem: YajilinProblem, state: BoardState): Contradiction[] {
   const { grid, clues } = problem;
   const lines: BoardState = { ...state, edges: state.edges.map((v) => (v === LINE ? LINE : CROSS)) };
   const { degree, paths } = pathsOf(grid, lines);
-  const black = (c: number) => clues[c] === null && degree[c] === 0;
+  const black = (c: number) => state.cells[c] === BLACK;
   const errors: Contradiction[] = [];
   const at = (cells: number[]) => cellHighlights(cells, "error");
   for (let c = 0; c < grid.cellCount; c++) {
@@ -21,6 +21,8 @@ export function finishedErrors(problem: YajilinProblem, state: BoardState): Cont
       errors.push({ message: "矢印の先の黒マスの数が数字と違います。", highlights: at([c]) });
     }
   }
+  const left = state.cells.flatMap((_, c) => (clues[c] === null && degree[c] === 0 && !black(c) ? [c] : []));
+  if (left.length > 0) errors.push({ message: "線も通らず、黒マスにもなっていないマスがあります。", highlights: at(left) });
   if (paths.length === 0) errors.push({ message: "線が引かれていません。", highlights: [] });
   if (paths.length > 1) errors.push({ message: "輪っかが 1 つではありません。", highlights: paths.flatMap((p) => p.links.map((index) => ({ kind: "edge" as const, index, role: "error" as const }))) });
   return errors;

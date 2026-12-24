@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { decodeBoard, encodeBoard } from "../src/core/board-code.ts";
+import { findHint } from "../src/core/engine.ts";
 import { withEvidentMarks } from "../src/core/evident-marks.ts";
 import type { Change, InputAction } from "../src/core/types.ts";
 import { yajilin } from "../src/puzzles/yajilin/index.ts";
@@ -38,21 +39,35 @@ describe("yajilin decoding", () => {
 });
 
 describe("yajilin rules", () => {
+  const lines: Pair[] = [
+    [[0, 1], [0, 2]],
+    [[0, 2], [1, 2]],
+    [[1, 2], [1, 3]],
+    [[1, 3], [2, 3]],
+    [[2, 3], [2, 2]],
+    [[2, 2], [2, 1]],
+    [[2, 1], [2, 0]],
+    [[2, 0], [1, 0]],
+    [[1, 0], [1, 1]],
+    [[1, 1], [0, 1]],
+  ];
+
   it("takes a loop through every cell but the black ones and the clues as solved", () => {
-    const lines: Pair[] = [
-      [[0, 1], [0, 2]],
-      [[0, 2], [1, 2]],
-      [[1, 2], [1, 3]],
-      [[1, 3], [2, 3]],
-      [[2, 3], [2, 2]],
-      [[2, 2], [2, 1]],
-      [[2, 1], [2, 0]],
-      [[2, 0], [1, 0]],
-      [[1, 0], [1, 1]],
-      [[1, 1], [0, 1]],
-    ];
     const { problem, state } = yajilinExample([row(">1 . . #"), row(". . . ."), row(". . . .")], [], lines);
     expect(yajilin.check(problem, state)).toEqual({ solved: true, errors: [] });
+  });
+
+  it("is not solved by the loop alone, and hints then tell the cells to shade", () => {
+    for (const left of [".", "o"]) {
+      const { problem, state } = yajilinExample([row(`>1 . . ${left}`), row(". . . ."), row(". . . .")], [], lines);
+      const corner = problem.grid.cell(0, 3);
+      const { solved, errors } = yajilin.check(problem, state);
+      expect(solved).toBe(false);
+      expect(errors.at(-1)?.highlights).toEqual([{ kind: "cell", index: corner, role: "error" }]);
+      if (left === "o") continue;
+      const hint = findHint(yajilin, problem, state);
+      expect(hint.type === "deduction" && hint.deduction.changes).toEqual([{ layer: "cells", index: corner, value: BLACK }]);
+    }
   });
 
   it("takes no black cell with a line through it", () => {
