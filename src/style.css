@@ -1153,6 +1153,10 @@ p.technique-source {
   fill: #999;
 }
 
+.clue.on-shaded.satisfied {
+  fill: rgb(127, 127, 127);
+}
+
 .answer {
   font-size: 24px;
   fill: var(--answer);

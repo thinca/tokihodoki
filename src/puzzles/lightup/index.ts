@@ -63,19 +63,20 @@ export const lightUp: PuzzleDefinition<LightUpProblem> = {
   name: "美術館",
   pzprIds: ["akari", "lightup", "bijutsukan"],
   rulesUrl: "https://www.nikoli.co.jp/ja/puzzles/akari/",
-  inputHelp: ["照らされている白マスは薄い緑で表示されます。", "電球を置けないマスには ・ を付けられます。", "ドラッグすると、最初のマスと同じものを続けて置けます。"],
+  inputHelp: ["照らされている白マスは薄い緑で表示されます。", "電球を置けないマスには ・ を付けられます。", "・ は、ドラッグすると続けて付けられます。", "数字をタップ（クリック）すると、薄くできます。"],
 
   decode(url) {
     const grid = new Grid(url.cols, url.rows);
     return createLightUpProblem(grid, decode4Cell(url.body, grid.cellCount));
   },
   createState(problem) {
-    return { cells: new Array(problem.grid.cellCount).fill(UNKNOWN), edges: [], notes: [] };
+    return { cells: new Array(problem.grid.cellCount).fill(UNKNOWN), edges: [], notes: new Array(problem.grid.cellCount).fill(0) };
   },
   isEditable(problem, layer, index) {
-    return layer === "cells" && !isWall(problem, index);
+    return layer === "notes" ? problem.clues[index] >= 0 : layer === "cells" && !isWall(problem, index);
   },
-  describeValue(_layer, value) {
+  describeValue(layer, value) {
+    if (layer === "notes") return value ? "済んだ数字" : "済んでいない数字";
     return value === LIGHT ? "電球" : value === NONE ? "・（電球なし）" : "未確定";
   },
 
@@ -114,9 +115,13 @@ export const lightUp: PuzzleDefinition<LightUpProblem> = {
       for (let c = 0; c < grid.cellCount; c++) {
         if (clues[c] < 0) continue;
         const { r, c: col } = grid.cellPosition(c);
-        svg.text(col + 0.5, r + 0.5, String(clues[c]), { class: "clue on-shaded" });
+        svg.text(col + 0.5, r + 0.5, String(clues[c]), { class: state.notes[c] ? "clue on-shaded satisfied" : "clue on-shaded" });
       }
     });
   },
-  input: createCellToggleInput<LightUpProblem>(LIGHT, NONE, (problem, cell) => !isWall(problem, cell), { primary: "電球", secondary: "・" }),
+  input: createCellToggleInput<LightUpProblem>(LIGHT, NONE, (problem, cell) => !isWall(problem, cell), { primary: "電球", secondary: "・" }, {
+    single: true,
+    cycleFromFixed: "secondary",
+    tapFixed: (ctx, cell) => ctx.apply([{ layer: "notes", index: cell, value: ctx.state.notes[cell] ? 0 : 1 }]),
+  }),
 };

@@ -3,7 +3,7 @@ import { decodeNumber16 } from "../../core/pzpr-url.ts";
 import { nativeSearch } from "../../core/native.ts";
 import type { BoardState, CheckResult, Contradiction, Highlight, PuzzleDefinition } from "../../core/types.ts";
 import { CROSS, LINE, UNKNOWN, crossesAroundPassed, isLink, linkSegment } from "../center-lines.ts";
-import { answerClass, cellHighlights, createEdgeInput, drawGridLines, labeled, letter } from "../common.ts";
+import { LINE_MODES, answerClass, cellHighlights, createEdgeInput, drawGridLines, labeled, letter } from "../common.ts";
 import { crossesBetweenApart, endsApart, engineOf, joiningApart, type NumberlinkProblem } from "./model.ts";
 import { finishedErrors } from "./rules.ts";
 import { solveNumberlink } from "./solver.ts";
@@ -50,7 +50,7 @@ export const numberlink: PuzzleDefinition<NumberlinkProblem> = {
   rulesUrl: "https://www.nikoli.co.jp/ja/puzzles/numberlink/",
   inputHelp: [
     "マスからマスへドラッグすると線を引きます。右ドラッグでは、線を引かない印の × を付けます。",
-    "マスの境目をタップ（クリック）すると、線や × を置きます。",
+    "マスの境目をクリックすると線を引き、右クリックすると × を付けます。スマートフォンでは、タップすると × を付けます。",
   ],
 
   decode(url) {
@@ -102,5 +102,5 @@ export const numberlink: PuzzleDefinition<NumberlinkProblem> = {
     });
   },
   edgeSegment: (problem, index) => linkSegment(problem.grid, index),
-  input: createEdgeInput<NumberlinkProblem>({ primary: "線", secondary: "×" }, { acrossCells: true }),
+  input: createEdgeInput<NumberlinkProblem>(LINE_MODES, { acrossCells: true, cycleMarks: true }),
 };

@@ -1470,9 +1470,9 @@ export class App {
     if (modes) {
       $("btn-mode-primary").textContent = modes.primary;
       $("btn-mode-secondary").textContent = modes.secondary;
-      $("btn-mode-cycle").textContent = "切り替え";
+      $("btn-mode-cycle").textContent = modes.cycle?.label ?? "切り替え";
       $("btn-mode-primary").title = "";
-      $("btn-mode-cycle").title = `なし→${modes.primary}→${modes.secondary}→なし の順に切り替えます`;
+      $("btn-mode-cycle").title = modes.cycle?.title ?? `なし→${modes.primary}→${modes.secondary}→なし の順に切り替えます`;
     } else if (values) {
       $("btn-mode-primary").textContent = "パネル";
       $("btn-mode-cycle").textContent = "順繰り";

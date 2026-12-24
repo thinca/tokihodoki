@@ -184,7 +184,7 @@ export const heyawake: PuzzleDefinition<HeyawakeProblem> = {
   name: "へやわけ",
   pzprIds: ["heyawake", "heyawacky"],
   rulesUrl: "https://www.nikoli.co.jp/ja/puzzles/heyawake/",
-  inputHelp: ["白マスは薄い緑で表示されます。", "ドラッグすると、最初のマスと同じものを続けて塗れます。"],
+  inputHelp: ["白マスは薄い緑で表示されます。", "ドラッグすると、最初のマスと同じものを続けて塗れます。黒マスは隣り合わないように、1 マスおきに塗ります。"],
 
   decode(url) {
     return decodeHeyawake(new Grid(url.cols, url.rows), url.body);
@@ -242,5 +242,5 @@ export const heyawake: PuzzleDefinition<HeyawakeProblem> = {
       }
     });
   },
-  input: createCellToggleInput<HeyawakeProblem>(BLACK, WHITE, () => true, { primary: "黒マス", secondary: "白マス" }),
+  input: createCellToggleInput<HeyawakeProblem>(BLACK, WHITE, () => true, { primary: "黒マス", secondary: "白マス" }, { apart: true }),
 };

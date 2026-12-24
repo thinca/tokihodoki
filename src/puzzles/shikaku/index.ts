@@ -60,7 +60,7 @@ export const shikaku: PuzzleDefinition<ShikakuProblem> = {
   rulesUrl: "https://www.nikoli.co.jp/ja/puzzles/shikaku/",
   inputHelp: [
     "点から点へドラッグすると境界線を引きます。",
-    "右ドラッグでは、マスからマスへ補助線を引きます。補助線は、同じ長方形に入るマスどうしを結ぶ印です。",
+    "マスの内側からのドラッグや右ドラッグでは、マスからマスへ補助線を引きます。補助線は、同じ長方形に入るマスどうしを結ぶ印です。",
     "辺をタップ（クリック）すると、境界線や補助線を置きます。",
   ],
 
@@ -120,5 +120,5 @@ export const shikaku: PuzzleDefinition<ShikakuProblem> = {
       }
     });
   },
-  input: createEdgeInput<ShikakuProblem>({ primary: "境界線", secondary: "補助線" }, { secondaryAcrossCells: true }),
+  input: createEdgeInput<ShikakuProblem>({ primary: "境界線", secondary: "補助線" }, { secondaryAcrossCells: true, marksFromInside: true }),
 };

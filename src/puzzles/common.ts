@@ -1,7 +1,7 @@
 import type { SolveResult } from "../core/engine.ts";
 import type { Grid } from "../core/grid.ts";
 import { negate, type Literal, type UniqueSolveResult } from "../core/sat.ts";
-import type { BoardState, Highlight, HintPointer, InputAction, InputHandler, Layer, Problem, SlideStop, ViewContext } from "../core/types.ts";
+import type { BoardState, Highlight, HintPointer, InputAction, InputContext, InputHandler, Layer, Problem, SlideStop, ViewContext } from "../core/types.ts";
 import type { SvgBuilder } from "../ui/svg.ts";
 
 export function drawGridLines(svg: SvgBuilder, grid: Grid, { dashed = false } = {}): void {
@@ -76,6 +76,17 @@ const EDGE_CROSS = 2;
 const TAP_REACH = 0.5;
 /** In cell units, how near the middle of an edge a drag marking edges passes it. */
 const PASS_REACH = 0.3;
+/** In cell units, how far from the center of a cell along each axis a point is still inside it, rather than on its sides. */
+const INSIDE_REACH = 0.25;
+/** In cell units, how near a grid point a drag along the edges has to come to reach it. */
+const VERTEX_REACH = 0.35;
+
+/** For puzzles of lines on touch screens, where a drag draws one well and a tap is left for crosses. */
+export const LINE_MODES = {
+  primary: "線",
+  secondary: "×",
+  cycle: { label: "線・×", title: "ドラッグで線を引き、タップで × を付けます" },
+};
 
 interface EdgeDrag {
   x: number;
@@ -84,6 +95,10 @@ interface EdgeDrag {
   cell: number;
   mode: "line" | "erase" | null;
   action: InputAction;
+  /** Whether it marks edges rather than drawing lines. */
+  marks: boolean;
+  /** Whether it goes from cell to cell, across the edges, rather than along them. */
+  across: boolean;
   moved: boolean;
   startEdge: number;
   /** Edges a drag marking them has passed but not marked, the first until a second one tells that it is no tap. */
@@ -96,21 +111,26 @@ interface EdgeDrag {
  * unless the pointer went elsewhere before it was released.
  * With `secondaryAcrossCells`, a secondary drag goes from cell to cell, marking the edges it crosses;
  * with `acrossCells`, a primary drag does too, drawing lines across them, for lines joining the
- * centers of cells.
+ * centers of cells. With `marksFromInside`, a primary drag starting inside a cell marks as a
+ * secondary one, as in puzz.link, and so does one that goes through the middle of a cell before it
+ * reaches a point, as a finger seldom starts just where it aims. With `cycleMarks`, a tap of the
+ * cycle action marks, leaving lines to drags.
  */
 export function createEdgeInput<P extends Problem>(
-  modes: { primary: string; secondary: string },
-  options: { secondaryAcrossCells?: boolean; acrossCells?: boolean } = {},
+  modes: NonNullable<InputHandler<P>["modes"]>,
+  options: { secondaryAcrossCells?: boolean; acrossCells?: boolean; marksFromInside?: boolean; cycleMarks?: boolean } = {},
 ): InputHandler<P> {
   let drag: EdgeDrag | null = null;
   const isSecondary = (action: InputAction) => action === "secondary" || action === "cycleBack";
-  const acrossCells = (action: InputAction) => options.acrossCells || (isSecondary(action) && options.secondaryAcrossCells);
+  const isInside = ({ x, y }: { x: number; y: number }, reach: number) => [x, y].every((v) => Math.abs(v - Math.floor(v) - 0.5) < reach);
 
   return {
     modes,
     pointerDown(ctx, pointer) {
       const { grid } = ctx.problem;
       const { edge, distance } = grid.nearestEdge(pointer.x, pointer.y);
+      const marks = isSecondary(pointer.action) || (options.marksFromInside === true && isInside(pointer, INSIDE_REACH));
+      const across = options.acrossCells === true || (marks && options.secondaryAcrossCells === true);
       drag = {
         x: pointer.x,
         y: pointer.y,
@@ -118,16 +138,21 @@ export function createEdgeInput<P extends Problem>(
         cell: grid.cellAt(pointer.x, pointer.y),
         mode: null,
         action: pointer.action,
+        marks,
+        across,
         moved: false,
         startEdge: edge,
-        passed: isSecondary(pointer.action) && !acrossCells(pointer.action) && distance <= PASS_REACH ? [edge] : [],
+        passed: marks && !across && distance <= PASS_REACH ? [edge] : [],
       };
     },
     pointerMove(ctx, pointer) {
       if (!drag) return;
       const { grid } = ctx.problem;
-      const secondary = isSecondary(drag.action);
-      if (acrossCells(drag.action)) {
+      if (options.marksFromInside && !drag.marks && drag.mode === null && isInside(pointer, 0.5 - VERTEX_REACH)) {
+        drag.marks = true;
+        drag.across = options.secondaryAcrossCells === true;
+      }
+      if (drag.across) {
         // Marks go from cell to cell across the edge between them, as auxiliary lines in puzz.link.
         const cell = grid.cellAt(pointer.x, pointer.y);
         if (cell === drag.cell) return;
@@ -136,13 +161,13 @@ export function createEdgeInput<P extends Problem>(
         const edge = drag.cell < 0 ? -1 : grid.cellEdges[cell].find((e) => grid.edgeCells[e].includes(drag!.cell));
         drag.cell = cell;
         if (edge === undefined || edge < 0) return;
-        const mark = secondary ? EDGE_CROSS : EDGE_LINE;
+        const mark = drag.marks ? EDGE_CROSS : EDGE_LINE;
         drag.mode ??= ctx.state.edges[edge] === mark ? "erase" : "line";
         ctx.apply([{ layer: "edges", index: edge, value: drag.mode === "erase" ? 0 : mark }]);
         return;
       }
       drag.moved ||= Math.hypot(pointer.x - drag.x, pointer.y - drag.y) > TAP_REACH;
-      if (secondary) {
+      if (drag.marks) {
         const { edge, distance } = grid.nearestEdge(pointer.x, pointer.y);
         if (edge < 0 || distance > PASS_REACH) return;
         if (!drag.passed.includes(edge)) drag.passed.push(edge);
@@ -155,7 +180,7 @@ export function createEdgeInput<P extends Problem>(
         return;
       }
       const { vertex, distance } = grid.nearestVertex(pointer.x, pointer.y);
-      if (vertex < 0 || vertex === drag.vertex || distance > 0.35) return;
+      if (vertex < 0 || vertex === drag.vertex || distance > VERTEX_REACH) return;
       const edge = grid.vertexEdges[vertex].find((e) => grid.edgeVertices[e].includes(drag!.vertex));
       drag.vertex = vertex;
       if (edge === undefined) return;
@@ -166,7 +191,8 @@ export function createEdgeInput<P extends Problem>(
     pointerUp(ctx) {
       if (drag && drag.startEdge >= 0 && drag.mode === null && (!drag.moved || drag.passed.length > 0)) {
         const current = ctx.state.edges[drag.startEdge];
-        ctx.apply([{ layer: "edges", index: drag.startEdge, value: nextMarkValue(drag.action, current, EDGE_LINE, EDGE_CROSS) }]);
+        const action = options.cycleMarks && drag.action === "cycle" ? "secondary" : drag.action;
+        ctx.apply([{ layer: "edges", index: drag.startEdge, value: nextMarkValue(action, current, EDGE_LINE, EDGE_CROSS) }]);
       }
       drag = null;
     },
@@ -187,38 +213,66 @@ export function nextMarkValue(action: InputAction, current: number, primaryValue
   }
 }
 
+interface CellToggleOptions<P extends Problem> {
+  /** Whether cells of the primary mark never touch: a drag then leaves out those that would, and keeps those there. */
+  apart?: boolean;
+  /** Whether a drag puts the primary mark only on its first cell. */
+  single?: boolean;
+  /** What the cycle action drags from a cell that cannot be changed. */
+  cycleFromFixed?: "primary" | "secondary";
+  /** Called when a cell that cannot be changed is tapped. */
+  tapFixed?(ctx: InputContext<P>, cell: number): void;
+}
+
 /**
  * Input for puzzles where each cell takes one of two marks.
- * Dragging paints the value decided at the first cell.
+ * Dragging paints the value decided at the first cell, as if it were empty when it cannot be changed.
  */
 export function createCellToggleInput<P extends Problem>(
   primaryValue: number,
   secondaryValue: number,
   isEditable: (problem: P, cell: number) => boolean,
   modes: InputHandler<P>["modes"],
+  options: CellToggleOptions<P> = {},
 ): InputHandler<P> {
-  let paint: { value: number; last: number } | null = null;
+  let paint: { value: number; first: number; last: number; fromPrimary: boolean; moved: boolean } | null = null;
 
-  const paintAt = (ctx: Parameters<InputHandler<P>["pointerDown"]>[0], x: number, y: number) => {
+  const parity = ({ grid }: P, cell: number) => {
+    const { r, c } = grid.cellPosition(cell);
+    return (r + c) % 2;
+  };
+  const leavesOut = ({ problem, state }: InputContext<P>, cell: number) => {
+    const { value, first, fromPrimary } = paint!;
+    if (!isEditable(problem, cell)) return true;
+    if (value === primaryValue) return (options.single === true && cell !== first) || (options.apart === true && parity(problem, cell) !== parity(problem, first));
+    return options.apart === true && !fromPrimary && state.cells[cell] === primaryValue;
+  };
+  const paintAt = (ctx: InputContext<P>, x: number, y: number) => {
     if (!paint) return;
     const cell = ctx.problem.grid.cellAt(x, y);
-    if (cell < 0 || cell === paint.last || !isEditable(ctx.problem, cell)) return;
+    if (cell < 0 || cell === paint.last) return;
     paint.last = cell;
-    ctx.apply([{ layer: "cells", index: cell, value: paint.value }]);
+    if (!leavesOut(ctx, cell)) ctx.apply([{ layer: "cells", index: cell, value: paint.value }]);
   };
 
   return {
     modes,
     pointerDown(ctx, pointer) {
+      paint = null;
       const cell = ctx.problem.grid.cellAt(pointer.x, pointer.y);
-      if (cell < 0 || !isEditable(ctx.problem, cell)) return;
-      paint = { value: nextMarkValue(pointer.action, ctx.state.cells[cell], primaryValue, secondaryValue), last: -1 };
+      if (cell < 0) return;
+      const fixed = !isEditable(ctx.problem, cell);
+      const current = fixed ? 0 : ctx.state.cells[cell];
+      const action = fixed && pointer.action === "cycle" ? (options.cycleFromFixed ?? "primary") : pointer.action;
+      paint = { value: nextMarkValue(action, current, primaryValue, secondaryValue), first: cell, last: -1, fromPrimary: current === primaryValue, moved: false };
       paintAt(ctx, pointer.x, pointer.y);
     },
     pointerMove(ctx, pointer) {
+      if (paint && ctx.problem.grid.cellAt(pointer.x, pointer.y) !== paint.first) paint.moved = true;
       paintAt(ctx, pointer.x, pointer.y);
     },
-    pointerUp() {
+    pointerUp(ctx) {
+      if (paint && !paint.moved && !isEditable(ctx.problem, paint.first)) options.tapFixed?.(ctx, paint.first);
       paint = null;
     },
   };

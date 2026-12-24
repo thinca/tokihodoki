@@ -14,7 +14,7 @@ import {
   vertexHighlight,
   type SlitherProblem,
 } from "./model.ts";
-import { FEW_WAYS, answerClass, createEdgeInput, labeled } from "../common.ts";
+import { FEW_WAYS, LINE_MODES, answerClass, createEdgeInput, labeled } from "../common.ts";
 import { engineOf } from "./native.ts";
 import { slitherTechniques } from "./techniques.ts";
 import { solveSlither } from "./solver.ts";
@@ -89,7 +89,7 @@ export const slither: PuzzleDefinition<SlitherProblem> = {
   rulesUrl: "https://www.nikoli.co.jp/ja/puzzles/slitherlink/",
   inputHelp: [
     "点から点へドラッグすると線を引きます。右ドラッグでは × を付けます。",
-    "辺をタップ（クリック）すると、線や × を置きます。",
+    "辺をクリックすると線を引き、右クリックすると × を付けます。スマートフォンでは、タップすると × を付けます。",
   ],
 
   decode(url) {
@@ -157,5 +157,5 @@ export const slither: PuzzleDefinition<SlitherProblem> = {
       }
     });
   },
-  input: createEdgeInput<SlitherProblem>({ primary: "線", secondary: "×" }),
+  input: createEdgeInput<SlitherProblem>(LINE_MODES, { cycleMarks: true }),
 };

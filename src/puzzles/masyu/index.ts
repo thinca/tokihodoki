@@ -2,7 +2,7 @@ import { Grid } from "../../core/grid.ts";
 import { nativeSearch } from "../../core/native.ts";
 import type { BoardState, CheckResult, Contradiction, Highlight, PuzzleDefinition } from "../../core/types.ts";
 import { crossesAroundPassed } from "../center-lines.ts";
-import { answerClass, cellHighlights, createEdgeInput, drawGridLines } from "../common.ts";
+import { LINE_MODES, answerClass, cellHighlights, createEdgeInput, drawGridLines } from "../common.ts";
 import { BLACK, CROSS, LINE, UNKNOWN, WHITE, decodeCircles, engineOf, isLink, linkSegment, type MasyuProblem } from "./model.ts";
 import { finishedErrors } from "./rules.ts";
 import { solveMasyu } from "./solver.ts";
@@ -41,7 +41,7 @@ export const masyu: PuzzleDefinition<MasyuProblem> = {
   rulesUrl: "https://www.nikoli.co.jp/ja/puzzles/masyu/",
   inputHelp: [
     "マスからマスへドラッグすると線を引きます。右ドラッグでは、線を引かない印の × を付けます。",
-    "マスの境目をタップ（クリック）すると、線や × を置きます。",
+    "マスの境目をクリックすると線を引き、右クリックすると × を付けます。スマートフォンでは、タップすると × を付けます。",
   ],
 
   decode(url) {
@@ -92,5 +92,5 @@ export const masyu: PuzzleDefinition<MasyuProblem> = {
     });
   },
   edgeSegment: (problem, index) => linkSegment(problem.grid, index),
-  input: createEdgeInput<MasyuProblem>({ primary: "線", secondary: "×" }, { acrossCells: true }),
+  input: createEdgeInput<MasyuProblem>(LINE_MODES, { acrossCells: true, cycleMarks: true }),
 };

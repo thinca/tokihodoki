@@ -9,7 +9,7 @@ export type Layer = "cells" | "edges" | "notes";
 export interface BoardState {
   cells: number[];
   edges: number[];
-  /** Per cell, the bit set of digits noted as possible (bit `d` for digit `d`), or in Yajilin, 1 for a clue the player marked as finished. Empty for puzzles without either. */
+  /** Per cell, the bit set of digits noted as possible (bit `d` for digit `d`), or in Yajilin and Light Up, 1 for a clue the player marked as finished. Empty for puzzles without either. */
   notes: number[];
 }
 
@@ -364,7 +364,12 @@ export interface InputHandler<P extends Problem> {
    * Names of the two marks entered by the primary and secondary actions.
    * When given, the UI lets the player choose the action for touch and left clicks.
    */
-  modes?: { primary: string; secondary: string };
+  modes?: {
+    primary: string;
+    secondary: string;
+    /** What the cycle actions do, where they do not step through the marks. */
+    cycle?: { label: string; title: string };
+  };
   /**
    * Keys offered in a panel beside the cell the pointer selects. `value` is what the key enters,
    * shown pressed when the cell has it, as a value or among its notes.

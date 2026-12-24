@@ -138,5 +138,5 @@ export const nurikabe: PuzzleDefinition<NurikabeProblem> = {
       }
     });
   },
-  input: createCellToggleInput<NurikabeProblem>(BLACK, WHITE, (problem, cell) => !hasClue(problem, cell), { primary: "黒マス", secondary: "白マス" }),
+  input: createCellToggleInput<NurikabeProblem>(BLACK, WHITE, (problem, cell) => !hasClue(problem, cell), { primary: "黒マス", secondary: "白マス" }, { cycleFromFixed: "secondary" }),
 };
