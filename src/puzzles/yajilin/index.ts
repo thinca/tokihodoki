@@ -1,6 +1,6 @@
 import { Grid } from "../../core/grid.ts";
 import { boardOf, nativeSearch } from "../../core/native.ts";
-import type { BoardState, Change, CheckResult, Contradiction, Highlight, InputHandler, PuzzleDefinition } from "../../core/types.ts";
+import type { BoardState, Change, CheckResult, Contradiction, Highlight, InputAction, InputContext, InputHandler, PuzzleDefinition } from "../../core/types.ts";
 import type { SvgBuilder } from "../../ui/svg.ts";
 import { CROSS, LINE, UNKNOWN as OPEN, crossesAroundPassed, isLink, linkSegment, pathsOf } from "../center-lines.ts";
 import { answerClass, cellHighlights, createEdgeInput, drawGridLines, nextMarkValue } from "../common.ts";
@@ -36,29 +36,89 @@ function check(problem: YajilinProblem, state: BoardState): CheckResult {
 
 const search = nativeSearch<YajilinProblem>(engineOf, (_problem, _state, _index, layer) => (layer === "cells" ? [BLACK, WHITE] : [LINE, CROSS]));
 
-/** Tapping a cell shades it or marks it white, and tapping a clue marks it as finished; dragging from cell to cell draws lines. */
+/** In cell units, how near a side of a cell a tap is on the side, but for its ends. As in puzz.link. */
+const SIDE_REACH = 0.22;
+
+/** The link through the side of a cell the point is on, or -1. */
+function linkOn({ grid, clues }: YajilinProblem, x: number, y: number): number {
+  const { edge } = grid.nearestEdge(x, y);
+  const [across, along] = [x, y].map((v) => Math.abs(v - Math.round(v))).sort((a, b) => a - b);
+  if (across >= SIDE_REACH || along < SIDE_REACH) return -1;
+  return edge >= 0 && isLink(grid, edge) && grid.edgeCells[edge].every((c) => clues[c] === null) ? edge : -1;
+}
+
+function hasLine({ grid }: YajilinProblem, { edges }: BoardState, cell: number): boolean {
+  return grid.cellEdges[cell].some((e) => isLink(grid, e) && edges[e] === LINE);
+}
+
+/**
+ * Tapping a cell shades it or marks it white, and tapping a clue marks it as finished; dragging
+ * from cell to cell draws lines. The secondary action crosses out the link pressed between two
+ * cells, and otherwise marks the cells dragged through. As in puzz.link, lines and black cells
+ * keep off each other.
+ */
 function createYajilinInput(): InputHandler<YajilinProblem> {
+  type Context = InputContext<YajilinProblem>;
   const modes = { primary: "黒マス・線", secondary: "白マス・×" };
   const lines = createEdgeInput<YajilinProblem>(modes, { acrossCells: true });
-  let press: { cell: number; moved: boolean; action: Parameters<InputHandler<YajilinProblem>["pointerDown"]>[1]["action"] } | null = null;
+  let press: { cell: number; moved: boolean; action: InputAction } | null = null;
+  let paint: { value: number; last: number; overBlack: boolean } | null = null;
+
+  const keepingOffBlack = (ctx: Context): Context => ({
+    ...ctx,
+    apply: (changes) => ctx.apply(changes.filter((ch) => ch.value !== LINE || ctx.problem.grid.edgeCells[ch.index].every((c) => ctx.state.cells[c] !== BLACK))),
+  });
+  const nextValue = ({ problem, state }: Context, cell: number, action: InputAction) => {
+    const current = state.cells[cell];
+    return hasLine(problem, state, cell) && current !== UNKNOWN ? UNKNOWN : nextMarkValue(action, current, BLACK, WHITE);
+  };
+  const enter = (ctx: Context, cell: number, value: number) => {
+    if (value === UNKNOWN || !hasLine(ctx.problem, ctx.state, cell)) ctx.apply([{ layer: "cells", index: cell, value }]);
+  };
+  const paintOn = (ctx: Context, cell: number) => {
+    if (!paint || cell < 0 || cell === paint.last) return;
+    paint.last = cell;
+    if (ctx.problem.clues[cell] !== null || (ctx.state.cells[cell] === BLACK && !paint.overBlack)) return;
+    enter(ctx, cell, paint.value);
+  };
+
   return {
     modes,
     pointerDown(ctx, pointer) {
-      press = { cell: ctx.problem.grid.cellAt(pointer.x, pointer.y), moved: false, action: pointer.action };
-      lines.pointerDown(ctx, pointer);
+      const { problem, state } = ctx;
+      const { action } = pointer;
+      press = null;
+      paint = null;
+      const cell = problem.grid.cellAt(pointer.x, pointer.y);
+      const secondary = action === "secondary" || action === "cycleBack";
+      const link = secondary ? linkOn(problem, pointer.x, pointer.y) : -1;
+      if (link >= 0) {
+        ctx.apply([{ layer: "edges", index: link, value: nextMarkValue("secondary", state.edges[link], LINE, CROSS) }]);
+        return;
+      }
+      press = { cell, moved: false, action };
+      if (!secondary) lines.pointerDown(ctx, pointer);
+      else if (cell >= 0) {
+        paint = { value: problem.clues[cell] !== null ? WHITE : nextValue(ctx, cell, action), last: -1, overBlack: state.cells[cell] === BLACK };
+        paintOn(ctx, cell);
+      }
     },
     pointerMove(ctx, pointer) {
       if (!press) return;
-      if (ctx.problem.grid.cellAt(pointer.x, pointer.y) !== press.cell) press.moved = true;
-      lines.pointerMove!(ctx, pointer);
+      const cell = ctx.problem.grid.cellAt(pointer.x, pointer.y);
+      if (cell !== press.cell) press.moved = true;
+      // Black cells side by side break the rules, so only the first one is shaded.
+      if (paint && paint.value !== BLACK) paintOn(ctx, cell);
+      else if (!paint) lines.pointerMove!(keepingOffBlack(ctx), pointer);
     },
     pointerUp(ctx) {
-      if (press && !press.moved && press.cell >= 0 && ctx.problem.clues[press.cell] !== null) {
-        ctx.apply([{ layer: "notes", index: press.cell, value: ctx.state.notes[press.cell] ? 0 : 1 }]);
-      } else if (press && !press.moved && press.cell >= 0) {
-        ctx.apply([{ layer: "cells", index: press.cell, value: nextMarkValue(press.action, ctx.state.cells[press.cell], BLACK, WHITE) }]);
-      } else if (press) lines.pointerUp!(ctx);
+      if (press && !press.moved && press.cell >= 0) {
+        const { cell, action } = press;
+        if (ctx.problem.clues[cell] !== null) ctx.apply([{ layer: "notes", index: cell, value: ctx.state.notes[cell] ? 0 : 1 }]);
+        else if (!paint) enter(ctx, cell, nextValue(ctx, cell, action));
+      }
       press = null;
+      paint = null;
     },
   };
 }
@@ -69,12 +129,14 @@ function crossesAroundBlack({ grid }: YajilinProblem, { cells, edges }: BoardSta
 }
 
 /** Whether the clue has its black cells, with no cell left before it that could still be black. */
-function isSatisfied({ grid, clues }: YajilinProblem, { cells, edges }: BoardState, cell: number): boolean {
+function isSatisfied(problem: YajilinProblem, state: BoardState, cell: number): boolean {
+  const { grid, clues } = problem;
+  const { cells } = state;
   const { direction, count } = clues[cell]!;
   if (direction < 0 || count < 0) return false;
   const seen = cellsSeen(grid, cell, direction);
   const cannotBeBlack = (c: number) =>
-    clues[c] !== null || cells[c] !== UNKNOWN || grid.cellEdges[c].some((e) => isLink(grid, e) && edges[e] === LINE) || grid.cellNeighbors[c].some((n) => cells[n] === BLACK);
+    clues[c] !== null || cells[c] !== UNKNOWN || hasLine(problem, state, c) || grid.cellNeighbors[c].some((n) => cells[n] === BLACK);
   return seen.every(cannotBeBlack) && seen.filter((c) => cells[c] === BLACK).length === count;
 }
 
@@ -99,7 +161,8 @@ export const yajilin: PuzzleDefinition<YajilinProblem> = {
   rulesUrl: "https://www.nikoli.co.jp/ja/puzzles/yajilin/",
   inputHelp: [
     "マスをタップ（クリック）すると、黒マスや、黒マスにしない印の白マスを置きます。",
-    "マスからマスへドラッグすると線を引きます。右ドラッグでは、線を引かない印の × を付けます。",
+    "マスからマスへドラッグすると線を引きます。右ドラッグでは、通ったマスに白マスの印を付けます。",
+    "マスの境目を右クリックすると、線を引かない印の × を付けます。",
     "数字は、矢印の先の黒マスが揃うと薄くなります。タップ（クリック）して薄くすることもできます。",
   ],
 

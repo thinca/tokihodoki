@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { decodeBoard, encodeBoard } from "../src/core/board-code.ts";
 import { withEvidentMarks } from "../src/core/evident-marks.ts";
-import type { Change } from "../src/core/types.ts";
+import type { Change, InputAction } from "../src/core/types.ts";
 import { yajilin } from "../src/puzzles/yajilin/index.ts";
 import { BLACK, decodeArrowNumbers, encodeArrowNumbers, type Clue } from "../src/puzzles/yajilin/model.ts";
 import { solveYajilin } from "../src/puzzles/yajilin/solver.ts";
@@ -167,5 +167,73 @@ describe("yajilin clues", () => {
     const state = yajilin.createState(problem);
     state.notes[0] = 1;
     expect(decodeBoard(yajilin, problem, encodeBoard(yajilin, problem, state))).toEqual(state);
+  });
+});
+
+describe("yajilin taps", () => {
+  const { problem } = yajilinExample([row(". . ."), row(". . >0")], []);
+  const { grid } = problem;
+  const between = grid.edgeBetween(0, 1);
+  const drag = (points: [number, number][], action: InputAction, marked: Change[] = []) => {
+    const state = yajilin.createState(problem);
+    for (const ch of marked) state[ch.layer][ch.index] = ch.value;
+    const applied: Change[] = [];
+    const apply = (changes: Change[]) => {
+      for (const ch of changes) {
+        state[ch.layer][ch.index] = ch.value;
+        applied.push(ch);
+      }
+    };
+    const ctx = { problem, state, cursor: null, notes: false, setCursor() {}, apply };
+    const [first, ...rest] = points.map(([x, y]) => ({ x, y, action }));
+    yajilin.input.pointerDown(ctx, first);
+    for (const point of rest) yajilin.input.pointerMove!(ctx, point);
+    yajilin.input.pointerUp!(ctx);
+    return applied;
+  };
+  const tap = (x: number, y: number, action: InputAction, marked: Change[] = []) => drag([[x, y]], action, marked);
+  const cell = (index: number, value: number): Change => ({ layer: "cells", index, value });
+  const line: Change = { layer: "edges", index: between, value: 1 };
+  const cross: Change = { layer: "edges", index: between, value: 2 };
+
+  it("crosses out the link between two cells with a secondary tap, from either side, and takes the cross back", () => {
+    for (const x of [0.85, 1.15]) {
+      expect(tap(x, 0.5, "secondary")).toEqual([cross]);
+      expect(tap(x, 0.5, "cycleBack")).toEqual([cross]);
+      expect(tap(x, 0.5, "secondary", [cross])).toEqual([{ ...cross, value: 0 }]);
+    }
+  });
+
+  it("marks the cell elsewhere: inside it, at its corners, on the border and beside a clue", () => {
+    expect(tap(0.7, 0.5, "secondary")).toEqual([{ layer: "cells", index: 0, value: 2 }]);
+    expect(tap(0.9, 0.9, "secondary")).toEqual([{ layer: "cells", index: 0, value: 2 }]);
+    expect(tap(0.1, 0.5, "secondary")).toEqual([{ layer: "cells", index: 0, value: 2 }]);
+    expect(tap(1.9, 1.5, "secondary")).toEqual([{ layer: "cells", index: 4, value: 2 }]);
+  });
+
+  it("shades the cell with a primary tap even near its side", () => {
+    expect(tap(0.9, 0.5, "primary")).toEqual([{ layer: "cells", index: 0, value: BLACK }]);
+  });
+
+  it("marks the cells of a secondary drag white, or takes the marks back, passing over black cells and clues", () => {
+    const row: [number, number][] = [[0.5, 0.5], [1.5, 0.5], [2.5, 0.5], [2.5, 1.5], [1.5, 1.5]];
+    expect(drag(row, "secondary")).toEqual([cell(0, 2), cell(1, 2), cell(2, 2), cell(4, 2)]);
+    expect(drag(row, "secondary", [cell(1, BLACK)])).toEqual([cell(0, 2), cell(2, 2), cell(4, 2)]);
+    expect(drag(row, "secondary", [cell(0, 2), cell(1, BLACK), cell(2, 2)])).toEqual([cell(0, 0), cell(2, 0), cell(4, 0)]);
+    expect(drag(row, "cycleBack", [cell(0, 2)])).toEqual([cell(0, BLACK)]);
+  });
+
+  it("puts a single cross with a drag from between two cells", () => {
+    expect(drag([[0.9, 0.5], [1.5, 0.5], [2.5, 0.5]], "secondary")).toEqual([cross]);
+  });
+
+  it("keeps lines and black cells off each other", () => {
+    const across: [number, number][] = [[0.5, 0.5], [1.5, 0.5], [2.5, 0.5]];
+    expect(drag(across, "primary")).toHaveLength(2);
+    expect(drag(across, "primary", [cell(1, BLACK)])).toEqual([]);
+    expect(tap(0.5, 0.5, "primary", [line])).toEqual([]);
+    expect(tap(0.5, 0.5, "secondary", [line])).toEqual([]);
+    expect(tap(0.5, 0.5, "secondary", [line, cell(0, 2)])).toEqual([cell(0, 0)]);
+    expect(tap(0.5, 0.5, "cycle", [line, cell(0, BLACK)])).toEqual([cell(0, 0)]);
   });
 });
