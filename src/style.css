@@ -677,6 +677,10 @@ body.trial #board svg {
   gap: 0.4rem;
 }
 
+body:not(.debug) #btn-check {
+  grid-column: 1 / -1;
+}
+
 .hint-button {
   grid-column: 1 / -1;
   font-size: 1.05rem;
