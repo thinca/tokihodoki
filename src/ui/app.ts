@@ -420,7 +420,7 @@ export class App {
     ($("report-bug") as HTMLAnchorElement).href = bugReportUrl(this.boardLink(), navigator.userAgent);
     const dialog = $("about") as HTMLDialogElement;
     dialog.showModal();
-    // The close button at the bottom gets the focus, and the dialog scrolls down to it.
+    // Browsers open it again where it was scrolled to.
     dialog.scrollTop = 0;
   }
 

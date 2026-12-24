@@ -312,6 +312,35 @@ body.empty #tools {
   text-align: right;
 }
 
+#about {
+  padding-top: 0;
+}
+
+#about #about-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 -1.25rem 0.5rem;
+  padding: 0.5rem 0.75rem 0.5rem 1.25rem;
+  border-bottom: 1px solid #ddd;
+  background: #fff;
+}
+
+#about-header h2 {
+  margin: 0;
+}
+
+#about-header button {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  border: none;
+  background: none;
+  font-size: 1.1rem;
+}
+
 #share-record fieldset {
   border: 1px solid #ddd;
   border-radius: 6px;
