@@ -113,6 +113,10 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string,
 }
 
 /** Sites where players find puzzles to paste. */
+function puzzleNames(): HTMLElement {
+  return el("ul", { class: "puzzle-names" }, ...puzzles.map((p) => el("li", {}, p.name)));
+}
+
 function puzzleSources(): HTMLElement[] {
   const link = (href: string, text: string) => el("a", { href, target: "_blank", rel: "noopener" }, text);
   return [
@@ -389,7 +393,7 @@ export class App {
 
   private setupAbout(): void {
     this.setupSendRecords();
-    $("supported-puzzles").textContent = puzzles.map((p) => p.name).join("、");
+    $("supported-puzzles").replaceWith(puzzleNames());
     $("puzzle-sources").replaceChildren(...puzzleSources());
     ($("source-code") as HTMLAnchorElement).href = REPOSITORY_URL;
     const version = $("version") as HTMLAnchorElement;
@@ -574,7 +578,7 @@ export class App {
     }
     const def = findPuzzleByPzprId(url.pid);
     if (!def) {
-      alert(`「${url.pid}」には対応していません。対応パズル: ${puzzles.map((p) => p.name).join("、")}`);
+      alert(`「${url.pid}」には対応していません。対応しているパズルは、右上の「?」から確かめられます。`);
       return false;
     }
     let problem: Problem;
@@ -1618,7 +1622,9 @@ export class App {
         { class: "placeholder" },
         ...this.renderSavedPuzzles(),
         el("p", {}, "解きたい問題の URL か、数独の盤面を上の欄に貼り付けてください。"),
-        el("ul", {}, el("li", {}, `対応パズル: ${puzzles.map((p) => p.name).join("、")}`), el("li", {}, "読み込める URL: puzz.link・pzplus・pzv.jp（数独は 81 マスの盤面も）")),
+        el("p", {}, "読み込める URL: puzz.link・pzplus・pzv.jp（数独は 81 マスの盤面も）"),
+        el("h2", {}, "対応しているパズル"),
+        puzzleNames(),
         el("h2", {}, "問題の見つけ方"),
         el("ul", {}, ...puzzleSources()),
         about,

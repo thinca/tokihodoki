@@ -298,6 +298,11 @@ body.empty #tools {
   padding-left: 1.4rem;
 }
 
+.puzzle-names {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+}
+
 #about code {
   word-break: break-all;
 }
