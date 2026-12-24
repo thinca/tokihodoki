@@ -20,6 +20,7 @@ import { execFile } from "node:child_process";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
+import { parsePzprUrl } from "../src/core/pzpr-url.ts";
 import { judgeAll, readFlags, verdictLines, type FlagRecord, type Verdict } from "./judge-advice.ts";
 
 export interface Report {
@@ -34,7 +35,7 @@ export function keyOf(flag: Pick<FlagRecord, "kind" | "line">): string {
   if (flag.kind === "more") return `more:${line.slice(0, line.indexOf(":"))}`;
   if (flag.kind === "review") return `review:${line}`;
   // The checks of check-hints.ts, by the puzzle and what the hint is about but not where it comes.
-  if (flag.kind !== "long") return `${flag.kind}:${line.slice(0, line.indexOf(":")).replace(/ hint \d+/, "")}`;
+  if (flag.kind !== "long") return `${flag.kind}:${line.slice(0, line.indexOf(": ")).replace(/ hint \d+/, "")}`;
   const long = /^(.*?): \d+ chars against (.*?) \d+, .*, for (.*)$/.exec(line);
   return long ? `long:${long[1]}>${long[2]}:${long[3]}` : `long:${line}`;
 }
@@ -64,7 +65,7 @@ async function generate(spec: string, file: string): Promise<void> {
     if (made >= Number(count)) return;
     const seed = (start + k) >>> 0;
     const url = await run(["scripts/generate-samples.ts", puzzle, size, size, tier, String(seed)], GENERATE_MS).catch(() => "");
-    const line = url.split("\n").find((l) => l.startsWith(`${puzzle}/`));
+    const line = url.split("\n").find((l) => parsePzprUrl(l));
     if (line && made < Number(count)) {
       made++;
       appendFileSync(file, `${puzzle}\tgen${seed}\thttps://puzz.link/p?${line}\n`);

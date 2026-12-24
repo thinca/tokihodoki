@@ -72,9 +72,11 @@ async function fix(repo: string, sets: string[], before: string, entry: Entry, i
     const commits = (await sh("git", ["rev-list", "--reverse", `${base}..HEAD`], { cwd: dir })).trim().split("\n").filter(Boolean);
     if (commits.length === 0) return `no fix: ${said.trim().split("\n").slice(-3).join(" ")}`;
     // Untracked files never reach the cherry-pick, and the checks below run without them.
-    await sh("git", ["clean", "-fdq", "-e", "node_modules"], { cwd: dir });
-    const left = (await sh("git", ["status", "--porcelain"], { cwd: dir })).split("\n").filter((line) => line.trim() && line !== "?? node_modules");
+    await sh("git", ["clean", "-fdq"], { cwd: dir });
+    const left = (await sh("git", ["status", "--porcelain"], { cwd: dir })).split("\n").filter((line) => line.trim());
     if (left.length) return `dropped: changes left uncommitted: ${left.join(", ")}`;
+    // The engine lying there may be of another state of the sources than the one committed.
+    await sh("npm", ["run", "wasm"], { cwd: dir, env });
     await sh("npx", ["tsc", "--noEmit", "-p", "."], { cwd: dir });
     await sh("npx", ["vitest", "run", "--dir", "test"], { cwd: dir, env });
     const after = join(dir, "after.json");

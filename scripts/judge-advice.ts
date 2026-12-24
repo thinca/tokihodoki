@@ -82,19 +82,24 @@ function viaCli<T>(system: string, schema: object, content: string): Promise<T |
 /** Claude's answer in the shape of `schema`, through the API or with `cli` the Claude Code CLI, or why there is none. */
 export async function ask<T>(system: string, schema: object, content: string, cli: boolean): Promise<T | string> {
   if (cli) return viaCli<T>(system, schema, content);
-  client ??= new Anthropic();
-  const response = await client.beta.messages.create({
-    model: "claude-opus-5-5",
-    max_tokens: 16000,
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
-    output_config: { effort: "high", format: { type: "json_schema", schema: schema as Record<string, unknown> } },
-    system,
-    messages: [{ role: "user", content }],
-  });
-  if (response.stop_reason === "refusal") return `refused: ${response.stop_details?.explanation ?? ""}`;
-  const text = response.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
-  return JSON.parse(text) as T;
+  try {
+    client ??= new Anthropic();
+    const response = await client.beta.messages.create({
+      model: "claude-opus-5-5",
+      max_tokens: 16000,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: { effort: "high", format: { type: "json_schema", schema: schema as Record<string, unknown> } },
+      system,
+      messages: [{ role: "user", content }],
+    });
+    if (response.stop_reason === "refusal") return `refused: ${response.stop_details?.explanation ?? ""}`;
+    const text = response.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
+    return JSON.parse(text) as T;
+  } catch (error) {
+    // An answer cut off or a request that failed must not lose those had before.
+    return `failed: ${error instanceof Error ? error.message : error}`;
+  }
 }
 
 function judge(flag: FlagRecord, cli: boolean): Promise<Verdict | string> {

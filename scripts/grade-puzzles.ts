@@ -95,9 +95,9 @@ export function describeGrade<P extends Problem>(def: PuzzleDefinition<P>, g: Gr
   return `max difficulty ${g.maxDifficulty}, hypotheses [${g.hypotheses.join(", ")}]\n  ${used.join("\n  ")}`;
 }
 
-/** The puzzles named on the command line, reading the lists of files given as "@file". */
+/** The puzzles named on the command line, reading the lists of files given as "@file". Those of one name are told apart by a number. */
 export function targetsOf(args: string[]): { name: string; url: string }[] {
-  return args.flatMap((arg) => {
+  const targets = args.flatMap((arg) => {
     if (!arg.startsWith("@")) return [{ name: arg, url: arg }];
     return readFileSync(arg.slice(1), "utf8")
       .split("\n")
@@ -106,6 +106,12 @@ export function targetsOf(args: string[]): { name: string; url: string }[] {
         const url = words.find((w) => parsePzprUrl(w));
         return url ? [{ name: words.filter((w) => w !== url).join(" ") || url, url }] : [];
       });
+  });
+  const named = new Map<string, number>();
+  return targets.map(({ name, url }) => {
+    const count = (named.get(name) ?? 0) + 1;
+    named.set(name, count);
+    return { name: count > 1 ? `${name} (${count})` : name, url };
   });
 }
 

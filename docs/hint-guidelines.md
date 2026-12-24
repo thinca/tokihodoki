@@ -48,7 +48,7 @@ The reason a hint gives must be true as stated, not just lead to the right concl
   Bad: 「4 手目: ここが白マスになります」 with no visible reason.
 - Tell a reason so that the player can check it on the board: which places are compared, and by how many cells or which shape they fail.
   Bad: 「つないだブロックの大きさや形が、ほかのブロックと合わなくなります」, which names neither the other block nor whether its size or its shape is at odds.
-  Instead: 「A を C につないだブロックは 5 マス以上になるので、後にあるブロック D は 6 マス以上になるはずです。しかし、D は広がっても 5 マスまでです」.
+  Instead: 「A を C につないだブロックは 5 マス以上になるので、後にあるブロック D は 6 マス以上になるはずです。しかし、そうしてできるブロックの隣を避けると、D は広がっても 5 マスまでです」.
   That a shape has no room somewhere is told by a measure seen at a glance, not as a bare 「収まりません」, which asks the player to try every place: 「少なくとも縦に 3 マス分の高さがありますが、D が広がれるマス E の高さは 2 マス分しかありません」.
 - A reason that holds whichever way something goes is told by a few cases that cover every way, each with a measure of its own (`reasonCases`).
   Bad: 「A を C につないだブロックの形は、どうつないでも、後にあるブロック D が広がれるマス E に収まりません」, which leaves the player to try every way to join them.
@@ -73,8 +73,9 @@ The reason a hint gives must be true as stated, not just lead to the right concl
   Bad: 「…重なるずらし方は 17 通りあります。…しかし、15 通りでは、はみ出す B の □ が…接しないので、加えた □ になれません。1 通りでは、…。残るのは、右に 3 マス・下に 1 マスだけです」, which leaves the player to find the 17 and to try each.
   Instead, fill the room and the shape laid in it and tell what the place has that no other has: 「A は横に 3 マス並んでいます。B の □ と B が広がれるマス（水色）で横に 3 マス並び、B の □ に重なるか接するところは、黄色で塗った 1 か所だけです」.
   A shape that is no line is told by its longest run where that alone finds the place: 「A の □ には縦に 3 マス並ぶところがあります。…水色で縦に 3 マス並ぶところは、黄色で塗ったところにある 1 か所だけです」.
-  What rules out the other places by how far a block spreads names the cells it may spread over, framed and lettered, so that the player can move them along: 「ほかの場所では、A が広がれるマス C をいっしょにずらして考えても、B の □ に重なりも接しもしません」.
+  What rules out the other places by how far a block spreads names the cells it may spread over, framed and lettered, so that the player can move them along, and tells which of them it may take there: 「ほかの場所では、A が広がれるマス C をいっしょにずらし、水色に重なるところだけを通って A をどう広げても、B の □ に重なりも接しもしません」.
   Bad: 「ほかの場所では、A が広がる分をいっしょにずらして考えても、…」, which shows no cell of what it speaks of.
+  Bad: 「ほかの場所では、A が広がれるマス C をいっしょにずらして考えても、…」, where C moved along does come onto the □ of B, past cells B may not take.
   The few other places a shape may be laid are each put on the board as a case, with the cells that rule it out in a dotted frame and the cells the shape may spread over there filled lighter: 「ずらした A が広がれるのは、A が広がれるマスをずらした先のうち、B も広がれる薄い黄色のマスまでです。点線で囲んだ B の □ は、どちらも黄色のマスにも薄い黄色のマスにもありません」.
   Where the places a shape lies within the room are many, count instead those that also lay the other shape back within the room of the first, and go through these.
 - Among the reasons that hold, tell the one checked most easily: a count of cells before a shape, and of shapes a height or a width, then cells on end, then how many cells lie in a row or a column, then two cells apart, then a run of cells laid over each place of the room that holds one.
@@ -122,8 +123,8 @@ The reason a hint gives must be true as stated, not just lead to the right concl
   Blocks that slides tell of by the room of one block are told together where the hint tells what it decides: 「B と C のどちらとつないでも、できるブロックの形は、どうずらしても、矢印で後にあるブロック E が広がれるマスに収まりません」.
   Such a block still counts as unchecked, as its message is read without the slide in a step of an assumption.
   Blocks whose reasons are alike but for a count are told together, by the count that holds of all.
-  Bad: 「A を D までつないだブロックは 5 マス以上になるので、矢印でそれより後にあるブロック E は、6 マス以上になるはずです。しかし、E は広がっても 4 マスまでです。A を F までつないだブロックは 4 マス以上になるので、…」 for five blocks.
-  Instead: 「A を D、F、G、H、I のどれにつないでも、できるブロックは 4 マス以上になるので、矢印でそれより後にあるブロック E は、5 マス以上になるはずです。しかし、E は広がっても 4 マスまでです」.
+  Bad: 「A を D までつないだブロックは 5 マス以上になるので、矢印でそれより後にあるブロック E は、6 マス以上になるはずです。しかし、そうしてできるブロックの隣を避けると、E は広がっても 4 マスまでです。A を F までつないだブロックは 4 マス以上になるので、…」 for five blocks.
+  Instead: 「A を D、F、G、H、I のどれにつないでも、できるブロックは 4 マス以上になるので、矢印でそれより後にあるブロック E は、5 マス以上になるはずです。しかし、そうしてできるブロックの隣を避けると、E は広がっても 4 マスまでです」.
   A rule of the puzzle that such a reason rests on is told where the technique is described, not with each reason.
   Bad: 「矢印の上にはブロックが 2 つ以上あり、続くブロックは 1 マスずつ大きくなるので、どのブロックにも、すぐ前に 1 マス小さいブロックか、すぐ後に 1 マス大きいブロックが必要です。A を C までつないだブロックは 6〜9 マスです。…」 in a hint that goes on to three more blocks.
   A contradiction, which names no technique, tells the rule once.
@@ -301,11 +302,11 @@ The reason a hint gives must be true as stated, not just lead to the right concl
 
 ## Checking
 
-- `test/hint-texts.test.ts` follows the hints to the end on the samples and on boards from reports (`reportedBoards` in `test/hint-views.ts`), and checks every level and step.
-  It checks that the labels drawn and named match, and that the wording passes the checks that can be told from the text (`wordingProblems`).
+- `test/hint-texts.test.ts` follows the hints to the end on the samples and on boards on the way through puzzles (`midwayBoards` in `test/hint-views.ts`), and checks every level and step.
+  It checks that the labels drawn and named match, that the wording passes the checks that can be told from the text (`wordingProblems`), and that each step of an assumption says what its technique says on the board the step comes to (`untoldSteps`).
   It also checks that the `guide` and `message` of every technique example name exactly the labels drawn, `?` included.
   The `?` must be named because a step of an assumption shows the message alone, and otherwise only adds a plain sentence telling what its letter becomes.
-- Add the boards of reports to `reportedBoards`, and turn each reported problem into a test on the board it was found on.
+- Turn each reported problem into a test. The puzzle it was found on is usually someone else's work and must not be committed, so build a small board of your own that shows the same, and add it to `midwayBoards` where the hints should be checked whole.
 - After changing messages, read the hints of every technique on the samples and on boards from reports.
   Check them against this document.
 - `scripts/find-improvements.ts` looks for what goes against this document with no one pointing it out: the analysis suggests where hints decide less than their reasoning, where techniques share one, where a hint is long, and `scripts/check-hints.ts` what can be told of the hints without a reader, such as an assumption going on past a contradiction or a step it does not need. With `--review`, Claude also reads the hints themselves (`scripts/review-hints.ts`) for what a person would see at once. Claude, given this document, judges each on the boards.
