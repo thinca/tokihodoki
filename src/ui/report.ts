@@ -14,9 +14,12 @@ export interface ReportedHint {
   title: string;
 }
 
-function issueUrl(title: string, sections: [heading: string, text: string][]): string {
-  const body = sections.map(([heading, text]) => `### ${heading}\n\n${text}\n`).join("\n");
-  return `${REPOSITORY_URL}/issues/new?${new URLSearchParams({ title, body })}`;
+/**
+ * Opens a form of `.github/ISSUE_TEMPLATE`, with its fields filled by their ids. The labels come from
+ * the form, as GitHub answers 404 to an address naming labels unless the reader may set them.
+ */
+function issueUrl(template: string, title: string, fields: Record<string, string>): string {
+  return `${REPOSITORY_URL}/issues/new?${new URLSearchParams({ template, title, ...fields })}`;
 }
 
 function fittingUrl(error: string): string {
@@ -26,21 +29,16 @@ function fittingUrl(error: string): string {
 }
 
 export function hintReportUrl(puzzle: string, boardUrl: string, hint: ReportedHint): string {
-  return issueUrl(`${puzzle}のヒント: `, [
-    ["どこがわかりにくいか、どうなるとよいか", ""],
-    ["盤面とヒント", `${boardUrl}\n\n${hint.level}: ${hint.title}`],
-    ["バージョン", APP_VERSION],
-  ]);
+  return issueUrl("hint.yml", `${puzzle}のヒント: `, { board: boardUrl, hint: `${hint.level}: ${hint.title}`, version: APP_VERSION });
 }
 
 export function bugReportUrl(boardUrl: string | null, browser: string, error?: string): string {
-  return issueUrl("不具合: ", [
-    ["何をしたら、どうなったか", ""],
-    ...(boardUrl ? [["盤面", boardUrl] satisfies [string, string]] : []),
-    ...(error ? [["エラー", `\`\`\`\n${fittingUrl(error)}\n\`\`\``] satisfies [string, string]] : []),
-    ["バージョン", APP_VERSION],
-    ["ブラウザ", browser],
-  ]);
+  return issueUrl("bug.yml", "不具合: ", {
+    ...(boardUrl ? { board: boardUrl } : {}),
+    ...(error ? { error: fittingUrl(error) } : {}),
+    version: APP_VERSION,
+    browser,
+  });
 }
 
 /**

@@ -1,0 +1,26 @@
+name: ヒントの改善の提案
+description: わかりにくいヒント、間違っているヒント、もっとよい解き方
+title: "ヒント: "
+labels: [hint]
+body:
+  - type: textarea
+    id: comment
+    attributes:
+      label: どこがわかりにくいか、どうなるとよいか
+    validations:
+      required: true
+  - type: textarea
+    id: board
+    attributes:
+      label: 盤面とヒントの URL
+      description: アプリのヒント欄の「このヒントの改善を提案する」から開くと、自動で入力されます。
+    validations:
+      required: true
+  - type: input
+    id: hint
+    attributes:
+      label: 表示していたヒント
+  - type: input
+    id: version
+    attributes:
+      label: バージョン

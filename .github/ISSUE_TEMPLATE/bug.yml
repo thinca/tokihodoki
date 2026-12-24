@@ -1,0 +1,29 @@
+name: 不具合の報告
+description: 正しく動かない、表示がおかしいなど
+title: "不具合: "
+labels: [bug]
+body:
+  - type: textarea
+    id: comment
+    attributes:
+      label: 何をしたら、どうなったか
+    validations:
+      required: true
+  - type: textarea
+    id: board
+    attributes:
+      label: 盤面の URL
+      description: アプリの「解きほどきについて」から開くと、開いている盤面の URL が自動で入力されます。
+  - type: textarea
+    id: error
+    attributes:
+      label: エラー
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: バージョン
+  - type: input
+    id: browser
+    attributes:
+      label: ブラウザ
