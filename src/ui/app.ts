@@ -852,8 +852,8 @@ export class App {
       const progress = JSON.parse(saved) as SavedProgress;
       const initial = def.createState(problem);
       const fits = (state: BoardState | undefined) => {
-        // Progress saved before notes existed has none.
-        if (state && !state.notes) state.notes = initial.notes.slice();
+        // Progress saved before the puzzle had notes has none.
+        if (state && !state.notes?.length) state.notes = initial.notes.slice();
         return state?.cells?.length === initial.cells.length && state?.edges?.length === initial.edges.length && state?.notes?.length === initial.notes.length;
       };
       if (!fits(progress.state) || !Array.isArray(progress.trials) || !progress.trials.every((t) => fits(t.base))) return null;

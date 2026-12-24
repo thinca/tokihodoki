@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { decodeBoard, encodeBoard } from "../src/core/board-code.ts";
 import { withEvidentMarks } from "../src/core/evident-marks.ts";
+import type { Change } from "../src/core/types.ts";
 import { yajilin } from "../src/puzzles/yajilin/index.ts";
 import { BLACK, decodeArrowNumbers, encodeArrowNumbers, type Clue } from "../src/puzzles/yajilin/model.ts";
 import { solveYajilin } from "../src/puzzles/yajilin/solver.ts";
 import { yajilinExample, yajilinTechniques } from "../src/puzzles/yajilin/techniques.ts";
+import type { SvgBuilder } from "../src/ui/svg.ts";
 
 type Pair = [[number, number], [number, number]];
 
@@ -122,4 +125,47 @@ it("reads the links to a black cell as having no line without marking them", () 
   expect(links.map((e) => state.edges[e])).toEqual([0, 0, 0, 0]);
   const read = withEvidentMarks(yajilin, problem, state);
   expect(links.map((e) => read.edges[e])).toEqual([2, 2, 2, 2]);
+});
+
+describe("yajilin clues", () => {
+  const isFaded = (rows: string[][], lines: Pair[] = [], marked: number[] = []) => {
+    const { problem, state } = yajilinExample(rows, [], lines);
+    const classes: string[] = [];
+    const svg = new Proxy({}, { get: (_, name) => (...args: unknown[]) => (name === "group" ? (args[1] as () => void)() : name === "text" && classes.push((args[3] as { class: string }).class)) }) as SvgBuilder;
+    for (const c of marked) state.notes[c] = 1;
+    yajilin.draw(svg, { problem, state, cursor: null, hypothetical: false, isTrial: () => false });
+    return classes.map((name) => name === "clue satisfied");
+  };
+
+  it("fades once its black cells are there and none of the rest can be black", () => {
+    expect(isFaded([row(">1 . # . o"), row(". . . . .")])).toEqual([true]);
+    expect(isFaded([row(">1 . # . ."), row(". . . . .")])).toEqual([false]);
+    expect(isFaded([row(">1 . # . ."), row(". . . . .")], [[[0, 4], [1, 4]]])).toEqual([true]);
+    expect(isFaded([row(">2 . # . o"), row(". . . . .")])).toEqual([false]);
+    expect(isFaded([row(">0 . . . ."), row(". . . . .")])).toEqual([false]);
+    expect(isFaded([row("<0 . . . ."), row(". . . . .")])).toEqual([true]);
+  });
+
+  it("fades and comes back as it is tapped, leaving the cells alone", () => {
+    expect(isFaded([row(">1 . . . ."), row(". . . . .")], [], [0])).toEqual([true]);
+    const { problem } = yajilinExample([row(">1 . ."), row(". . .")], []);
+    const state = yajilin.createState(problem);
+    const tap = () => {
+      const applied: Change[] = [];
+      const ctx = { problem, state, cursor: null, notes: false, setCursor() {}, apply: (changes: Change[]) => void applied.push(...changes) };
+      yajilin.input.pointerDown(ctx, { x: 0.5, y: 0.5, action: "primary" });
+      yajilin.input.pointerUp!(ctx);
+      for (const ch of applied) state[ch.layer][ch.index] = ch.value;
+      return applied;
+    };
+    expect(tap()).toEqual([{ layer: "notes", index: 0, value: 1 }]);
+    expect(tap()).toEqual([{ layer: "notes", index: 0, value: 0 }]);
+  });
+
+  it("keeps the marks of the player on a shared board", () => {
+    const { problem } = yajilinExample([row(">1 . ."), row(". . .")], []);
+    const state = yajilin.createState(problem);
+    state.notes[0] = 1;
+    expect(decodeBoard(yajilin, problem, encodeBoard(yajilin, problem, state))).toEqual(state);
+  });
 });

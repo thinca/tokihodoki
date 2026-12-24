@@ -9,7 +9,7 @@ export type Layer = "cells" | "edges" | "notes";
 export interface BoardState {
   cells: number[];
   edges: number[];
-  /** Per cell, the bit set of digits noted as possible (bit `d` for digit `d`). Empty for puzzles without notes. */
+  /** Per cell, the bit set of digits noted as possible (bit `d` for digit `d`), or in Yajilin, 1 for a clue the player marked as finished. Empty for puzzles without either. */
   notes: number[];
 }
 

@@ -4,7 +4,7 @@ import type { BoardState, Change, CheckResult, Contradiction, Highlight, InputHa
 import type { SvgBuilder } from "../../ui/svg.ts";
 import { CROSS, LINE, UNKNOWN as OPEN, crossesAroundPassed, isLink, linkSegment, pathsOf } from "../center-lines.ts";
 import { answerClass, cellHighlights, createEdgeInput, drawGridLines, nextMarkValue } from "../common.ts";
-import { BLACK, UNKNOWN, WHITE, decodeArrowNumbers, engineOf, type YajilinProblem } from "./model.ts";
+import { BLACK, UNKNOWN, WHITE, cellsSeen, decodeArrowNumbers, engineOf, type YajilinProblem } from "./model.ts";
 import { finishedErrors } from "./rules.ts";
 import { solveYajilin } from "./solver.ts";
 import { yajilinTechniques } from "./techniques.ts";
@@ -36,7 +36,7 @@ function check(problem: YajilinProblem, state: BoardState): CheckResult {
 
 const search = nativeSearch<YajilinProblem>(engineOf, (_problem, _state, _index, layer) => (layer === "cells" ? [BLACK, WHITE] : [LINE, CROSS]));
 
-/** Tapping a cell shades it or marks it white; dragging from cell to cell draws lines. */
+/** Tapping a cell shades it or marks it white, and tapping a clue marks it as finished; dragging from cell to cell draws lines. */
 function createYajilinInput(): InputHandler<YajilinProblem> {
   const modes = { primary: "黒マス・線", secondary: "白マス・×" };
   const lines = createEdgeInput<YajilinProblem>(modes, { acrossCells: true });
@@ -53,7 +53,9 @@ function createYajilinInput(): InputHandler<YajilinProblem> {
       lines.pointerMove!(ctx, pointer);
     },
     pointerUp(ctx) {
-      if (press && !press.moved && press.cell >= 0 && ctx.problem.clues[press.cell] === null) {
+      if (press && !press.moved && press.cell >= 0 && ctx.problem.clues[press.cell] !== null) {
+        ctx.apply([{ layer: "notes", index: press.cell, value: ctx.state.notes[press.cell] ? 0 : 1 }]);
+      } else if (press && !press.moved && press.cell >= 0) {
         ctx.apply([{ layer: "cells", index: press.cell, value: nextMarkValue(press.action, ctx.state.cells[press.cell], BLACK, WHITE) }]);
       } else if (press) lines.pointerUp!(ctx);
       press = null;
@@ -66,17 +68,27 @@ function crossesAroundBlack({ grid }: YajilinProblem, { cells, edges }: BoardSta
   return edges.flatMap((v, index): Change[] => (v === OPEN && isLink(grid, index) && grid.edgeCells[index].some((c) => cells[c] === BLACK) ? [{ layer: "edges", index, value: CROSS }] : []));
 }
 
+/** Whether the clue has its black cells, with no cell left before it that could still be black. */
+function isSatisfied({ grid, clues }: YajilinProblem, { cells, edges }: BoardState, cell: number): boolean {
+  const { direction, count } = clues[cell]!;
+  if (direction < 0 || count < 0) return false;
+  const seen = cellsSeen(grid, cell, direction);
+  const cannotBeBlack = (c: number) =>
+    clues[c] !== null || cells[c] !== UNKNOWN || grid.cellEdges[c].some((e) => isLink(grid, e) && edges[e] === LINE) || grid.cellNeighbors[c].some((n) => cells[n] === BLACK);
+  return seen.every(cannotBeBlack) && seen.filter((c) => cells[c] === BLACK).length === count;
+}
+
 const DIRECTIONS = [[0, -1], [0, 1], [-1, 0], [1, 0]];
 
 /** The number with its arrow above it, or to its right where the arrow points up or down. */
-function drawClue(svg: SvgBuilder, col: number, row: number, count: string, direction: number): void {
+function drawClue(svg: SvgBuilder, col: number, row: number, count: string, direction: number, className: string): void {
   const [dx, dy] = DIRECTIONS[direction] ?? [0, 0];
-  svg.text(col + 0.5 - Math.abs(dy) * 0.1, row + 0.5 + Math.abs(dx) * 0.1, count, { class: "clue" });
+  svg.text(col + 0.5 - Math.abs(dy) * 0.1, row + 0.5 + Math.abs(dx) * 0.1, count, { class: className });
   if (dx === 0 && dy === 0) return;
   const x = col + 0.5 + (dy === 0 ? 0 : count.length > 1 ? 0.36 : 0.3);
   const y = row + 0.5 - (dx === 0 ? 0 : 0.3);
   const at = (along: number, across: number): [number, number] => [x + dx * along + dy * across, y + dy * along + dx * across];
-  svg.polygon([at(0.4, 0), at(0.16, 0.12), at(0.16, 0.03), at(-0.4, 0.03), at(-0.4, -0.03), at(0.16, -0.03), at(0.16, -0.12)], { class: "clue" });
+  svg.polygon([at(0.4, 0), at(0.16, 0.12), at(0.16, 0.03), at(-0.4, 0.03), at(-0.4, -0.03), at(0.16, -0.03), at(0.16, -0.12)], { class: className });
 }
 
 export const yajilin: PuzzleDefinition<YajilinProblem> = {
@@ -88,6 +100,7 @@ export const yajilin: PuzzleDefinition<YajilinProblem> = {
   inputHelp: [
     "マスをタップ（クリック）すると、黒マスや、黒マスにしない印の白マスを置きます。",
     "マスからマスへドラッグすると線を引きます。右ドラッグでは、線を引かない印の × を付けます。",
+    "数字は、矢印の先の黒マスが揃うと薄くなります。タップ（クリック）して薄くすることもできます。",
   ],
 
   decode(url) {
@@ -98,14 +111,16 @@ export const yajilin: PuzzleDefinition<YajilinProblem> = {
     return {
       cells: new Array(grid.cellCount).fill(UNKNOWN),
       edges: Array.from({ length: grid.edgeCount }, (_, e) => (isLink(grid, e) && grid.edgeCells[e].every((c) => clues[c] === null) ? OPEN : CROSS)),
-      notes: [],
+      notes: new Array(grid.cellCount).fill(0),
     };
   },
   isEditable(problem, layer, index) {
     if (layer === "cells") return problem.clues[index] === null;
-    return layer === "edges" && isLink(problem.grid, index) && problem.grid.edgeCells[index].every((c) => problem.clues[c] === null);
+    if (layer === "notes") return problem.clues[index] !== null && problem.clues[index].count !== -2;
+    return isLink(problem.grid, index) && problem.grid.edgeCells[index].every((c) => problem.clues[c] === null);
   },
   describeValue(layer, value) {
+    if (layer === "notes") return value ? "済んだ数字" : "済んでいない数字";
     if (layer === "cells") return value === BLACK ? "黒マス" : value === WHITE ? "白マス" : "未確定";
     return value === LINE ? "線" : value === CROSS ? "×（線なし）" : "未確定";
   },
@@ -145,7 +160,7 @@ export const yajilin: PuzzleDefinition<YajilinProblem> = {
         if (!clue) continue;
         const { r, c: col } = grid.cellPosition(c);
         if (clue.count === -2) continue;
-        drawClue(svg, col, r, clue.count < 0 ? "?" : String(clue.count), clue.direction);
+        drawClue(svg, col, r, clue.count < 0 ? "?" : String(clue.count), clue.direction, state.notes[c] || isSatisfied(problem, state, c) ? "clue satisfied" : "clue");
       }
     });
     svg.group("edges", () => {
