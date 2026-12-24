@@ -14,7 +14,7 @@ npm run build    # static files in dist/
 npm test
 ```
 
-The files in `dist/` refer to one another by relative addresses, so they can be served from any path. Set `SITE_URL` to where they are served when building to name the image shown where the page is shared (`public/og-image.png`), which needs a full address.
+The files in `dist/` refer to one another by relative addresses, so they can be served from any path. Set `SITE_URL` to where they are served when building to name the image shown where the page is shared (`public/og-image.png`), which needs a full address. Pushes to `main` are tested, built and deployed to GitHub Pages by `.github/workflows/pages.yml`, the only place that knows of the host.
 
 Paste a puzzle URL from puzz.link, pzplus or pzv.jp (e.g. `https://puzz.link/p?slither/5/5/cbcbcddad`), or open `index.html?slither/5/5/cbcbcddad` directly. A puzzle opens as soon as it is pasted, and pasted text that does not open tells why at once; typed text opens with Enter.
 A sudoku can also be pasted as its 81 cells, row by row, with `.` or `0` for blanks; line breaks and the separators of printed grids are ignored, and a URL carrying the 81 cells in a parameter, such as SudokuWiki's `?bd=`, works too.
