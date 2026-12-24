@@ -14,6 +14,8 @@ npm run build    # static files in dist/
 npm test
 ```
 
+The files in `dist/` refer to one another by relative addresses, so they can be served from any path. Set `SITE_URL` to where they are served when building to name the image shown where the page is shared (`public/og-image.png`), which needs a full address.
+
 Paste a puzzle URL from puzz.link, pzplus or pzv.jp (e.g. `https://puzz.link/p?slither/5/5/cbcbcddad`), or open `index.html?slither/5/5/cbcbcddad` directly. A puzzle opens as soon as it is pasted, and pasted text that does not open tells why at once; typed text opens with Enter.
 A sudoku can also be pasted as its 81 cells, row by row, with `.` or `0` for blanks; line breaks and the separators of printed grids are ignored, and a URL carrying the 81 cells in a parameter, such as SudokuWiki's `?bd=`, works too.
 Prefixing the query with `debug=1&` (`index.html?debug=1&slither/5/5/cbcbcddad`, or `index.html?debug=1` alone), the form of options pzprjs also accepts, shows debugging features: 答えを見る (show the answer), ヒントで進める (apply hints one after another until they stop, looking longer for assumptions than a hint does, to find boards where the hints fall short, then telling how hard they found the board: how many hints of techniques and of assumptions, how many steps the assumptions took, the hardest technique and the search time, which drop on the same puzzles as the hints improve; `src/core/hint-stats.ts`) and a menu of the samples in the header. The samples are for development only, as there are too few of them and some are generated; the first screen and the dialog about the app point to sites with puzzles instead.

@@ -1,6 +1,6 @@
 /// <reference types="vitest/config" />
 import { execFileSync } from "node:child_process";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 
 /** The commit built, for reports to name the code that a board or a hint was shown by. */
 function builtVersion(): string {
@@ -11,8 +11,18 @@ function builtVersion(): string {
   }
 }
 
+/** The image shown where the page is shared, which has to be told by its full address: left out unless `SITE_URL` tells where the page is served. */
+function sharingImage(siteUrl: string | undefined): Plugin {
+  const image = siteUrl && new URL("og-image.png", siteUrl.endsWith("/") ? siteUrl : `${siteUrl}/`).href;
+  return {
+    name: "sharing-image",
+    transformIndexHtml: () => (image ? [{ tag: "meta", attrs: { property: "og:image", content: image }, injectTo: "head" }] : []),
+  };
+}
+
 export default defineConfig({
   base: "./",
+  plugins: [sharingImage(process.env.SITE_URL)],
   define: {
     __APP_VERSION__: JSON.stringify(builtVersion()),
   },
