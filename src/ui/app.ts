@@ -1625,7 +1625,7 @@ export class App {
         el("p", {}, "読み込める URL: puzz.link・pzplus・pzv.jp（数独は 81 マスの盤面も）"),
         el("h2", {}, "対応しているパズル"),
         puzzleNames(),
-        el("h2", {}, "問題の見つけ方"),
+        el("h2", {}, "問題を探す"),
         el("ul", {}, ...puzzleSources()),
         about,
       ),
