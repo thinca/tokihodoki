@@ -193,6 +193,11 @@ function migrateStorage(): void {
 
 const APP_NAME = "解きほどき";
 
+/** Whether the board is solved for good: one solved on trial is not until the trial is accepted, as in puzz.link. */
+function isSolved(def: PuzzleDefinition<Problem>, problem: Problem, history: PlayHistory): boolean {
+  return history.trialDepth === 0 && def.check(problem, history.state).solved;
+}
+
 /** The puzzle first, as the tabs and the history of a browser cut long titles off. */
 function pageTitle({ def, problem, solved }: Session): string {
   return `${solved ? "✓ " : ""}${def.name} ${problem.grid.cols}×${problem.grid.rows}${solved ? "（クリア）" : ""} - ${APP_NAME}`;
@@ -571,7 +576,7 @@ export class App {
     const { board: shared, record } = this.sharedData(def, problem, linkIn(text));
     const sharedHistory = shared && this.acceptShared(def, problem, own, shared.state);
     const history = sharedHistory || own || new PlayHistory(def.createState(problem));
-    const solved = def.check(problem, history.state).solved;
+    const solved = isSolved(def, problem, history);
     this.saveTime();
     const timer = new PlayTimer(this.restoreTime(url));
     history.clock = () => timer.elapsedMs(performance.now());
@@ -1159,7 +1164,7 @@ export class App {
   private onStateChanged(): void {
     const session = this.session!;
     const wasSolved = session.solved;
-    session.solved = session.def.check(session.problem, session.history.state).solved;
+    session.solved = isSolved(session.def, session.problem, session.history);
     const justSolved = session.solved && !wasSolved;
     if (justSolved) session.timer.finish(performance.now());
     if (!session.solved && session.timer.finished) {
@@ -1205,7 +1210,7 @@ export class App {
 
   /** A solved board stays as it was solved, so that its record ends there; 最初から starts over. */
   private get locked(): boolean {
-    return !!this.session?.solved && this.session.history.trialDepth === 0;
+    return !!this.session?.solved;
   }
 
   private onHistoryMoved(): void {
