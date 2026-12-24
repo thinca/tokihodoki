@@ -97,7 +97,10 @@ const NESTED_MAX_STEPS: i64 = 30;
 pub struct Propagation {
     pub state: State,
     pub steps: Vec<Vec<Change>>,
-    pub contradiction: bool,
+    /// The least `max_steps` that reaches the contradiction it ends in, if it does: one more than
+    /// its steps where a deduction goes against an element decided already, as that is met on the
+    /// way to a further step.
+    pub contradiction: Option<i64>,
 }
 
 fn after_step(found: Vec<Raw>, last: Option<&Vec<Change>>) -> Vec<Raw> {
@@ -125,11 +128,11 @@ pub fn propagate<P: Puzzle>(p: &P, initial: &State, max_steps: i64, max_difficul
     let mut state = initial.clone();
     let mut steps: Vec<Vec<Change>> = Vec::new();
     if p.broken(&state) {
-        return Propagation { state, steps, contradiction: true };
+        return Propagation { state, steps, contradiction: Some(0) };
     }
     loop {
         if steps.len() as i64 >= max_steps {
-            return Propagation { state, steps, contradiction: false };
+            return Propagation { state, steps, contradiction: None };
         }
         let mut progressed = false;
         for technique in p.techniques() {
@@ -144,7 +147,8 @@ pub fn propagate<P: Puzzle>(p: &P, initial: &State, max_steps: i64, max_difficul
                     continue;
                 }
                 if effective.iter().any(|c| state.get(c.layer, c.index as usize) != 0) {
-                    return Propagation { state, steps, contradiction: true };
+                    let within = steps.len() as i64 + 1;
+                    return Propagation { state, steps, contradiction: Some(within) };
                 }
                 for c in &effective {
                     state.set(c.layer, c.index as usize, c.value);
@@ -152,7 +156,8 @@ pub fn propagate<P: Puzzle>(p: &P, initial: &State, max_steps: i64, max_difficul
                 steps.push(effective);
                 progressed = true;
                 if p.broken(&state) {
-                    return Propagation { state, steps, contradiction: true };
+                    let within = steps.len() as i64;
+                    return Propagation { state, steps, contradiction: Some(within) };
                 }
                 if steps.len() as i64 >= max_steps {
                     break;
@@ -163,17 +168,19 @@ pub fn propagate<P: Puzzle>(p: &P, initial: &State, max_steps: i64, max_difficul
             }
         }
         if !progressed {
-            return Propagation { state, steps, contradiction: false };
+            return Propagation { state, steps, contradiction: None };
         }
     }
 }
 
 /// What trying out an assumption tells, enough to choose among them: the hint follows the value
-/// that fails again to tell its steps. `gain` is how many elements the techniques decide once the
-/// conclusion is on the board, counted by `assess` only.
+/// that fails again to tell its steps. `within` is the least `max_steps` that every value but the
+/// one left fails within. `gain` is how many elements the techniques decide once the conclusion is
+/// on the board, counted by `assess` only.
 #[derive(Clone, Serialize)]
 pub struct Assessment {
     pub steps: i64,
+    pub within: i64,
     pub failed: u8,
     pub conclusion: Change,
     pub gain: usize,
@@ -193,13 +200,13 @@ pub fn assess<P: Puzzle>(p: &P, s: &State, candidate: &Candidate, max_steps: i64
 
 /// `tryAssumption` of the engine.
 pub fn try_assumption<P: Puzzle>(p: &P, s: &State, candidate: &Candidate, max_steps: i64, nested: bool, max_difficulty: u32) -> Option<Assessment> {
-    let mut failures: Vec<(u8, i64)> = Vec::new();
+    let mut failures: Vec<(u8, i64, i64)> = Vec::new();
     for &value in &candidate.values {
         let mut assumed = s.clone();
         assumed.set(candidate.layer, candidate.index, value);
         let result = if nested { propagate_nested(p, &assumed, max_steps) } else { propagate(p, &assumed, max_steps, max_difficulty) };
-        if result.contradiction {
-            failures.push((value, result.steps.len() as i64));
+        if let Some(within) = result.contradiction {
+            failures.push((value, result.steps.len() as i64, within));
         }
     }
     let survivors: Vec<u8> = candidate.values.iter().copied().filter(|v| !failures.iter().any(|f| f.0 == *v)).collect();
@@ -209,6 +216,7 @@ pub fn try_assumption<P: Puzzle>(p: &P, s: &State, candidate: &Candidate, max_st
     let shortest = failures.iter().fold(failures[0], |a, &b| if a.1 <= b.1 { a } else { b });
     Some(Assessment {
         steps: shortest.1,
+        within: failures.iter().map(|f| f.2).max()?,
         failed: shortest.0,
         conclusion: Change { layer: candidate.layer, index: candidate.index as u32, value: survivors[0] },
         gain: 0,
@@ -218,6 +226,8 @@ pub fn try_assumption<P: Puzzle>(p: &P, s: &State, candidate: &Candidate, max_st
 /// The hardest techniques followed in looking ahead from a candidate to order them.
 const LOOK_AHEAD_MAX_DIFFICULTY: u32 = 2;
 const LOOK_AHEAD_MAX_STEPS: i64 = 200;
+/// How long to look ahead, so that a large board leaves time to try the candidates.
+const LOOK_AHEAD_MAX_MS: f64 = 5000.0;
 
 /// What an easy look-ahead from a value tells: whether it breaks, within how many steps, and how
 /// many elements it decides.
@@ -231,19 +241,24 @@ fn look_ahead<P: Puzzle>(p: &P, s: &State, candidate: &Candidate, value: u8) -> 
     let mut assumed = s.clone();
     assumed.set(candidate.layer, candidate.index, value);
     let result = propagate(p, &assumed, LOOK_AHEAD_MAX_STEPS, LOOK_AHEAD_MAX_DIFFICULTY);
-    LookAhead { broken: result.contradiction, steps: result.steps.len(), decided: result.steps.iter().map(|c| c.len()).sum() }
+    LookAhead { broken: result.contradiction.is_some(), steps: result.steps.len(), decided: result.steps.iter().map(|c| c.len()).sum() }
 }
 
 /// The candidates in the order to try them, by an easy look-ahead from each value. First come
 /// those where it breaks all values but one, the more the value left decides the earlier, as
 /// what an assumption concludes should lead on: preferring the ones breaking the soonest instead
 /// made the hints need more assumptions. Then come the others, the more their values decide the
-/// earlier. The puzzle's own order is kept among equal ones.
+/// earlier. The puzzle's own order is kept among equal ones, and those there was no time to look
+/// ahead from come last.
 pub fn ordered_candidates<P: Puzzle>(p: &P, s: &State) -> Vec<Candidate> {
+    let deadline = js_sys::Date::now() + LOOK_AHEAD_MAX_MS;
     let keyed = p
         .candidates(s)
         .into_iter()
         .map(|candidate| {
+            if js_sys::Date::now() > deadline {
+                return (candidate, vec![2.0]);
+            }
             let looks: Vec<LookAhead> = candidate.values.iter().map(|&v| look_ahead(p, s, &candidate, v)).collect();
             let alive: Vec<&LookAhead> = looks.iter().filter(|l| !l.broken).collect();
             let soonest_broken = looks.iter().filter(|l| l.broken).map(|l| l.steps).min();
@@ -286,14 +301,15 @@ pub fn propagate_nested<P: Puzzle>(p: &P, initial: &State, max_steps: i64) -> Pr
     let mut state = initial.clone();
     let mut steps: Vec<Vec<Change>> = Vec::new();
     loop {
-        let result = propagate(p, &state, max_steps - steps.len() as i64, u32::MAX);
+        let before = steps.len() as i64;
+        let result = propagate(p, &state, max_steps - before, u32::MAX);
         steps.extend(result.steps);
         state = result.state;
-        if result.contradiction || steps.len() as i64 >= max_steps {
-            return Propagation { state, steps, contradiction: result.contradiction };
+        if result.contradiction.is_some() || steps.len() as i64 >= max_steps {
+            return Propagation { state, steps, contradiction: result.contradiction.map(|within| before + within) };
         }
         let Some(inner) = nested_step(p, &state) else {
-            return Propagation { state, steps, contradiction: false };
+            return Propagation { state, steps, contradiction: None };
         };
         let c = inner.conclusion;
         state.set(c.layer, c.index as usize, c.value);

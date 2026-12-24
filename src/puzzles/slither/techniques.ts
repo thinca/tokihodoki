@@ -1,7 +1,7 @@
 import { Grid } from "../../core/grid.ts";
-import type { BoardState, Side, Technique, TechniqueExample, TechniqueSource } from "../../core/types.ts";
+import type { BoardState, Change, Deduction, Side, Technique, TechniqueExample, TechniqueSource } from "../../core/types.ts";
 import { CROSS, LINE, UNKNOWN, cellHighlight, countEdges, edgeHighlights, edgesWith, vertexHighlight, type SlitherProblem } from "./model.ts";
-import { cellHighlights, labeled, pointTo } from "../common.ts";
+import { cellHighlights, labeled, listed, pointTo } from "../common.ts";
 import { explainPocket, pocketTechnique } from "../pockets.ts";
 import { compiled } from "./native.ts";
 import { shapeTechnique } from "./shapes.ts";
@@ -182,6 +182,13 @@ function cornerFor(clue: 1 | 3): SlitherTechnique {
   );
 }
 
+/** What a pattern makes of the edges still open there, told of `?` by what is among them. */
+function tellPattern(changes: Change[], given: string, lines: string, crosses: string): Pick<Deduction, "message" | "tellsValue"> {
+  const [drawn, crossed] = [LINE, CROSS].map((value) => changes.some((ch) => ch.value === value));
+  const told = drawn && crossed ? `? のうち、${lines}は線、${crosses}は × になります` : drawn ? `${lines} ? は線になります` : `${crosses} ? は × になります`;
+  return { message: `${given}${told}`, tellsValue: true };
+}
+
 const adjacentThrees = compiled(
   {
   id: "slither.adjacent-33",
@@ -189,17 +196,18 @@ const adjacentThrees = compiled(
   kind: "pattern",
   lookFor: "縦か横に隣り合っている 3 を探してみましょう。",
   description:
-    "3 が縦か横に隣り合っていると、その間の辺と、両側の外側の辺（間の辺と平行な辺）はすべて線になります。" +
-    "間の辺をまっすぐ延ばした 2 辺は × になります。",
-  example: () => slitherExample(["....", ".33.", "...."], ALL_SIDES),
+    "3 が縦か横に隣り合っているとき、間の辺を × にすると、残りの辺がすべて線になって、2 つの 3 を囲む小さな輪っかが閉じ、ほかの数字に線が届かなくなります。そのため、間の辺は線です。" +
+    "間の辺と平行な外側の辺を × にすると、その 3 の残りの 3 辺が線になります。すると間の辺の両端に線が 2 本ずつ来て、隣の 3 に 3 本の線を引けなくなります。そのため、外側の 2 辺も線です。" +
+    "間の辺をまっすぐ延ばして線を引くと、どちらの 3 もその端で間の辺につながる辺を使えず、反対の端に 3 本の線が集まってしまいます。そのため、延ばした 2 辺は × です。",
+  example: () => slitherExample([".....", ".33.2", "....."], ALL_SIDES),
   source: NIKOLI_SLITHER,
   difficulty: 5,
   },
-  (_problem, { facts: [[a, b]] }, lookFor) => ({
+  (_problem, { facts: [[a, b]], changes }, lookFor) => ({
     pointers: pointTo(lookFor, [cellHighlight(a), cellHighlight(b)], "枠で囲んだ隣り合う 3 を見てみましょう。"),
     reasons: labeled("A", [cellHighlight(a), cellHighlight(b)]),
     guide: "A の 2 つの 3 に線を引く方法を並べて、どの引き方でも同じになる辺 ? を探してみましょう",
-    message: "A のように 3 が隣り合っていると、? のうち、間の辺と外側の平行な辺は線、間の辺をまっすぐ延ばした辺は × になります",
+    ...tellPattern(changes, "A のように 3 が隣り合っていると、", "間の辺と外側の平行な辺", "間の辺をまっすぐ延ばした辺"),
   }),
 );
 
@@ -210,17 +218,18 @@ const diagonalThrees = compiled(
   kind: "pattern",
   lookFor: "ナナメに隣り合っている 3 を探してみましょう。",
   description:
-    "3 がナナメに隣り合っていると、それぞれの 3 の外側の角の 2 辺（向かい合う角から遠い 2 辺）は線になります。" +
-    "その角から外へ出る辺は × です。",
+    "3 のまわりで × になる辺は 1 本だけなので、3 のどの角でも、その角の 2 辺のうち少なくとも 1 本は線です。" +
+    "3 がナナメに隣り合っていると、2 つの 3 が接する点に、両方の 3 から線が来ます。1 つの点に来る線は 2 本までなので、どちらの 3 からもちょうど 1 本ずつです。" +
+    "そのため、それぞれの 3 の残りの 2 本は、接する点から遠い外側の角の 2 辺に引くことになり、その角から外へ出る辺は × です。",
   example: () => slitherExample(["....", ".3..", "..3.", "...."], ALL_SIDES),
   source: NIKOLI_SLITHER,
   difficulty: 5,
   },
-  (_problem, { facts: [[a, b]] }, lookFor) => ({
+  (_problem, { facts: [[a, b]], changes }, lookFor) => ({
     pointers: pointTo(lookFor, [cellHighlight(a), cellHighlight(b)], "枠で囲んだナナメに隣り合う 3 の、外側の角を見てみましょう。"),
     reasons: [...labeled("A", [cellHighlight(a)]), ...labeled("B", [cellHighlight(b)])],
     guide: "A と B の 3 に線を引く方法を並べて、外側の角の辺 ? がどうなるか比べてみましょう",
-    message: "A と B のように 3 がナナメに隣り合っていると、? のうち、外側の角の 2 辺は線、その角から外へ出る辺は × になります",
+    ...tellPattern(changes, "A と B のように 3 がナナメに隣り合っていると、", "外側の角の 2 辺", "外側の角から外へ出る辺"),
   }),
 );
 
@@ -279,6 +288,7 @@ function cornerEntryFor(clue: 1 | 3): SlitherTechnique {
           clue === 3
             ? "角 B から入った線は A の 3 の角の 2 辺のどちらか 1 本だけを使うので、残りの 2 本は反対側の 2 辺 ? に引くしかありません"
             : "角 B から入った線が A の 1 の角の 2 辺のどちらかを使うので、反対側の 2 辺 ? には線を引けません",
+        tellsValue: clue === 3,
       };
     },
   );
@@ -318,20 +328,24 @@ const twoCorners = compiled(
   example: () => slitherExample(["2.", ".."], ["bottom", "right"]),
   difficulty: 5,
   },
-  (_problem, { facts: [[c, known, target, relation], reasons] }, lookFor) => ({
-    pointers: pointTo(lookFor, [cellHighlight(c)], "枠で囲んだ 2 の角で、線の通り方がわかっているところを探してみましょう。"),
-    reasons: [
-      ...labeled("A", [cellHighlight(c)]),
-      ...labeled("B", [vertexHighlight(known)]),
-      ...edgeHighlights(reasons, "reason"),
-      ...labeled("C", [vertexHighlight(target)]),
-    ],
-    guide: "A の 2 の角 B での線の通り方から、反対側の角 C で 2 の辺がどうなるかを確かめ、そこから C を通る線 ? を考えてみましょう",
-    message:
-      relation === DIFF
-        ? "A の 2 の角 B の線の通り方から、反対側の角 C では 2 の辺のうち 1 本だけが線になります。そこから C を通る線 ? がわかります"
-        : "A の 2 の角 B の線の通り方から、反対側の角 C では 2 の辺が両方とも線か両方とも × になります。そこから C を通る線 ? がわかります",
-  }),
+  ({ grid }, { facts: [[c, known, target, relation], reasons] }, lookFor) => {
+    const beside = grid.vertexEdges[known].some((e) => grid.edgeVertices[e].includes(target));
+    const other = `${beside ? "となり" : "対角"}の角 C`;
+    return {
+      pointers: pointTo(lookFor, [cellHighlight(c)], "枠で囲んだ 2 の角で、線の通り方がわかっているところを探してみましょう。"),
+      reasons: [
+        ...labeled("A", [cellHighlight(c)]),
+        ...labeled("B", [vertexHighlight(known)]),
+        ...edgeHighlights(reasons, "reason"),
+        ...labeled("C", [vertexHighlight(target)]),
+      ],
+      guide: `A の 2 の角 B での線の通り方から、${other} で 2 の辺がどうなるかを確かめ、そこから C を通る線 ? を考えてみましょう`,
+      message:
+        relation === DIFF
+          ? `A の 2 の角 B の線の通り方から、${other} では 2 の辺のうち 1 本だけが線になります。そこから C を通る線 ? がわかります`
+          : `A の 2 の角 B の線の通り方から、${other} では 2 の辺が両方とも線か両方とも × になります。そこから C を通る線 ? がわかります`,
+    };
+  },
 );
 
 const zeroThree = shapeTechnique({
@@ -339,8 +353,9 @@ const zeroThree = shapeTechnique({
   name: "0 と隣り合う 3",
   lookFor: "0 と 3 が縦か横に隣り合っているところを探してみましょう。",
   description:
-    "0 と 3 が隣り合っていると、3 の残りの 3 辺が線になります。" +
-    "0 と 3 の境目をまっすぐ延ばした 2 辺も線になり、3 の 0 から遠い側の 2 つの角からは外へ線が出ません。",
+    "0 と 3 が隣り合っていると、間の辺は × なので、3 の残りの 3 辺が線になります。" +
+    "間の辺の両端まで来た線は、0 のまわりには進めないので、間の辺をまっすぐ延ばした 2 辺へ続きます。" +
+    "3 の 0 から遠い側の 2 つの角には線が 2 本そろうので、そこから外へは線が出ません。",
   source: NIKOLI_SLITHER,
   difficulty: 2,
   clues: ["03"],
@@ -364,8 +379,9 @@ const edgeZeroTwo = shapeTechnique({
   name: "辺の 2 と 0",
   lookFor: "盤面の辺に沿って 2 と 0 が並んでいるところを探してみましょう。",
   description:
-    "盤面の辺に沿って 2 と 0 が並んでいると、2 の外周側の辺は × になり、2 の残りの 2 辺が線になります。" +
-    "線は外周に沿って 2 の先へ伸び、0 と 2 の境目の内側の端からも盤面の内側へ伸びます。",
+    "盤面の辺に沿って 2 と 0 が並んでいると、2 の外周側の辺は × です。線を引くと、0 との境目の外周の点で行き止まりになってしまうためです。" +
+    "0 との間の辺も × なので、2 の残りの 2 辺が線になります。" +
+    "線は途切れないので、外周に沿って 2 の先へ続き、0 と 2 の境目の内側の端からも盤面の内側へ続きます。",
   source: NIKOLI_SLITHER,
   difficulty: 3,
   clues: ["02"],
@@ -390,7 +406,8 @@ const cornerThreeZero = shapeTechnique({
   lookFor: "盤面の隅のマスをはさんで、0 と 3 が並んでいるところを探してみましょう。",
   description:
     "盤面の隅のマスの隣に 0、もう一方の隣に 3 があると、隅のマスの外周の 2 辺は × になります。" +
-    "隅に線を通すと 0 のところで行き止まりになるためです。3 は残りの 3 辺が線になり、隅のマス側の辺は × になります。",
+    "隅に線を通すと 0 のところで行き止まりになるためです。" +
+    "すると 3 の隅のマス側の角にはほかから線が来ないので、3 は隅のマス側の辺とその両隣の辺が線になり、反対側の辺は × になります。",
   source: NIKOLI_SLITHER,
   difficulty: 3,
   clues: [".0", "3."],
@@ -416,6 +433,17 @@ const DIFF = 1;
 /** What passes along corners, by the relation as the compiled engine numbers it. */
 const RELATION_WORDS = ["線が 0 本か 2 本", "線が 1 本だけ"];
 
+/**
+ * What the corner at the end of a diagonal makes of `?`, where its cell rules out one of no lines
+ * and two. Where a line goes on through the corner, the crosses beside it are evident, not told.
+ */
+function tellEndCorner(clue: number, relation: number, changes: Change[], corner = "C"): Pick<Deduction, "message" | "tellsValue"> {
+  const drawn = changes.some((ch) => ch.value === LINE);
+  if (relation !== DIFF && clue === 3 && drawn) return { message: "3 のマスの角は 0 本にはできないので 2 本になり、? は線になります", tellsValue: true };
+  if (relation !== DIFF && clue === 1) return { message: `1 のマスの角は 2 本にはできないので 0 本になり、${drawn ? `外から ${corner} に来た線は ? へ続くしかありません` : "? には線を引けません"}` };
+  return { message: "そこから ? がわかります" };
+}
+
 const diagonalCorners = compiled(
   {
   id: "slither.diagonal-corners",
@@ -437,24 +465,38 @@ const diagonalCorners = compiled(
     }),
   difficulty: 6,
   },
-  (_problem, { facts: [[from, to, known, relation, clue], cells, reasons] }, lookFor) => ({
-    pointers: pointTo(lookFor, cells.map((c) => cellHighlight(c, "focus")), "枠で囲んだナナメに並んだ数字の、端の角を見てみましょう。"),
-    reasons: [
-      ...labeled("A", cells.map((c) => cellHighlight(c))),
-      ...labeled("B", [vertexHighlight(from)]),
-      ...edgeHighlights(reasons, "reason"),
-      ...labeled("C", [vertexHighlight(to)]),
-    ],
-    guide: "角 B を通る線が 1 本だけか、0 本か 2 本かを、A の数字にナナメに伝えていき、角 C のまわりの ? がどうなるか考えてみましょう",
-    message:
-      `角 B ではマスの辺に${RELATION_WORDS[known]}通ります。` +
-      `A の数字にナナメに伝えていくと、角 C ではマスの辺に${RELATION_WORDS[relation]}通ることになります。` +
-      (relation !== DIFF && clue === 3
-        ? "3 のマスの角は 0 本にはできないので、? には 2 本とも線が通ります"
-        : relation !== DIFF && clue === 1
-          ? "1 のマスの角は 2 本にはできないので、? にはどちらも線を引けません"
-          : "そこから ? がわかります"),
-  }),
+  (_problem, { facts: [[from, to, known, relation, clue], cells, reasons], changes }, lookFor) => {
+    const pointers = pointTo(lookFor, cells.map((c) => cellHighlight(c, "focus")), "枠で囲んだナナメに並んだ数字の、端の角を見てみましょう。");
+    if (from === to) {
+      const end = tellEndCorner(clue, relation, changes, "B");
+      return {
+        pointers,
+        reasons: [...labeled("A", [cellHighlight(cells[0])]), ...labeled("B", [vertexHighlight(from)]), ...edgeHighlights(reasons, "reason"), ...labeled("C", [cellHighlight(cells[1])])],
+        guide: "A のマスの角 B を通る線が 1 本だけか、0 本か 2 本かを考えて、B でナナメに向かい合う C のマスの ? がどうなるか考えてみましょう",
+        ...end,
+        message:
+          `A のマスの角 B では、マスの辺に${RELATION_WORDS[known]}通ります。` +
+          `1 つの点に来る線は 0 本か 2 本なので、B でナナメに向かい合う C のマスの辺にも、${RELATION_WORDS[relation]}通ることになります。` +
+          end.message,
+      };
+    }
+    const end = tellEndCorner(clue, relation, changes);
+    return {
+      pointers,
+      reasons: [
+        ...labeled("A", cells.map((c) => cellHighlight(c))),
+        ...labeled("B", [vertexHighlight(from)]),
+        ...edgeHighlights(reasons, "reason"),
+        ...labeled("C", [vertexHighlight(to)]),
+      ],
+      guide: "角 B を通る線が 1 本だけか、0 本か 2 本かを、A の数字にナナメに伝えていき、角 C のまわりの ? がどうなるか考えてみましょう",
+      ...end,
+      message:
+        `角 B ではマスの辺に${RELATION_WORDS[known]}通ります。` +
+        `A の数字にナナメに伝えていくと、角 C ではマスの辺に${RELATION_WORDS[relation]}通ることになります。` +
+        end.message,
+    };
+  },
 );
 
 const pocket = compiled(pocketTechnique("slither.pocket", 6), explainPocket("vertex"));
@@ -477,10 +519,10 @@ const insideOutside = compiled(
     const crossed = edges.filter((edge) => state.edges[edge] === LINE).reverse();
     const route = viaOutside ? "A のマスと盤面の外（ループの外側）を通って" : "A のマスを";
     const lines = crossed.length;
-    const numbered = lines === 1 ? "1 の線" : `${[...crossed.keys()].map((i) => i + 1).join("、")} の線`;
+    const numbered = lines === 1 ? "1 の線" : `${listed([...crossed.keys()].map((i) => String(i + 1)))} の線`;
     const crossing = lines === 0 ? "線を 1 回もまたがないので" : `${numbered}を順にまたいで ${lines} 回、${flipped ? "奇数" : "偶数"}回なので`;
     return {
-      pointers: pointTo(lookFor, cellHighlights(cells, "focus"), "枠で囲んだマスを、線と × をまたぎながらたどってみましょう。"),
+      pointers: pointTo(lookFor, cellHighlights(cells, "focus"), "枠で囲んだマスを、線と、線の通らない辺をまたぎながらたどってみましょう。"),
       reasons: [
         ...labeled("A", cellHighlights(cells, "reason")),
         ...edgeHighlights(edges, "reason").map((h) => (crossed.includes(h.index) ? { ...h, label: String(crossed.indexOf(h.index) + 1) } : h)),
@@ -489,6 +531,7 @@ const insideOutside = compiled(
       message: flipped
         ? `${route} ? の片側からもう片側までたどると、${crossing}、? の両側はループの内側と外側に分かれ、間には線が通ります`
         : `${route} ? の片側からもう片側までたどると、${crossing}、? の両側はループの同じ側にあり、間には線を引けません`,
+      tellsValue: flipped === 1,
     };
   },
 );

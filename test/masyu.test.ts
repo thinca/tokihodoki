@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { withEvidentMarks } from "../src/core/evident-marks.ts";
 import { masyu } from "../src/puzzles/masyu/index.ts";
 import { BLACK, LINE, WHITE, decodeCircles, encodeCircles } from "../src/puzzles/masyu/model.ts";
 import { solveMasyu } from "../src/puzzles/masyu/solver.ts";
@@ -82,6 +83,18 @@ describe("masyu techniques", () => {
 
   it("passes a white pearl on the border along it", () => {
     expect(deduce("masyu.white", [".o.", "...", "..."])).toEqual(["0,0-0,1 line", "0,1-0,2 line", "0,1-1,1 cross"]);
+  });
+
+  it("tells of a white pearl that one side of it takes no line, whether a cross is drawn there or not", () => {
+    const { problem, state } = masyuExample([".....", ".....", "..o..", ".....", "....."], [[[1, 1], [1, 2]], [[1, 2], [1, 3]]], []);
+    const [{ message }] = masyuTechniques.find((t) => t.id === "masyu.white")!.find(problem, withEvidentMarks(masyu, problem, state));
+    expect(message).toBe("A の白丸は線がまっすぐ通り抜けます。上下の片側には線を引けないので、左右に通ります");
+  });
+
+  it("tells of a black pearl how its line goes on where one has come out, not that it could not go the other way", () => {
+    const { problem, state } = masyuExample([".......", ".......", ".......", "...*...", ".......", ".......", "......."], [[[3, 3], [4, 3]]], []);
+    const [{ message }] = masyuTechniques.find((t) => t.id === "masyu.black")!.find(problem, withEvidentMarks(masyu, problem, state));
+    expect(message).toBe("A の黒丸では線が曲がり、出た線は 2 マスまっすぐ進みます");
   });
 
   it("turns the line after a white pearl it goes on straight before", () => {

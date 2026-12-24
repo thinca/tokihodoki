@@ -3,7 +3,7 @@ import { compiledTechnique, type RawDeduction } from "../../core/native.ts";
 import { NumberlinkEngine } from "../../native/tokihodoki_engine.js";
 import type { BoardState, Deduction, Highlight, Side, Technique, TechniqueExample } from "../../core/types.ts";
 import { CROSS, LINE, UNKNOWN, isLink } from "../center-lines.ts";
-import { cellHighlights, labeled, letter, pointTo } from "../common.ts";
+import { cellHighlights, labeled, letter, listed, pointTo } from "../common.ts";
 import { endsApart, engineOf, joiningApart, type NumberlinkProblem } from "./model.ts";
 
 type NumberlinkTechnique = Technique<NumberlinkProblem>;
@@ -65,7 +65,7 @@ const oneWay = compiled(
     return {
       pointers: pointTo(lookFor, cellHighlights([end], "focus"), "枠で囲んだマスから、線が進める向きを数えてみましょう。"),
       reasons: [...labeled("A", cellHighlights([end], "reason")), ...apart.flatMap(({ cell }, i) => labeled(label(i), cellHighlights([cell], "reason")))],
-      guide: `${apart.length > 0 ? `${apart.map((_, i) => label(i)).join("、")} へ進めるかも確かめながら、` : ""}${numbered ? "数字 A" : "線の端 A"} から進める向きを数えて、? がどうなるか考えてみましょう`,
+      guide: `${apart.length > 0 ? `${listed(apart.map((_, i) => label(i)))} へ進めるかも確かめながら、` : ""}${numbered ? "数字 A" : "線の端 A"} から進める向きを数えて、? がどうなるか考えてみましょう`,
       message: numbered ? `A の数字から${joined === "" ? "" : ` ${joined}`}線を出せる向きは ? しかありません` : `線は途切れないので、A から先へ延ばさなければなりません。${joined}進める向きは ? しか残っていません`,
     };
   },
@@ -134,13 +134,14 @@ const keepWay = compiled(
     onlyTowardKeyChange: true,
   },
   (problem, { facts: [own, partners, room], changes: [{ value }] }, lookFor) => {
-    const number = problem.numbers[own[0]];
+    const [from, to] = [own, partners].map((cells) => problem.numbers[cells[0]]);
+    const told = (number: number) => (number < 0 ? "数字" : ` ${number} `);
     const reached = [...cellHighlights(room, "room"), ...labeled("A", cellHighlights(own, "reason")), ...labeled("B", cellHighlights(partners, "reason"))];
     return {
-      pointers: pointTo(lookFor, cellHighlights([...own, ...partners], "focus"), `枠で囲んだ ${number} どうしを結ぶ道を考えてみましょう。`),
+      pointers: pointTo(lookFor, cellHighlights([...own, ...partners], "focus"), `枠で囲んだ${from === to ? told(from) : "数字"}どうしを結ぶ道を考えてみましょう。`),
       reasons: reached,
-      guide: `${value === LINE ? "? を通らずに" : "? に線を引いても、"}A から B まで線を延ばせるか考えてみましょう`,
-      message: `${value === LINE ? "? を通らないと" : "? に線を引くと"}、A の ${number} から線を延ばせるのは水色のマスまでになり、B の ${number} に届きません`,
+      guide: `${value === LINE ? "? を通らずに " : "? に線を引いても、"}A から B まで線を延ばせるか考えてみましょう`,
+      message: `${value === LINE ? "? を通らないと" : "? に線を引くと"}、A の${told(from)}から線を延ばせるのは水色のマスまでになり、B の${told(to)}に届きません`,
     };
   },
 );

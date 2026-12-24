@@ -32,7 +32,7 @@ export function solveNurikabe(problem: NurikabeProblem, initial: BoardState, tim
     const { r, c: col } = grid.cellPosition(k);
     for (let c = 0; c < grid.cellCount; c++) {
       const at = grid.cellPosition(c);
-      if (size < 0 || Math.abs(at.r - r) + Math.abs(at.c - col) < size) owners[c].set(k, solver.newVariable());
+      if (size < 0 || c === k || Math.abs(at.r - r) + Math.abs(at.c - col) < size) owners[c].set(k, solver.newVariable());
     }
   }
   for (let c = 0; c < grid.cellCount; c++) {

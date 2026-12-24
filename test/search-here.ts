@@ -14,6 +14,7 @@ export function searchedHere<P extends Problem>(def: PuzzleDefinition<P>): Puzzl
     ...def,
     native: {
       candidates: (problem, state) => def.assumptionCandidates(problem, state),
+      values: (problem, state, layer, index) => def.assumptionCandidates(problem, state).find((c) => c.layer === layer && c.index === index)?.values ?? [],
       tryAssumption: (problem, state, candidate, maxSteps, nested, maxDifficulty) => tryAssumption(here, problem, state, candidate, maxSteps, nested, maxDifficulty),
       nestedStep(problem, state) {
         const difficulties = [...new Set(here.techniques.map((t) => t.difficulty))].sort((a, b) => a - b);
@@ -39,12 +40,13 @@ function tryAssumption<P extends Problem>(
   nested: boolean,
   maxDifficulty: number,
 ): Assessment | null {
-  const failures: { value: number; steps: number }[] = [];
+  const failures: { value: number; steps: number; within: number }[] = [];
   for (const value of candidate.values) {
     const assumed = cloneState(state);
     assumed[candidate.layer][candidate.index] = value;
     const result = nested ? propagateNested(def, problem, assumed, maxSteps) : propagate(def, problem, assumed, { maxSteps, maxDifficulty });
-    if (result.contradiction) failures.push({ value, steps: result.steps.length });
+    // A deduction against an element decided is met on the way to one step more.
+    if (result.contradiction) failures.push({ value, steps: result.steps.length, within: result.steps.length + (def.findContradiction(problem, result.state) ? 0 : 1) });
   }
   const survivors = candidate.values.filter((v) => !failures.some((f) => f.value === v));
   if (survivors.length !== 1 || failures.length === 0) return null;
@@ -53,5 +55,6 @@ function tryAssumption<P extends Problem>(
   const concluded = cloneState(state);
   for (const ch of conclusion) concluded[ch.layer][ch.index] = ch.value;
   const gain = propagate(def, problem, concluded, { maxSteps: GAIN_MAX_STEPS }).steps.reduce((n, step) => n + step.changes.length, 0);
-  return { assumption: { layer: candidate.layer, index: candidate.index, value: shortest.value }, steps: shortest.steps, conclusion, nested, gain };
+  const others = failures.filter((f) => f !== shortest).map((f) => f.value);
+  return { assumption: { layer: candidate.layer, index: candidate.index, value: shortest.value }, ...(others.length > 0 ? { others } : {}), steps: shortest.steps, within: Math.max(...failures.map((f) => f.within)), conclusion, nested, gain };
 }

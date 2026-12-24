@@ -4,8 +4,9 @@ import { HintStats } from "../src/core/hint-stats.ts";
 import { parsePzprUrl } from "../src/core/pzpr-url.ts";
 import { cloneState } from "../src/core/types.ts";
 import { slither } from "../src/puzzles/slither/index.ts";
+import { FOLLOWING_TIMEOUT } from "./hint-views.ts";
 
-it("counts the hints by kind and the steps of the assumptions advancing by hints to the end", () => {
+it("counts the hints by kind and the steps of the assumptions advancing by hints to the end", { timeout: FOLLOWING_TIMEOUT }, () => {
   const problem = slither.decode(parsePzprUrl("?slither/10/10/g3726c11ch71bh617bg1513ci5011125bi2163bg816ch26dh10b6273c")!);
   let state = slither.createState(problem);
   const stats = HintStats.of(slither);

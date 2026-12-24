@@ -18,6 +18,7 @@ struct Strand {
     ends: Vec<usize>,
     /// The numbered cells on it.
     numbered: Vec<usize>,
+    joins: Joins,
     closed: bool,
 }
 
@@ -28,12 +29,54 @@ struct Strands {
     degree: Vec<usize>,
 }
 
+impl Strands {
+    /// The other strands the strand may end at, those holding its number or only a "?".
+    fn partners(&self, strand: &Strand) -> Vec<usize> {
+        let own = self.strand_of[strand.cells[0]];
+        (0..self.strands.len())
+            .filter(|&i| {
+                let other = &self.strands[i];
+                Some(i) != own && other.numbered.len() == 1 && (other.joins == strand.joins || other.joins == Joins::Nothing)
+            })
+            .collect()
+    }
+}
+
 /// What a strand joins, as `numberOf`: a number told, not "?".
 #[derive(PartialEq, Clone, Copy)]
 enum Joins {
     Nothing,
     Number(i32),
     Different,
+}
+
+/// Where a strand may go: the strands it may end at, the cells it may go through, nearest first, and
+/// per cell the one before it and the link between.
+struct Reach {
+    others: Vec<usize>,
+    room: Vec<usize>,
+    entered: Vec<Option<(usize, usize)>>,
+}
+
+impl Reach {
+    /// The nearest end of a strand it may end at.
+    fn partner(&self, data: &Strands) -> Option<usize> {
+        self.room.iter().copied().find(|&c| data.strand_of[c].is_some_and(|i| self.others.contains(&i)))
+    }
+}
+
+/// A way for the strand of a number to its partner: the links it passes, and the cells of the
+/// strands at its ends and of all it goes through. It stays one while no link of it is crossed out
+/// and no line is drawn at a cell of it.
+struct Way {
+    cells: Vec<bool>,
+    links: Vec<usize>,
+}
+
+impl Way {
+    fn stays(&self, link: usize, ends: &[usize], value: u8) -> bool {
+        if value == LINE { ends.iter().all(|&c| !self.cells[c]) } else { !self.links.contains(&link) }
+    }
 }
 
 /// The rules a board may break at once, numbered as `findContradiction` tells them.
@@ -59,12 +102,16 @@ impl Numberlink {
         let mut strands: Vec<Strand> = paths
             .paths
             .into_iter()
-            .map(|p| Strand {
-                numbered: p.cells.iter().copied().filter(|&c| self.numbered(c)).collect(),
-                ends: p.ends.iter().copied().filter(|&c| !self.numbered(c)).collect(),
-                closed: p.ends.is_empty(),
-                cells: p.cells,
-                links: p.links,
+            .map(|p| {
+                let numbered: Vec<usize> = p.cells.iter().copied().filter(|&c| self.numbered(c)).collect();
+                Strand {
+                    joins: self.joins(&numbered),
+                    numbered,
+                    ends: p.ends.iter().copied().filter(|&c| !self.numbered(c)).collect(),
+                    closed: p.ends.is_empty(),
+                    cells: p.cells,
+                    links: p.links,
+                }
             })
             .collect();
         let mut strand_of = paths.path_of;
@@ -73,14 +120,14 @@ impl Numberlink {
                 continue;
             }
             strand_of[c] = Some(strands.len());
-            strands.push(Strand { cells: vec![c], links: vec![], ends: vec![c], numbered: vec![c], closed: false });
+            strands.push(Strand { cells: vec![c], links: vec![], ends: vec![c], numbered: vec![c], joins: self.joins(&[c]), closed: false });
         }
         Strands { strands, strand_of, degree: paths.degree }
     }
 
-    fn joins(&self, strand: &Strand) -> Joins {
+    fn joins(&self, numbered: &[usize]) -> Joins {
         let mut values: Vec<i32> = Vec::new();
-        for &c in &strand.numbered {
+        for &c in numbered {
             let v = self.numbers[c];
             if v != -2 && !values.contains(&v) {
                 values.push(v);
@@ -114,16 +161,10 @@ impl Numberlink {
     /// The other strands the strand may end at, those holding its number or only a "?", and the
     /// cells it may go through from its open ends, the ends among them, up to where it meets one
     /// of the others: those with no line yet, and those of lines with no number, which it may join.
-    fn reach(&self, edges: &[u8], data: &Strands, strand: &Strand) -> (Vec<usize>, Vec<usize>) {
-        let own = data.strand_of[strand.cells[0]];
-        let number = self.joins(strand);
-        let others: Vec<usize> = (0..data.strands.len())
-            .filter(|&i| {
-                let other = &data.strands[i];
-                Some(i) != own && other.numbered.len() == 1 && (self.joins(other) == number || self.joins(other) == Joins::Nothing)
-            })
-            .collect();
+    fn reach(&self, edges: &[u8], data: &Strands, strand: &Strand) -> Reach {
+        let others = data.partners(strand);
         let mut seen = vec![false; self.lines.cell_count()];
+        let mut entered = vec![None; self.lines.cell_count()];
         for &c in &strand.ends {
             seen[c] = true;
         }
@@ -144,30 +185,88 @@ impl Numberlink {
                 if seen[next] {
                     continue;
                 }
-                let entered: &[usize] = match data.strand_of[next] {
+                let taken: &[usize] = match data.strand_of[next] {
                     None => &[next],
                     Some(i) if !data.strands[i].ends.contains(&next) => continue,
                     Some(i) if others.contains(&i) => &[next],
                     Some(i) if data.strands[i].numbered.is_empty() => &data.strands[i].cells,
                     Some(_) => continue,
                 };
-                for &x in entered {
+                for &x in taken {
                     seen[x] = true;
+                    entered[x] = Some((c, e));
                     room.push(x);
                 }
             }
         }
-        (others, room)
+        Reach { others, room, entered }
     }
 
-    /// Whether an open end of the strand may still reach the other strand holding its number.
-    fn reaches_partner(&self, edges: &[u8], data: &Strands, strand: &Strand) -> bool {
-        if !matches!(self.joins(strand), Joins::Number(_)) {
+    /// The areas a strand may go through, told apart by a cell of each: the cells with no line yet and
+    /// the ends of lines with no number, joined by open links and by these lines.
+    fn areas(&self, edges: &[u8], data: &Strands) -> Vec<Option<usize>> {
+        let line_at = |c: usize| data.strand_of[c].map(|i| &data.strands[i]);
+        let enterable = |c: usize| line_at(c).is_none_or(|line| line.numbered.is_empty() && line.ends.contains(&c));
+        let mut area = vec![None; self.lines.cell_count()];
+        for start in (0..self.lines.cell_count()).filter(|&c| enterable(c)) {
+            if area[start].is_some() {
+                continue;
+            }
+            area[start] = Some(start);
+            let mut left = vec![start];
+            while let Some(c) = left.pop() {
+                let ends = line_at(c).map_or(&[][..], |line| &line.ends);
+                for next in self.beside(edges, c).chain(ends.iter().copied()).filter(|&next| enterable(next)) {
+                    if area[next].is_none() {
+                        area[next] = Some(start);
+                        left.push(next);
+                    }
+                }
+            }
+        }
+        area
+    }
+
+    /// The cells beyond the open links of the cell.
+    fn beside<'a>(&'a self, edges: &'a [u8], c: usize) -> impl Iterator<Item = usize> + 'a {
+        SIDES.into_iter().filter(move |&side| self.lines.link_at(c, side).is_some_and(|e| edges[e] == UNKNOWN)).filter_map(move |side| self.lines.step_from(c, side))
+    }
+
+    /// Whether an open end of the strand may still reach another strand holding its number, if there
+    /// is one: side by side with it, or through an area they both lie at.
+    fn reaches_partner(&self, edges: &[u8], data: &Strands, areas: &[Option<usize>], strand: &Strand) -> bool {
+        if !matches!(strand.joins, Joins::Number(_)) {
             return true;
         }
-        let (others, room) = self.reach(edges, data, strand);
-        let targets: Vec<usize> = others.iter().flat_map(|&i| data.strands[i].ends.iter().copied()).collect();
-        targets.is_empty() || room.iter().any(|c| targets.contains(c))
+        let beside = |strand: &Strand| -> Vec<usize> { strand.ends.iter().flat_map(|&c| self.beside(edges, c)).collect() };
+        let own = beside(strand);
+        let partners = data.partners(strand);
+        partners.is_empty()
+            || partners.iter().map(|&i| &data.strands[i]).any(|partner| {
+                own.iter().any(|c| partner.ends.contains(c)) || beside(partner).iter().any(|&c| areas[c].is_some() && own.iter().any(|&x| areas[x] == areas[c]))
+            })
+    }
+
+    /// The ways the strands with one number may take to another of it, for those that have one.
+    fn ways(&self, edges: &[u8]) -> Vec<Way> {
+        let data = self.strands(edges);
+        let apart = data.strands.iter().filter(|strand| strand.numbered.len() == 1 && matches!(strand.joins, Joins::Number(_)));
+        apart
+            .filter_map(|strand| {
+                let reach = self.reach(edges, &data, strand);
+                let mut c = reach.partner(&data)?;
+                let mut way = Way { cells: vec![false; self.lines.cell_count()], links: vec![] };
+                loop {
+                    way.cells[c] = true;
+                    for &x in data.strand_of[c].map_or(&[][..], |i| &data.strands[i].cells) {
+                        way.cells[x] = true;
+                    }
+                    let Some((before, link)) = reach.entered[c] else { return Some(way) };
+                    way.links.push(link);
+                    c = before;
+                }
+            })
+            .collect()
     }
 
     /// The rule the board breaks at once and where, as `brokenBy`: the rule, then the cells, or
@@ -182,11 +281,12 @@ impl Numberlink {
                 return Some((NUMBER_BRANCH, vec![c]));
             }
         }
+        let areas = self.areas(edges, &data);
         for strand in &data.strands {
             if strand.closed {
                 return Some((LOOP, strand.links.clone()));
             }
-            if self.joins(strand) == Joins::Different {
+            if strand.joins == Joins::Different {
                 return Some((DIFFERENT, strand.numbered.clone()));
             }
             let joined = strand.numbered.len() == 2;
@@ -195,7 +295,7 @@ impl Numberlink {
                     return Some((DEAD_END, vec![end]));
                 }
             }
-            if !joined && !strand.numbered.is_empty() && !self.reaches_partner(edges, &data, strand) {
+            if !joined && !strand.numbered.is_empty() && !self.reaches_partner(edges, &data, &areas, strand) {
                 return Some((UNREACHABLE, strand.numbered.clone()));
             }
         }
@@ -261,7 +361,7 @@ fn different_numbers(p: &Numberlink, s: &State) -> Vec<Raw> {
     let mut done: Vec<usize> = Vec::new();
     let mut found = Vec::new();
     for strand in &data.strands {
-        let Joins::Number(value) = p.joins(strand) else { continue };
+        let Joins::Number(value) = strand.joins else { continue };
         if strand.numbered.len() == 2 {
             continue;
         }
@@ -276,7 +376,7 @@ fn different_numbers(p: &Numberlink, s: &State) -> Vec<Raw> {
                 if !other.ends.contains(&next) {
                     continue;
                 }
-                let Joins::Number(other_value) = p.joins(other) else { continue };
+                let Joins::Number(other_value) = other.joins else { continue };
                 if other_value == value {
                     continue;
                 }
@@ -313,16 +413,20 @@ fn keep_way(p: &Numberlink, s: &State) -> Vec<Raw> {
     if p.broken_by(&edges).is_some() {
         return found;
     }
+    let ways = p.ways(&edges);
     for e in (0..p.lines.grid.edge_count).filter(|&e| p.lines.is_link(e) && s.edges[e] == UNKNOWN) {
         for (tried, left) in [(CROSS, LINE), (LINE, CROSS)] {
+            if ways.iter().all(|way| way.stays(e, &p.lines.grid.edge_cells[e], tried)) {
+                continue;
+            }
             edges[e] = tried;
             if let Some((UNREACHABLE, numbered)) = p.broken_by(&edges) {
                 let data = p.strands(&edges);
                 let strand = &data.strands[data.strand_of[numbered[0]].unwrap()];
-                let (others, room) = p.reach(&edges, &data, strand);
+                let Reach { others, room, .. } = p.reach(&edges, &data, strand);
                 let [partner] = others[..] else { break };
                 let partner = &data.strands[partner];
-                let sides = [(strand, partner, room), (partner, strand, p.reach(&edges, &data, partner).1)];
+                let sides = [(strand, partner, room), (partner, strand, p.reach(&edges, &data, partner).room)];
                 let (own, other, room) = sides.into_iter().min_by_key(|(_, _, room)| room.len()).unwrap();
                 let reasons = own.numbered.iter().chain(&other.numbered).map(|&c| cell(c, 0)).collect();
                 found.push(Raw { changes: vec![edge(e, left)], reasons, facts: vec![ints(&own.numbered), ints(&other.numbered), ints(&room)] });

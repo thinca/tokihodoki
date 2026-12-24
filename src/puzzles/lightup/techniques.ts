@@ -165,12 +165,15 @@ const leavesDark = compiled(
       "あるマスに電球を置くと、まだ照らされていない別のマスを照らせる場所がすべてなくなってしまうなら、そのマスには電球を置けません。",
     difficulty: 4,
   },
-  (_problem, { facts: [[left], lighters] }, lookFor) => ({
-    pointers: pointTo(lookFor, cellHighlights([left], "focus"), "枠で囲んだマスを照らせる場所を探してみましょう。"),
-    reasons: [...labeled("A", cellHighlights([left], "reason")), ...labeled("B", cellHighlights(lighters, "reason"))],
-    guide: "A のマスを照らせるのは B のどこかに置く電球です。? に電球を置いたとき、B に電球を置けるか考えてみましょう",
-    message: "A のマスを照らせるのは B のどこかに置く電球ですが、? に電球を置くと B はすべて ? の光で照らされ、A を照らせなくなります",
-  }),
+  (_problem, { facts: [[left], lighters] }, lookFor) => {
+    const [placed, all] = lighters.length === 1 ? ["B に置く電球だけ", ""] : lighters.length === 2 ? ["B のどちらかに置く電球", "どちらも "] : ["B のどこかに置く電球", "すべて "];
+    return {
+      pointers: pointTo(lookFor, cellHighlights([left], "focus"), "枠で囲んだマスを照らせる場所を探してみましょう。"),
+      reasons: [...labeled("A", cellHighlights([left], "reason")), ...labeled("B", cellHighlights(lighters, "reason"))],
+      guide: `A のマスを照らせるのは ${placed}です。? に電球を置いたとき、B に電球を置けるか考えてみましょう`,
+      message: `A のマスを照らせるのは ${placed}ですが、? に電球を置くと B は${all || " "}? の光で照らされ、A を照らせなくなります`,
+    };
+  },
 );
 
 export type BrokenRule = "lit-each-other" | "too-many" | "too-few" | "dark";
@@ -195,7 +198,8 @@ const numberPlacements = compiled(
     description:
       "数字のまわりに電球を置く方法を挙げて、ルールに反する置き方を除きます。" +
       "電球どうしが照らし合う置き方や、ほかのマスを照らせなくしたり、ほかの数字のまわりの電球を合わなくしたりする置き方は使えません。" +
-      "残る置き方のどれでも同じになるマスは、そのとおりに決まります。",
+      "残る置き方のどれでも同じになるマスは、そのとおりに決まります。" +
+      "「数字のナナメ」も、同じ考え方の特別な場合です。",
     difficulty: 5,
   },
   (problem, { facts: [[c, ways, kept], places, ...cases] }, lookFor) => {

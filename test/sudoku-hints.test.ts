@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { findHint } from "../src/core/engine.ts";
-import { hintLevels, presentHint } from "../src/core/hint-presenter.ts";
+import { hintLevels, hintSteps, presentHint } from "../src/core/hint-presenter.ts";
 import { parsePzprUrl } from "../src/core/pzpr-url.ts";
 import type { Problem, PuzzleDefinition } from "../src/core/types.ts";
 import { sudoku } from "../src/puzzles/sudoku/index.ts";
+import { loadBoard } from "./hint-views.ts";
 
 const def = sudoku as unknown as PuzzleDefinition<Problem>;
 
@@ -22,6 +23,15 @@ describe("sudoku hints", () => {
     const second = presentHint(def, problem, state, hint, 2);
     expect(second.highlights).toHaveLength(9);
     expect(second.highlights.every((h) => h.role === "focus" && h.kind === "cell")).toBe(true);
+  });
+
+  it("conclude the last digit left of a cell only once every other fails", () => {
+    const { problem, state } = loadBoard("", "sudoku/9/9/h241i5h8h54g3h9i2k2g4g1q9g1g8k5i8h3g75h6h4i831h#1VTBJ7cYt5kCglzFbdp0fxpt8oLved");
+    const hint = findHint(def, problem, state);
+    const level = hintLevels(hint);
+    expect(presentHint(def, problem, state, hint, level, hintSteps(hint, level)).paragraphs.at(-1)).toBe(
+      "したがって、仮 は「6」ではありません。ほかの候補の「2」も、仮定すると同じように矛盾が見つかるので、残る「7」に決まります。",
+    );
   });
 
   it("tell that another digit is decided when narrowing down the named one leads to it", () => {

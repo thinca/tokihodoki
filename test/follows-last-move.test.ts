@@ -24,6 +24,15 @@ it("does not credit the last move with a hint another technique reaches without 
   expect(hint.followsLastMove).toBe(false);
 });
 
+it("goes on from the line just drawn, though its techniques reason from the cells it joins", () => {
+  const board = loadBoard("gen", "numlin/6/6/i3g3g6h52o1g241l4g65#10dyoOksV4gXOQ2");
+  const { edgeCells } = board.problem.grid;
+  const joined = board.lastMove.flatMap((ch) => edgeCells[ch.index]);
+  const hint = findHint(board.def, board.problem, board.state, { lastMove: board.lastMove });
+  if (hint.type !== "deduction") throw new Error(hint.type);
+  expect(hint.deduction.changes.flatMap((ch) => edgeCells[ch.index]).some((cell) => joined.includes(cell))).toBe(true);
+});
+
 it("credits the last move with a hint its technique finds only after it", () => {
   const board = cloneState(state);
   let move: Change[] = lastMove;

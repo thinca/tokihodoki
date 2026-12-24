@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { findHint } from "../src/core/engine.ts";
+import { withEvidentMarks } from "../src/core/evident-marks.ts";
 import { Grid } from "../src/core/grid.ts";
 import type { BoardState, Change, Problem, Technique } from "../src/core/types.ts";
 import { nurikabe } from "../src/puzzles/nurikabe/index.ts";
@@ -6,6 +8,7 @@ import { slither } from "../src/puzzles/slither/index.ts";
 import { LINE } from "../src/puzzles/slither/model.ts";
 import { createSudokuProblem } from "../src/puzzles/sudoku/model.ts";
 import { sudoku } from "../src/puzzles/sudoku/index.ts";
+import { loadBoard } from "./hint-views.ts";
 
 function changesOf<P extends Problem>(techniques: Technique<P>[], id: string, problem: P, state: BoardState): Change[] {
   const technique = techniques.find((t) => t.id === id)!;
@@ -23,12 +26,29 @@ describe("slither two corners", () => {
   });
 });
 
+describe("slither diagonal corners", () => {
+  it("tells that a line come to the corner goes on beside it where the cell of the corner takes none", () => {
+    const { def, problem, state } = loadBoard("", "slither/3/3/1d66c");
+    for (const edge of [1, 5, 10, 11, 13, 19, 23]) state.edges[edge] = LINE;
+    const technique = def.techniques.find((t) => t.id === "slither.diagonal-corners")!;
+    const drawing = [...technique.find(problem, withEvidentMarks(def, problem, state))].filter((d) => d.changes.some((ch) => ch.value === LINE) && d.changes.some((ch) => ch.value !== LINE));
+    expect(drawing.map((d) => d.message.split("。").at(-1))).toEqual(["1 のマスの角は 2 本にはできないので 0 本になり、外から C に来た線は ? へ続くしかありません"]);
+  });
+});
+
 describe("nurikabe last cell", () => {
   it("shades the diagonal of a 2", () => {
     const grid = new Grid(3, 3);
     const problem = { grid, clues: [2, -1, -1, -1, -1, -1, -1, -1, -1] };
     const changes = changesOf(nurikabe.techniques, "nurikabe.last-cell", problem, nurikabe.createState(problem));
     expect(changes).toEqual([{ layer: "cells", index: grid.cell(1, 1), value: 1 }]);
+  });
+});
+
+describe("nurikabe island shapes", () => {
+  it("are left uncounted where a large island may take too many, so that the search goes on without them", () => {
+    const { def, problem, state } = loadBoard("", "nurikabe/10/7/l1g1k-23q1g1p1l3y1g3g#1XPo4WvKT7Cvo7Hun6b");
+    expect(findHint(def, problem, state).type).toBe("hypothesis");
   });
 });
 

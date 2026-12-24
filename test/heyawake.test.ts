@@ -7,7 +7,7 @@ import { parsePzprUrl } from "../src/core/pzpr-url.ts";
 import type { Problem, PuzzleDefinition } from "../src/core/types.ts";
 import { decodeBoard } from "../src/core/board-code.ts";
 import { heyawake } from "../src/puzzles/heyawake/index.ts";
-import { hintLevels, presentHint } from "../src/core/hint-presenter.ts";
+import { explainDeduction, hintLevels, presentHint } from "../src/core/hint-presenter.ts";
 import { hintsOf, loadBoard, plainText } from "./hint-views.ts";
 import { searchedHere } from "./search-here.ts";
 
@@ -348,7 +348,7 @@ describe("heyawake patterns", () => {
     const problem = heyawake.decode(parsePzprUrl("?heyawake/8/8/j4p69082gk500007vs0fu00002g0g4h00")!);
     const rows = ["o....ooo", "o....ooo", "o....ooo", "o.......", "........", ".....ooo", "oooo..oo", "oooo..oo"];
     const deduction = twoWaysOn(problem, rows).find((d) => d.changes.some((ch) => ch.index === problem.grid.cell(2, 2)))!;
-    expect(deduction.message).toContain("B が黒マスだと、D の部屋に残りの黒マスをルールに反しないように置けなくなるので、A が黒マス、B が白マスです");
+    expect(deduction.message).toContain("B が黒マスだと、D の部屋に残りの黒マスを、ルールに反せず、まわりの部屋にも黒マスを置けるように置けなくなるので、A が黒マス、B が白マスです");
     const room = deduction.reasons.find((h) => h.label === "D")!;
     expect(new Set(deduction.reasons.filter((h) => problem.roomOf[h.index] === problem.roomOf[room.index]).map((h) => h.index)).size).toBe(problem.rooms[problem.roomOf[room.index]].cells.length);
     expect(deduction.changes.map((ch) => [ch.index, ch.value]).sort((a, b) => a[0] - b[0])).toEqual([
@@ -424,7 +424,7 @@ describe("heyawake patterns", () => {
       "A と B は、両方を白マスにすると 3 つの部屋にまたがるので、どちらかが黒マスです。" +
         "A と C は、部屋の残りの黒マスが入るのがそこだけなので、どちらかが黒マスです。" +
         "? を黒マスにすると、A が白マスになるので、B と C が黒マスになります。" +
-        "すると斜めにつながった黒マスが盤面の下端・左端・右端につながって白マスを分断してしまいます",
+        "すると斜めにつながった黒マスが盤面の下端から左端まで続いて白マスを分断してしまいます",
     );
     expect(deduction.reasons.filter((h) => h.label).map((h) => [h.label, h.index])).toEqual([["A", 35], ["B", 34], ["C", 27]]);
     expect(deduction.reasons.filter((h) => !h.label).map((h) => h.index).sort((a, b) => a - b)).toEqual([9, 16, 18, 45, 52, 54, 63]);
@@ -439,6 +439,40 @@ describe("heyawake patterns", () => {
     expect(deduction.message).toContain("? を黒マスにすると、A が白マスになるので B が、C が白マスになるので D が黒マスになります。同じように、B から F、F から H、H から J が黒マスになります。");
     expect(deduction.message).toContain("すると斜めにつながった黒マスが白マス A を囲んで分断してしまいます");
     expect(deduction.reasons.filter((h) => h.label === "A")).toHaveLength(1);
+  });
+
+  /** What the technique tells of the cell at the row and column. */
+  function toldOf(id: string, url: string, r: number, c: number) {
+    const { def, problem, state } = loadBoard("", url);
+    const technique = heyawakeTechniques.find((t) => t.id === id)!;
+    const deduction = [...technique.find(problem as HeyawakeProblem, state)].find((d) => d.changes.some((ch) => ch.index === problem.grid.cell(r, c)))!;
+    const { highlights } = explainDeduction(def, deduction);
+    return { message: deduction.message, labeled: (label: string) => highlights.filter((h) => h.label === label).map((h) => problem.grid.cellPosition(h.index)) };
+  }
+
+  it("names as shut in a white cell the wall it tells goes around, not one that other pairs would shut in", () => {
+    const { message, labeled } = toldOf("heyawake.pair-wall", "heyawake/7/7/631goc6300703vs0000g1h1g2#1JbOUC76X73D", 3, 2);
+    expect(message).toMatch(/すると斜めにつながった黒マスが白マス C を囲んで分断してしまいます$/);
+    expect(labeled("C")).toEqual([{ r: 3, c: 3 }]);
+  });
+
+  it("names the sides of the board that close the part a wall shuts in", () => {
+    const board = "heyawake/6/5/f777u7gn9ml1h1g0h#1KgEMZ4Lwj";
+    expect(toldOf("heyawake.pair-wall", board, 1, 2).message).toMatch(/すると斜めにつながった黒マスが白マス E を囲んで分断してしまいます$/);
+    expect(toldOf("heyawake.pair-wall", board, 4, 5).message).toMatch(/すると黒マスと組でできた壁が盤面の上端・右端と合わせて白マス E を囲んで分断してしまいます$/);
+  });
+
+  it("tells ways ruled out by a room around having no way left, not as breaking a rule in the room itself", () => {
+    expect(toldOf("heyawake.two-ways", "heyawake/5/5/4psto2b73121001#1J3XAPI6GAqd5T", 1, 2).message).toContain(
+      "A が黒マスだと、D の部屋に残りの黒マスを、ルールに反せず、まわりの部屋にも黒マスを置けるように置けなくなるので、B が黒マス、A が白マスです。",
+    );
+  });
+
+  it("says that the ways of a room it counts are those breaking no rule where others do", () => {
+    const { def, problem, state } = loadBoard("", "heyawake/6/4/2205ufvsg121.g0#1LXBy5rOL");
+    const hint = findHint(def, problem, state);
+    if (hint.type !== "hypothesis") throw new Error(hint.type);
+    expect(hint.hypothesis.steps.find((step) => step.techniqueId === "heyawake.either-way")?.message).toBe("A の部屋に黒マスをルールに反しないように置く方法は 2 通りありますが、どちらの置き方でも ? は同じになります");
   });
 
   it("shades the border side middle of a 2x3 room with 3 on the border", () => {
@@ -535,7 +569,7 @@ it("puts no ! over a contradiction whose places its message names by letters", (
   const view = presentHint(def, problem, state, hint, 3, hint.hypothesis.steps.length);
   expect(view.highlights.filter((h) => h.label === "!")).toEqual([]);
   expect(view.highlights.filter((h) => h.label === "C").map((h) => h.index)).toEqual([9, 25]);
-  expect(view.paragraphs.some((p) => typeof p === "string" && p.startsWith("矛盾: C、D は"))).toBe(true);
+  expect(view.paragraphs.some((p) => typeof p === "string" && p.startsWith("矛盾: C と D は"))).toBe(true);
 });
 
 it("counts the ways of a room an assumption is in as its words tell, and says what the ways announced are of", () => {
@@ -820,7 +854,7 @@ it("calls the assumed cell 仮 in a contradiction and stacks no letters on a cel
   const wall = replay("heyawake/8/8/28icj4p68200u3o00070vrvg052i23g#1anHHNBOtYskf8OkdHtNdzwSD");
   expect(wall.paragraphs.slice(1, 3)).toEqual([
     ["1 手目", "（", "基本ルール「", { technique: "heyawake.adjacent" }, "」", "）", ": 黒マス 仮 の上下左右の A を黒マスにすると、黒マスが隣り合ってしまいます。"],
-    "矛盾: B、C はそれぞれ 2 マスの組で、どちらも両方を白マスにすると 3 つの部屋にまたがるので、どちらかが黒マスです。B、C は、組のどちらが黒マスになっても黒マスやほかの組と斜めにつながるので、つながって壁になります。この壁と黒マス 仮、D、E、F、G、H が斜めにつながって、盤面の上端から左端まで続いて白マスを分断しています。",
+    "矛盾: B と C はそれぞれ 2 マスの組で、どちらも両方を白マスにすると 3 つの部屋にまたがるので、どちらかが黒マスです。B と C は、組のどちらが黒マスになっても黒マスやほかの組と斜めにつながるので、つながって壁になります。この壁と黒マス 仮、D、E、F、G、H が斜めにつながって、盤面の上端から左端まで続いて白マスを分断しています。",
   ]);
   expect(stacked(wall)).toEqual([]);
 });

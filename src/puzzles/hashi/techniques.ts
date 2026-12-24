@@ -91,7 +91,7 @@ function bothEndsCrossed(problem: HashiProblem, raw: RawDeduction, lookFor: stri
   const [[island, , need, others, , , exact], , , , crossing] = raw.facts;
   const clue = clueOf(problem, island);
   const ways = (at: number) => crossedWaysFrom(problem, at, crossing).join("と");
-  const counted = others === 0 ? "橋をかけられるのは ? の方向だけ" : `? 以外の方向からかけられる橋は多くても ${others} 本`;
+  const counted = others === 0 ? "橋をかけられるのは ? の方向だけ" : ` ? 以外の方向からかけられる橋は多くても ${others} 本`;
   return {
     pointers: pointTo(lookFor, islandHighlights(problem, [island, partner], "focus"), "枠で囲んだ島に、どの方向から何本の橋をかけられるか考えてみましょう。"),
     reasons: [
@@ -279,7 +279,8 @@ const countApart = compiled(
       "すべての島は、橋でひとつながりにならなければいけません。" +
       "2 と 2 の間に 2 本の橋をかけると、どちらの数字も満たされて、その 2 つの島が孤立してしまうので、そこには多くても 1 本しかかけられません。" +
       "両端の島にすでに橋でつながった島があれば、それらも含めたまとまりの数字がどれも満たされるときに、まとまりごと孤立します。" +
-      "このように孤立を避けて本数が限られる方向も含めて、島の橋を数え合わせます。",
+      "このように孤立を避けて本数が限られる方向も含めて、島の橋を数え合わせます。" +
+      "「橋を使い切ると孤立」も、同じ考え方の特別な場合です。",
     example: () => hashiExample(["2.2", "...", "2.2"], []),
     difficulty: 5,
   },
@@ -443,7 +444,7 @@ const pairCount = compiled(
         : shared.length === 0
           ? "橋をかける方向が交差する 2 つの島を探して、2 つの島に必要な橋を合わせて数えてみましょう。"
           : lookFor;
-    const limits = [sharedLabel ? `どちらにもとなり合う ${sharedLabel} にかけられる橋` : null, pairs.length > 0 ? `交差する ${crossingLabels.join("、")} の方向にかけられる橋` : null].filter((l) => l !== null);
+    const limits = [sharedLabel ? `どちらにもとなり合う ${sharedLabel} にかけられる橋` : null, pairs.length > 0 ? `交差する ${listed(crossingLabels)} の方向にかけられる橋` : null].filter((l) => l !== null);
     return {
       pointers: pointTo(look, islandHighlights(problem, [a, b], "focus"), "枠で囲んだ 2 つの島に必要な橋を、合わせて数えてみましょう。"),
       reasons: [

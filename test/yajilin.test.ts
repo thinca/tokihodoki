@@ -52,6 +52,14 @@ describe("yajilin rules", () => {
     expect(yajilin.check(problem, state)).toEqual({ solved: true, errors: [] });
   });
 
+  it("takes no black cell with a line through it", () => {
+    const loop: Pair[] = [[[0, 0], [0, 1]], [[0, 1], [1, 1]], [[1, 1], [1, 0]], [[1, 0], [0, 0]]];
+    const { problem, state } = yajilinExample([row(". ."), row(". .")], [], loop);
+    expect(yajilin.check(problem, state).solved).toBe(true);
+    state.cells[problem.grid.cell(1, 1)] = BLACK;
+    expect(yajilin.check(problem, state).solved).toBe(false);
+  });
+
   it("finds two black cells side by side", () => {
     const { problem, state } = yajilinExample([row("# # ."), row(". . ."), row(". . .")], []);
     expect(yajilin.findContradiction(problem, state)?.message).toBe("黒マスが隣り合っています。");

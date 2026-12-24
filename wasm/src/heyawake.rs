@@ -1225,11 +1225,13 @@ impl Heyawake {
         ordered
     }
 
-    /// `wallOfPairs`: the pairs along the wall and the two white cells split apart.
-    fn wall_of_pairs(&self, s: &[u8], from: Option<usize>, avoid: Option<&[usize]>) -> Option<(Vec<Pair>, Pair)> {
-        let pairs = self.black_pairs(s);
-        let split = self.whites_split(s, &pairs, from, avoid)?;
-        Some((self.along_wall(&self.needed_pairs(s, &pairs), from), split))
+    /// `wallOfPairs`: of the pairs, those along a wall, and two white cells that wall splits apart,
+    /// as all the pairs together may split others too.
+    fn wall_of_pairs(&self, s: &[u8], pairs: &[Pair], from: Option<usize>, avoid: Option<&[usize]>) -> Option<(Vec<Pair>, Pair)> {
+        self.whites_split(s, pairs, None, None)?;
+        let needed = self.needed_pairs(s, pairs);
+        let split = self.whites_split(s, &needed, from, avoid)?;
+        Some((self.along_wall(&needed, from), split))
     }
 
     /// The pairs, each followed by whether both of its cells white would run through three rooms.
@@ -1555,7 +1557,7 @@ impl Heyawake {
         if let Some(shut) = self.shut_group(s) {
             return Some(vec![vec![4], ints(&shut)]);
         }
-        if let Some((pairs, (a, b))) = self.wall_of_pairs(s, None, None) {
+        if let Some((pairs, (a, b))) = self.wall_of_pairs(s, &self.black_pairs(s), None, None) {
             return Some(vec![vec![5], self.named_pairs(s, &pairs), vec![a as i32, b as i32]]);
         }
         if let Some(count) = self.adjacency(s).filter(|count| count.held > count.room()) {
@@ -2009,7 +2011,8 @@ impl Heyawake {
     }
 }
 
-/// facts: [[kind, room, the two cells one of which is black], the cells of the room in line with
+/// facts: [[kind, room, the two cells one of which is black, whether one of them has no white cell
+/// in line, as the room lies on both sides of it], the cells of the room in line with
 /// either, the white cells in line with them], then by kind: 0 for the rest of the room of the two
 /// cells, which takes one more black cell, []; 1 for the cells beside both, []; 2 for a third cell
 /// the room pushes, black as the two are side by side, [the cell], the cells of the room in line
@@ -2038,7 +2041,8 @@ fn joint_one(h: &Heyawake, s: &State) -> Vec<Raw> {
                 for &c in &b.whites {
                     push_once(&mut whites, c);
                 }
-                let head = |kind: i32| vec![vec![kind, j as i32, x as i32, y as i32], ints(&[a.inside.clone(), b.inside.clone()].concat()), ints(&whites)];
+                let bare = a.whites.is_empty() || b.whites.is_empty();
+                let head = |kind: i32| vec![vec![kind, j as i32, x as i32, y as i32, bare as i32], ints(&[a.inside.clone(), b.inside.clone()].concat()), ints(&whites)];
                 let r = h.room_of[x];
                 if r == h.room_of[y] && h.rooms[r].clue >= 0 && h.need(s, r) == 1 {
                     let others: Vec<usize> = h.rooms[r].cells.iter().copied().filter(|&c| s[c] == UNKNOWN && c != x && c != y).collect();
@@ -2182,7 +2186,7 @@ fn room_placement(h: &Heyawake, s: &State) -> Vec<Raw> {
     found
 }
 
-/// facts: [[room, ways, cells whitened, cells shaded]], then for each way: [whether a whitened
+/// facts: [[room, ways, cells whitened, cells shaded, ways breaking a rule]], then for each way: [whether a whitened
 /// cell is beside a black cell, whether one would cut the white cells apart, ...its black cells]
 /// and what those cutting the white cells apart would shut in, as `shut_in` tells
 fn either_way(h: &Heyawake, s: &State) -> Vec<Raw> {
@@ -2215,7 +2219,7 @@ fn either_way(h: &Heyawake, s: &State) -> Vec<Raw> {
         if whites.is_empty() && blacks.is_empty() {
             continue;
         }
-        let mut facts = vec![vec![i as i32, valid.len() as i32, whites.len() as i32, blacks.len() as i32]];
+        let mut facts = vec![vec![i as i32, valid.len() as i32, whites.len() as i32, blacks.len() as i32, (ways.len() - valid.len()) as i32]];
         for (w, f) in valid.iter().zip(&forced) {
             let beside = whites.iter().any(|c| f.beside.contains(c));
             let cutting = whites.iter().any(|c| f.cutting.contains(c));
@@ -2344,9 +2348,9 @@ impl Implications {
 /// cell], for each [room, placements] and for each placement [what it breaks, as `CheckedWay` tells,
 /// ...its black cells] and the cells where] for the cells of their rooms that the black cells left
 /// to place there decide the same in either way, when the placements are few, or [[the bits, 2,
-/// what the way breaks, the way, whether a placement left a room around without a way], the cells
-/// black in each way, and for white cells cut apart what that shuts in, as `shut_in` tells] for the
-/// cells decided as one way breaks a rule by itself]
+/// what the way breaks, the way, whether a placement left a room around without a way, whether one
+/// of the room the way breaks in did], the cells black in each way, and for white cells cut apart
+/// what that shuts in, as `shut_in` tells] for the cells decided as one way breaks a rule by itself]
 fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
     let s = &s.cells;
     let n = h.grid.cell_count;
@@ -2534,12 +2538,13 @@ fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
                     }
                 }
             }
-            let mut facts = vec![vec![by, 2, broken[k], k as i32, i32::from(leaving[1 - k])], ints(&blacks), ints(&whites)];
+            let stuck = placements[k].iter().position(|q| q.as_ref().is_some_and(|q| q.is_empty())).filter(|_| broken[k] == 4);
+            let starving = stuck.and_then(|j| checked[k][j].as_ref()).is_some_and(|ways| ways.iter().any(|way| way.rule == LEAVES_ROOM));
+            let mut facts = vec![vec![by, 2, broken[k], k as i32, i32::from(leaving[1 - k]), i32::from(starving)], ints(&blacks), ints(&whites)];
             if broken[k] == 2 {
                 facts.extend(h.shut_already(&ways[k]));
             }
-            if broken[k] == 4 {
-                let j = placements[k].iter().position(|q| q.as_ref().is_some_and(|q| q.is_empty())).unwrap_or(0);
+            if let Some(j) = stuck {
                 facts.push(ints(&h.rooms[rooms[j]].cells));
                 // A room its number fills already has its rest white, which the hint tells along
                 // with the rule that breaks, as no black cells are left to place.
@@ -2655,7 +2660,7 @@ fn two_ways(h: &Heyawake, s: &State) -> Vec<Raw> {
 
 /// facts: [[cell], the cascade as (black cell, white cell it made, cell made black, whether that
 /// pair is of a run) each, the pairs of the wall as (cell, cell, whether of a run) each, the two
-/// white cells split apart]
+/// white cells split apart, and per pair of the wall whether it is one before the cell is black]
 fn pair_wall(h: &Heyawake, s: &State) -> Vec<Raw> {
     let s = &s.cells;
     let n = h.grid.cell_count;
@@ -2716,14 +2721,16 @@ fn pair_wall(h: &Heyawake, s: &State) -> Vec<Raw> {
         }
         // A cell white only because `x` is black would need telling why it is white, while a cell
         // white on the board already reads as one.
-        let Some((a, b)) = h.whites_split(cells, &pairs_after, Some(x), Some(&blackened.changed)) else { continue };
-        let wall = h.along_wall(&h.needed_pairs(cells, &pairs_after), Some(x));
+        let Some((wall, (a, b))) = h.wall_of_pairs(cells, &pairs_after, Some(x), Some(&blackened.changed)) else { continue };
         let causes = blackened.causes.iter().flat_map(|&(by, white, black)| [by as i32, white as i32, black as i32, i32::from(runs.contains(&key(white, black)))]).collect();
+        let flagged = Heyawake::flag_runs(&runs_after, &wall);
+        let held = |pair: Pair, run: bool| if run { runs.contains(&pair) } else { base_numbers.iter().flatten().any(|&(a, b)| key(a, b) == pair) };
+        let already = wall.iter().zip(flagged.chunks(3)).map(|(&(a, b), flags)| i32::from(held(key(a, b), flags[2] == 1))).collect();
         found.push(FoundWall {
             cell: x,
             length: blackened.causes.len() + wall.len(),
             blacks: blackened.causes.iter().map(|&(_, _, black)| black).collect(),
-            raw: raw(vec![(x, WHITE)], vec![vec![x as i32], causes, Heyawake::flag_runs(&runs_after, &wall), vec![a as i32, b as i32]]),
+            raw: raw(vec![(x, WHITE)], vec![vec![x as i32], causes, flagged, vec![a as i32, b as i32], already]),
         });
     }
     let told: Vec<bool> = found.iter().map(|wall| !found.iter().any(|on_way| on_way.shortens(wall))).collect();

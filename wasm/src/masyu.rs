@@ -167,7 +167,7 @@ fn no_small_loop(p: &Masyu, s: &State) -> Vec<Raw> {
 
 /// Why a white pearl cannot be passed along the axis of the side, as `whyNotThrough` tells: 0 for
 /// a line entering across it, with the side, 1 for the border on one side, 2 for a cross on one
-/// side, 3 for no turn possible before or after it.
+/// side, which may be evident rather than drawn, 3 for no turn possible before or after it.
 fn why_not_through(p: &Masyu, s: &[u8], cell: usize, side: usize) -> [i32; 2] {
     if let Some(&entered) = across(side).iter().find(|&&a| p.side_value(s, Some(cell), a) == LINE) {
         return [0, entered as i32];
@@ -236,7 +236,7 @@ fn white_turn(p: &Masyu, s: &State) -> Vec<Raw> {
 }
 
 /// Facts: the pearl; then the sides a leg cannot leave it through, so that it leaves through the
-/// opposite one.
+/// opposite one, where it has not left yet.
 fn black(p: &Masyu, s: &State) -> Vec<Raw> {
     let s = &s.edges;
     let lines = &p.lines;
@@ -255,7 +255,7 @@ fn black(p: &Masyu, s: &State) -> Vec<Raw> {
             }
             let o = OPPOSITE[side];
             crosses.extend(lines.link_at(c, side).filter(undecided));
-            if !p.black_leg_possible(s, c, o) {
+            if p.side_value(s, Some(c), o) == LINE || !p.black_leg_possible(s, c, o) {
                 continue;
             }
             told.push(side as i32);

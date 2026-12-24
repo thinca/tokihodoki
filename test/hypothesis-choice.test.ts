@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { HypothesisChoice, hintInTurn, type Assessment } from "../src/core/engine.ts";
 
 function hypothesis(steps: number, gain = 0): Assessment {
-  return { assumption: { layer: "cells", index: steps, value: 1 }, steps, conclusion: [], nested: false, gain };
+  return { assumption: { layer: "cells", index: steps, value: 1 }, steps, within: steps, conclusion: [], nested: false, gain };
 }
 
 function choose(lengths: (number | null)[], order: number[]) {
@@ -107,6 +107,32 @@ describe("HypothesisChoice", () => {
     it("takes the earliest of the assumptions read one level deeper all the same", () => {
       expect(chooseNear([null, 40, 3], [undefined, undefined, 0], true)).toEqual({ best: 40, tried: [0, 1] });
     });
+  });
+
+  it("chooses the same whatever order the candidates are told in, as several workers tell them", () => {
+    const told: (Assessment | null)[] = [null, hypothesis(1, 5), hypothesis(2, 9), hypothesis(3, 7), hypothesis(6, 8), { ...hypothesis(0, 9), within: 4 }];
+    const orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+    const lists = <T>(values: T[]) => values.flatMap((a) => values.flatMap((b) => values.map((c) => [a, b, c])));
+    const chosen = (near: (number | undefined)[], assessments: (Assessment | null)[], order: number[], follow: (choice: HypothesisChoice, index: number) => Assessment | null) => {
+      const choice = new HypothesisChoice({ slack: 2 }, false, near.map((n, index) => ({ layer: "cells", index, values: [1, 2], near: n })));
+      for (const i of order) {
+        if (choice.settled) break;
+        choice.add(i, follow(choice, i));
+      }
+      return choice.inTurn.map((h) => assessments.indexOf(h));
+    };
+    const differing: unknown[] = [];
+    for (const near of lists([undefined, 0, 1])) {
+      for (const list of lists(told)) {
+        const assessments = list.map((h) => h && { ...h });
+        const inOrder = chosen(near, assessments, orders[0], (choice, i) => (!choice.skips(i) && (assessments[i]?.within ?? Infinity) <= choice.maxSteps ? assessments[i] : null));
+        for (const order of orders) {
+          const other = chosen(near, assessments, order, (_, i) => assessments[i]);
+          if (other.join() !== inOrder.join()) differing.push({ near, list, order, inOrder, other });
+        }
+      }
+    }
+    expect(differing).toEqual([]);
   });
 
   describe("hintInTurn", () => {

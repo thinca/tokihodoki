@@ -12,16 +12,34 @@ pub struct Shikaku {
     grid: Grid,
     /// -1 for no clue, -2 for "?", otherwise the size of the rectangle.
     clues: Vec<i32>,
+    clued: Counts,
 }
 
-#[derive(Clone)]
+/// A rectangle by its first and last rows and columns.
+#[derive(Clone, Copy)]
 struct Rect {
-    cells: Vec<usize>,
+    top: usize,
+    left: usize,
+    bottom: usize,
+    right: usize,
 }
 
 impl Rect {
-    fn has(&self, cell: usize) -> bool {
-        self.cells.contains(&cell)
+    fn has(&self, (r, c): (usize, usize)) -> bool {
+        self.top <= r && r <= self.bottom && self.left <= c && c <= self.right
+    }
+
+    fn holds(&self, other: &Rect) -> bool {
+        self.has((other.top, other.left)) && self.has((other.bottom, other.right))
+    }
+
+    /// The smallest rectangle holding this one and a cell.
+    fn with(&self, (r, c): (usize, usize)) -> Rect {
+        Rect { top: self.top.min(r), left: self.left.min(c), bottom: self.bottom.max(r), right: self.right.max(c) }
+    }
+
+    fn cells(self, cols: usize) -> impl Iterator<Item = usize> {
+        (self.top..=self.bottom).flat_map(move |r| (self.left..=self.right).map(move |c| r * cols + c))
     }
 }
 
@@ -34,9 +52,72 @@ fn push_once(list: &mut Vec<usize>, value: usize) {
     }
 }
 
+/// How many cells of a kind lie in any part of the board, told without going through them: a "?"
+/// may make thousands of rectangles, each checked again at every step.
+struct Counts {
+    cols: usize,
+    /// Per corner of the cells, those of the kind above it and to its left.
+    before: Vec<usize>,
+}
+
+impl Counts {
+    fn new(grid: &Grid, counts: impl Fn(usize) -> bool) -> Counts {
+        let cols = grid.cols + 1;
+        let mut before = vec![0; cols * (grid.rows + 1)];
+        for cell in 0..grid.cell_count {
+            let (r, c) = grid.position(cell);
+            before[(r + 1) * cols + c + 1] = before[r * cols + c + 1] + before[(r + 1) * cols + c] - before[r * cols + c] + counts(cell) as usize;
+        }
+        Counts { cols, before }
+    }
+
+    fn within(&self, rows: std::ops::Range<usize>, cols: std::ops::Range<usize>) -> usize {
+        let at = |r: usize, c: usize| self.before[r * self.cols + c];
+        at(rows.end, cols.end) + at(rows.start, cols.start) - at(rows.start, cols.end) - at(rows.end, cols.start)
+    }
+
+    fn within_rect(&self, rect: &Rect) -> usize {
+        self.within(rect.top..rect.bottom + 1, rect.left..rect.right + 1)
+    }
+}
+
+/// The edges drawn on the board, counted by the cells below them and to the right of them.
+struct Drawn {
+    borders_above: Counts,
+    borders_before: Counts,
+    open_above: Counts,
+    open_before: Counts,
+}
+
+impl Drawn {
+    fn new(p: &Shikaku, s: &State) -> Drawn {
+        let counted = |side: usize, value: u8| {
+            Counts::new(&p.grid, |cell| {
+                let e = p.grid.cell_edges[cell][side];
+                p.inner(e) && s.edges[e] == value
+            })
+        };
+        Drawn { borders_above: counted(0, BORDER), borders_before: counted(2, BORDER), open_above: counted(0, OPEN), open_before: counted(2, OPEN) }
+    }
+
+    /// Whether no border lies inside the rectangle and no edge without one around it.
+    fn allows(&self, grid: &Grid, &Rect { top, left, bottom, right }: &Rect) -> bool {
+        let (rows, cols) = (top..bottom + 1, left..right + 1);
+        let (below, after) = ((bottom + 2).min(grid.rows), (right + 2).min(grid.cols));
+        self.borders_above.within(top + 1..bottom + 1, cols.clone()) == 0
+            && self.borders_before.within(rows.clone(), left + 1..right + 1) == 0
+            && self.open_above.within(top..top + 1, cols.clone()) == 0
+            && self.open_above.within(bottom + 1..below, cols) == 0
+            && self.open_before.within(rows.clone(), left..left + 1) == 0
+            && self.open_before.within(rows, right + 1..after) == 0
+    }
+}
+
 impl Shikaku {
     pub fn new(cols: usize, rows: usize, clues: Vec<i32>) -> Shikaku {
-        Shikaku { grid: Grid::new(cols, rows), clues }
+        let grid = Grid::new(cols, rows);
+        let clued = Counts::new(&grid, |cell| clues[cell] != -1);
+        Shikaku { grid, clues, clued }
     }
 
     fn inner(&self, e: usize) -> bool {
@@ -47,27 +128,28 @@ impl Shikaku {
         (0..self.grid.cell_count).filter(|&c| self.clues[c] != -1).collect()
     }
 
+    /// How many of the cells beside the edge lie in the rectangle: two where it is inside, one where it goes around.
+    fn sides_in(&self, rect: &Rect, e: usize) -> usize {
+        self.grid.edge_cells[e].iter().filter(|&&c| rect.has(self.grid.position(c))).count()
+    }
+
     /// `edgesOf`: the edges between two cells of the rectangle, and those around it.
     fn edges_of(&self, rect: &Rect) -> (Vec<usize>, Vec<usize>) {
         let mut inside = Vec::new();
         let mut boundary = Vec::new();
-        for &c in &rect.cells {
+        for c in rect.cells(self.grid.cols) {
             for &e in &self.grid.cell_edges[c] {
                 if !self.inner(e) {
                     continue;
                 }
-                if self.grid.edge_cells[e].iter().all(|x| rect.has(*x)) {
-                    push_once(&mut inside, e);
-                } else {
-                    push_once(&mut boundary, e);
-                }
+                push_once(if self.sides_in(rect, e) == 2 { &mut inside } else { &mut boundary }, e);
             }
         }
         (inside, boundary)
     }
 
     /// `rectsOf`.
-    fn rects_of(&self, s: &State, cell: usize) -> Vec<Rect> {
+    fn rects_of(&self, drawn: &Drawn, cell: usize) -> Vec<Rect> {
         let g = &self.grid;
         let (r, c) = g.position(cell);
         let size = self.clues[cell];
@@ -77,22 +159,13 @@ impl Shikaku {
                 if size >= 0 && (h * w) as i32 != size {
                     continue;
                 }
-                let mut top = (r + 1).saturating_sub(h);
-                while top <= r && top + h <= g.rows {
-                    let mut left = (c + 1).saturating_sub(w);
-                    while left <= c && left + w <= g.cols {
-                        let cells: Vec<usize> = (top..top + h).flat_map(|y| (left..left + w).map(move |x| y * g.cols + x)).collect();
-                        let rect = Rect { cells };
-                        let clean = !rect.cells.iter().any(|&x| x != cell && self.clues[x] != -1);
-                        if clean {
-                            let (inside, boundary) = self.edges_of(&rect);
-                            if !inside.iter().any(|&e| s.edges[e] == BORDER) && !boundary.iter().any(|&e| s.edges[e] == OPEN) {
-                                rects.push(rect);
-                            }
+                for top in (r + 1).saturating_sub(h)..=r.min(g.rows - h) {
+                    for left in (c + 1).saturating_sub(w)..=c.min(g.cols - w) {
+                        let rect = Rect { top, left, bottom: top + h - 1, right: left + w - 1 };
+                        if self.clued.within_rect(&rect) == 1 && drawn.allows(g, &rect) {
+                            rects.push(rect);
                         }
-                        left += 1;
                     }
-                    top += 1;
                 }
             }
         }
@@ -100,20 +173,26 @@ impl Shikaku {
     }
 
     fn basic_rects(&self, s: &State) -> Rects {
-        self.clue_cells().into_iter().map(|k| (k, self.rects_of(s, k))).collect()
+        let drawn = Drawn::new(self, s);
+        self.clue_cells().into_iter().map(|k| (k, self.rects_of(&drawn, k))).collect()
+    }
+
+    /// Per cell, whether any of the rectangles covers it.
+    fn covered(&self, rects: &[Rect]) -> Vec<bool> {
+        let mut covered = vec![false; self.grid.cell_count];
+        for rect in rects {
+            for x in rect.cells(self.grid.cols) {
+                covered[x] = true;
+            }
+        }
+        covered
     }
 
     /// `coverers`: per cell, the clues some rectangle of which covers it.
     fn coverers(&self, rects: &Rects) -> Vec<Vec<usize>> {
         let mut owners = vec![Vec::new(); self.grid.cell_count];
         for (k, list) in rects {
-            let mut seen = Vec::new();
-            for rect in list {
-                for &x in &rect.cells {
-                    push_once(&mut seen, x);
-                }
-            }
-            for x in seen {
+            for (x, _) in self.covered(list).into_iter().enumerate().filter(|&(_, covered)| covered) {
                 owners[x].push(*k);
             }
         }
@@ -128,22 +207,24 @@ impl Shikaku {
             changed = false;
             let mut sure = vec![None; self.grid.cell_count];
             for (k, list) in &rects {
-                for x in common(list) {
+                for x in common(list).into_iter().flat_map(|shared| shared.cells(self.grid.cols)) {
                     sure[x] = Some(*k);
                 }
             }
-            let owners = self.coverers(&rects);
-            for (k, list) in rects.iter_mut() {
-                let mine: Vec<usize> = (0..self.grid.cell_count).filter(|&x| owners[x].len() == 1 && owners[x][0] == *k).collect();
-                let kept: Vec<Rect> = list
-                    .iter()
-                    .filter(|rect| rect.cells.iter().all(|&x| sure[x].unwrap_or(*k) == *k) && mine.iter().all(|&x| rect.has(x)))
-                    .cloned()
-                    .collect();
-                if kept.len() != list.len() {
-                    *list = kept;
-                    changed = true;
+            let taken = Counts::new(&self.grid, |x| sure[x].is_some());
+            let mut mine: Vec<Option<Rect>> = vec![None; self.grid.cell_count];
+            for (x, owners) in self.coverers(&rects).iter().enumerate() {
+                if let [k] = owners[..] {
+                    let (r, c) = self.grid.position(x);
+                    mine[k] = Some(mine[k].unwrap_or(Rect { top: r, left: c, bottom: r, right: c }).with((r, c)));
                 }
+            }
+            for (k, list) in rects.iter_mut() {
+                // Every rectangle of the clue holds the cells sure to be its own.
+                let own = sure.iter().filter(|&&owner| owner == Some(*k)).count();
+                let before = list.len();
+                list.retain(|rect| taken.within_rect(rect) == own && mine[*k].is_none_or(|alone| rect.holds(&alone)));
+                changed |= list.len() != before;
             }
         }
         rects
@@ -151,13 +232,8 @@ impl Shikaku {
 
     /// `consequences`: the edges the rectangles of a clue decide.
     fn consequences(&self, s: &State, rects: &[Rect]) -> Vec<(usize, u8)> {
-        let sure = common(rects);
-        let mut reach = vec![false; self.grid.cell_count];
-        for rect in rects {
-            for &x in &rect.cells {
-                reach[x] = true;
-            }
-        }
+        let Some(shared) = common(rects) else { return Vec::new() };
+        let reach = self.covered(rects);
         let mut changes = Vec::new();
         for e in 0..self.grid.edge_count {
             let cells = &self.grid.edge_cells[e];
@@ -165,7 +241,7 @@ impl Shikaku {
                 continue;
             }
             let (a, b) = (cells[0], cells[1]);
-            let (sa, sb) = (sure.contains(&a), sure.contains(&b));
+            let (sa, sb) = (shared.has(self.grid.position(a)), shared.has(self.grid.position(b)));
             if sa && sb {
                 changes.push((e, OPEN));
             } else if (sa && !reach[b]) || (sb && !reach[a]) {
@@ -213,16 +289,17 @@ impl Shikaku {
     }
 }
 
-/// `common`: the cells every one of the rectangles covers.
-fn common(rects: &[Rect]) -> Vec<usize> {
-    match rects.first() {
-        None => vec![],
-        Some(first) => first.cells.iter().copied().filter(|&x| rects.iter().all(|r| r.has(x))).collect(),
-    }
+/// `common`: the cells every one of the rectangles of a clue covers, of which the clue is one.
+fn common(rects: &[Rect]) -> Option<Rect> {
+    rects.iter().copied().reduce(|a, b| Rect { top: a.top.max(b.top), left: a.left.max(b.left), bottom: a.bottom.min(b.bottom), right: a.right.min(b.right) })
 }
 
 fn ints(cells: &[usize]) -> Vec<i32> {
     cells.iter().map(|&c| c as i32).collect()
+}
+
+fn shared_ints(p: &Shikaku, rects: &[Rect]) -> Vec<i32> {
+    common(rects).into_iter().flat_map(|shared| shared.cells(p.grid.cols)).map(|c| c as i32).collect()
 }
 
 fn raw(changes: Vec<(usize, u8)>, reasons: &[usize], facts: Vec<Vec<i32>>) -> Raw {
@@ -236,8 +313,7 @@ fn raw(changes: Vec<(usize, u8)>, reasons: &[usize], facts: Vec<Vec<i32>>) -> Ra
 /// Facts: the clue.
 fn single_rect(p: &Shikaku, s: &State) -> Vec<Raw> {
     let mut found = Vec::new();
-    for k in p.clue_cells() {
-        let rects = p.rects_of(s, k);
+    for (k, rects) in p.basic_rects(s) {
         if rects.len() != 1 {
             continue;
         }
@@ -252,14 +328,13 @@ fn single_rect(p: &Shikaku, s: &State) -> Vec<Raw> {
 /// Facts: the clue, its rectangles; the cells they all cover.
 fn shared_cells(p: &Shikaku, s: &State) -> Vec<Raw> {
     let mut found = Vec::new();
-    for k in p.clue_cells() {
-        let rects = p.rects_of(s, k);
+    for (k, rects) in p.basic_rects(s) {
         if rects.len() < 2 {
             continue;
         }
         let changes = p.consequences(s, &rects);
         if !changes.is_empty() {
-            found.push(raw(changes, &[k], vec![vec![k as i32, rects.len() as i32], ints(&common(&rects))]));
+            found.push(raw(changes, &[k], vec![vec![k as i32, rects.len() as i32], shared_ints(p, &rects)]));
         }
     }
     found
@@ -273,14 +348,14 @@ fn covering_rects(p: &Shikaku, s: &State) -> Vec<Raw> {
         if p.clues[x] != -1 {
             continue;
         }
-        let covering: Vec<(usize, &Rect)> = rects.iter().flat_map(|(k, list)| list.iter().filter(|r| r.has(x)).map(move |r| (*k, r))).collect();
-        if covering.is_empty() {
-            continue;
-        }
-        let sides: Vec<(Vec<usize>, Vec<usize>)> = covering.iter().map(|(_, r)| p.edges_of(r)).collect();
-        let pending = |e: &usize| s.edges[*e] == UNKNOWN;
-        let open: Vec<usize> = sides[0].0.iter().copied().filter(|e| pending(e) && sides.iter().all(|side| side.0.contains(e))).collect();
-        let border: Vec<usize> = sides[0].1.iter().copied().filter(|e| pending(e) && sides.iter().all(|side| side.1.contains(e))).collect();
+        let at = p.grid.position(x);
+        let covering: Vec<(usize, Rect)> = rects.iter().flat_map(|(k, list)| list.iter().filter(|r| r.has(at)).map(move |r| (*k, *r))).collect();
+        let Some((_, first)) = covering.first() else { continue };
+        let (inside, around) = p.edges_of(first);
+        let alike = |edges: Vec<usize>, sides: usize| -> Vec<usize> {
+            edges.into_iter().filter(|&e| s.edges[e] == UNKNOWN && covering.iter().all(|(_, r)| p.sides_in(r, e) == sides)).collect()
+        };
+        let (open, border) = (alike(inside, 2), alike(around, 1));
         if open.is_empty() && border.is_empty() {
             continue;
         }
@@ -298,8 +373,7 @@ fn covering_rects(p: &Shikaku, s: &State) -> Vec<Raw> {
 fn claimed_cells(p: &Shikaku, s: &State) -> Vec<Raw> {
     let narrowed = p.all_rects(s);
     let mut found = Vec::new();
-    for (k, rects) in &narrowed {
-        let all = p.rects_of(s, *k);
+    for ((k, rects), (_, all)) in narrowed.iter().zip(p.basic_rects(s)) {
         if rects.is_empty() || rects.len() == all.len() {
             continue;
         }
@@ -307,7 +381,7 @@ fn claimed_cells(p: &Shikaku, s: &State) -> Vec<Raw> {
         if changes.is_empty() {
             continue;
         }
-        let shared = if rects.len() == 1 { vec![] } else { ints(&common(rects)) };
+        let shared = if rects.len() == 1 { vec![] } else { shared_ints(p, rects) };
         found.push(raw(changes, &[*k], vec![vec![*k as i32, all.len() as i32, rects.len() as i32], shared]));
     }
     found
@@ -317,7 +391,7 @@ fn claimed_cells(p: &Shikaku, s: &State) -> Vec<Raw> {
 fn owners_apart(p: &Shikaku, s: &State) -> Vec<Raw> {
     let mut owner = vec![None; p.grid.cell_count];
     for (k, rects) in &p.all_rects(s) {
-        for x in common(rects) {
+        for x in common(rects).into_iter().flat_map(|shared| shared.cells(p.grid.cols)) {
             owner[x] = Some(*k);
         }
     }

@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { NESTED_TECHNIQUE_ID, assessAssumption, chooseDeduction, findHint, followAssessment, hintFromHypothesis, type Hint } from "../src/core/engine.ts";
+import { NESTED_TECHNIQUE_ID, assessAssumption, chooseDeduction, findHint, followAssessment, hintFromHypothesis, leavingEvidentMarks, type Hint } from "../src/core/engine.ts";
+import { withEvidentMarks } from "../src/core/evident-marks.ts";
 import { hintSteps, presentHint } from "../src/core/hint-presenter.ts";
 import { cloneState, type BoardState, type Deduction, type Problem, type PuzzleDefinition } from "../src/core/types.ts";
-import { loadBoard, plainText } from "./hint-views.ts";
+import { loadBoard, plainText, untoldSteps } from "./hint-views.ts";
 import { searchedHere } from "./search-here.ts";
 
 it("follows an assumption that ends at a deduction against an element decided already", () => {
@@ -195,6 +196,22 @@ it("tells in one step what two steps reasoning alike decide, though their messag
   };
   expect(steps(def(true))).toEqual([[1, 2]]);
   expect(steps(def(false))).toEqual([[1], [2]]);
+});
+
+it.each([
+  ["two cells taken away around numbers alike", "akari/4/5/g0i1.i1h2l", 17],
+  ["a cell first left without a bulb by the number, then given one by it", "akari/6/5/.g0i.g.i.i2h.g2n#1P_QDfz", 29],
+  ["a count after a step telling all its deduction decides", "akari/3/5/k1j2i1#1XlOW7", 0],
+])("tells the steps of an assumption apart by where they reason from and what they decide: %s", (_, url, index) => {
+  const board = loadBoard("", url);
+  const { def, problem, state } = board;
+  const read = withEvidentMarks(def, problem, state);
+  const assessment = assessAssumption(def, problem, read, { layer: "cells", index, values: [1, 2] }, 300)!;
+  const hint = leavingEvidentMarks(def, problem, state, hintFromHypothesis(def, problem, read, followAssessment(def, problem, read, assessment))) as Hint & { type: "hypothesis" };
+  expect(hint.hypothesis.steps.length).toBeGreaterThan(1);
+  expect(untoldSteps(board, state, hint.hypothesis)).toEqual([]);
+  const decided = hint.hypothesis.steps.flatMap((step) => step.changes.map((ch) => ch.index));
+  expect(decided).toHaveLength(new Set(decided).size);
 });
 
 describe("an assumption no single reading of which reaches a contradiction", () => {

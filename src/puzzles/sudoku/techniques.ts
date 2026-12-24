@@ -2,7 +2,7 @@ import { Grid } from "../../core/grid.ts";
 import { compiledTechnique, type RawDeduction } from "../../core/native.ts";
 import type { BoardState, Deduction, Highlight, HintPointer, Technique, TechniqueSource } from "../../core/types.ts";
 import { SudokuEngine } from "../../native/tokihodoki_engine.js";
-import { cellHighlights, labeled, pointTo } from "../common.ts";
+import { cellHighlights, labeled, listed, pointTo } from "../common.ts";
 import { EMPTY, createSudokuProblem, engineOf, houseKindLabel, houseLabel, type House, type HouseKind, type SudokuProblem } from "./model.ts";
 
 type SudokuTechnique = Technique<SudokuProblem>;
@@ -58,7 +58,7 @@ const NIKOLI_SUDOKU: TechniqueSource = {
  * place of the named digit.
  */
 function digitPointers(digits: number[], decided: number, lookFor: string, cells: number[], lookAt: string): HintPointer[] {
-  const named = digits.join(" と ");
+  const named = listed(digits.map(String));
   const note = digits.includes(decided) ? "" : `この手で決まるのは ${named} ではなく、別の数字です。${named} の入る場所を絞り込むと、その手がかりになります。`;
   return [
     { message: `${named} に注目してみましょう。${lookFor}${note}`, highlights: [] },
@@ -184,6 +184,13 @@ function exampleOf(size: number, givens: [number, number, number][]): () => { pr
   };
 }
 
+/** The cells a digit is kept out of: B, and `?` where the cell decided is among them, as one place carries one label. */
+function keptOut(cells: number[], decided: number): { reasons: Highlight[]; names: string } {
+  const others = cells.filter((c) => c !== decided);
+  const names = listed([...(others.length > 0 ? ["B"] : []), ...(others.length < cells.length ? ["?"] : [])]);
+  return { reasons: labeled("B", cellHighlights(others, "reason")), names };
+}
+
 const lockedCandidates = compiled(
   {
     id: "sudoku.locked-candidates",
@@ -205,12 +212,14 @@ const lockedCandidates = compiled(
   (problem, { facts: [[si, ti, digit], places, removed, placement], changes: [placed] }) => {
     const source = problem.houses[si];
     const target = problem.houses[ti];
+    const one = places.length === 2 ? "どちらか" : "どれか";
+    const { reasons, names } = keptOut(removed, placed.index);
     return {
-      reasons: [...labeled("A", cellHighlights(places, "reason")), ...labeled("B", cellHighlights(removed, "reason"))],
-      guide: `${houseLabel(source)}の ${digit} は A のどれかに入ります。A の並び方から B に ${digit} が入るかを確かめ、そこから ? に入る数字を考えてみましょう`,
+      reasons: [...labeled("A", cellHighlights(places, "reason")), ...reasons],
+      guide: `${houseLabel(source)}の ${digit} は A の${one}に入ります。A の並び方から ${names} に ${digit} が入るかを確かめ、そこから ? に入る数字を考えてみましょう`,
       message:
-        `${houseLabel(source)}の ${digit} は A のどれかに入ります。A は同じ${houseLabel(target)}に並んでいるので、` +
-        `いずれにしても${houseLabel(target)}の B には ${digit} が入りません。${placementMessage(problem, placement, placed.value)}`,
+        `${houseLabel(source)}の ${digit} は A の${one}に入ります。A は同じ${houseLabel(target)}に並んでいるので、` +
+        `いずれにしても${houseLabel(target)}の ${names} には ${digit} が入りません。${placementMessage(problem, placement, placed.value)}`,
       pointers: digitPointers(
         [digit],
         placed.value,
@@ -285,12 +294,13 @@ const xWing = compiled(
     const kind: HouseKind = k === 0 ? "column" : "row";
     const cross: HouseKind = k === 0 ? "row" : "column";
     const lines: House[] = problem.houses.filter((h) => h.kind === kind);
+    const { reasons, names } = keptOut(removed, placed.index);
     return {
-      reasons: [...labeled("A", cellHighlights(corners, "reason")), ...labeled("B", cellHighlights(removed, "reason"))],
-      guide: `2 本の${houseKindLabel(kind)}で ${digit} を置ける場所は A の 4 マスだけです。${digit} が A にどう入る場合でも B に ${digit} が入る余地があるかを確かめ、そこから ? に入る数字を考えてみましょう`,
+      reasons: [...labeled("A", cellHighlights(corners, "reason")), ...reasons],
+      guide: `2 本の${houseKindLabel(kind)}で ${digit} を置ける場所は A の 4 マスだけです。${digit} が A にどう入る場合でも ${names} に ${digit} が入る余地があるかを確かめ、そこから ? に入る数字を考えてみましょう`,
       message:
         `2 本の${houseKindLabel(kind)}で ${digit} を置けるのは A の 4 マスだけで、A は 2 本の${houseKindLabel(cross)}に並んでいます。` +
-        `どちらの対角に入っても、その 2 本の${houseKindLabel(cross)}の ${digit} は A に入るので、B には ${digit} が入りません。${placementMessage(problem, placement, placed.value)}`,
+        `どちらの対角に入っても、その 2 本の${houseKindLabel(cross)}の ${digit} は A に入るので、${names} には ${digit} が入りません。${placementMessage(problem, placement, placed.value)}`,
       pointers: digitPointers(
         [digit],
         placed.value,

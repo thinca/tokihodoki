@@ -513,7 +513,7 @@ fn room_to_grow(p: &Nurikabe, s: &State) -> Vec<Raw> {
             }
             let blocked = blackened(s, c);
             let left = p.room(&blocked, &p.regions(&blocked, WHITE), id);
-            if left.is_empty() || left.len() as i64 >= budget {
+            if left.len() as i64 >= budget {
                 continue;
             }
             found.push(raw(vec![(c, WHITE)], vec![vec![budget as i32], ints(&region.cells), ints(&left)]));
@@ -661,62 +661,93 @@ fn pool_breaker(p: &Nurikabe, s: &State) -> Vec<Raw> {
 /// More shapes than a player would go through one by one, as `MAX_SHAPES`.
 const MAX_SHAPES: usize = 4;
 
+/// The cells an island is tried with one after another for its shapes, at most, as those of white
+/// cells it takes along may miss its size in ever so many ways.
+const MAX_SHAPE_STEPS: usize = 10_000;
+
+/// An island growing to its size, taking along the white cells with no number it comes to.
+struct Growing<'a> {
+    p: &'a Nurikabe,
+    whites: &'a Regions,
+    id: usize,
+    size: usize,
+    /// The undecided cells it may still take.
+    open: Vec<bool>,
+    steps: usize,
+    shapes: Vec<Vec<usize>>,
+}
+
+impl Growing<'_> {
+    /// Finds the shapes made of the cells and open ones, first those with the next cell, then those
+    /// without it, going on only where the size can still be reached. False when there are too many.
+    fn grow(&mut self, cells: &[usize]) -> bool {
+        if cells.len() == self.size {
+            self.shapes.push(cells.to_vec());
+            return self.shapes.len() <= MAX_SHAPES;
+        }
+        let mut tried = Vec::new();
+        let mut few = true;
+        while few && self.has_room(cells) {
+            let Some(&next) = cells.iter().flat_map(|&c| self.p.neighbors(c)).find(|&&m| self.open[m]) else { break };
+            self.open[next] = false;
+            tried.push(next);
+            self.steps += 1;
+            let grown = self.taking(cells, next);
+            few = self.steps <= MAX_SHAPE_STEPS && (grown.len() > self.size || self.grow(&grown));
+        }
+        for c in tried {
+            self.open[c] = true;
+        }
+        few
+    }
+
+    fn taking(&self, cells: &[usize], cell: usize) -> Vec<usize> {
+        let mut grown = cells.to_vec();
+        grown.push(cell);
+        for &m in self.p.neighbors(cell) {
+            if let Some(stray) = self.whites.of[m].filter(|&o| o != self.id) {
+                for &c in &self.whites.list[stray].cells {
+                    push_once(&mut grown, c);
+                }
+            }
+        }
+        grown
+    }
+
+    /// Whether the cells and the open ones they lead on to are enough for the size.
+    fn has_room(&self, cells: &[usize]) -> bool {
+        let mut room = cells.to_vec();
+        let mut seen = vec![false; self.open.len()];
+        for &c in cells {
+            seen[c] = true;
+        }
+        let mut at = 0;
+        while at < room.len() && room.len() < self.size {
+            for &m in self.p.neighbors(room[at]) {
+                if !self.open[m] || seen[m] {
+                    continue;
+                }
+                for c in self.taking(&[], m) {
+                    if !seen[c] {
+                        seen[c] = true;
+                        room.push(c);
+                    }
+                }
+            }
+            at += 1;
+        }
+        room.len() >= self.size
+    }
+}
+
 /// `islandShapes`: the ways the island can grow to its size, or none when there are too many.
 fn island_shapes(p: &Nurikabe, s: &[u8], whites: &Regions, id: usize) -> Option<Vec<Vec<usize>>> {
     let size = p.required_size(&whites.list[id]).unwrap() as usize;
     let touches_other = |c: usize| p.neighbors(c).iter().any(|&m| whites.of[m].is_some_and(|o| o != id && !whites.list[o].clues.is_empty()));
-    let mut shapes: Vec<(Vec<usize>, Vec<usize>)> = Vec::new();
-    let mut seen: std::collections::HashSet<Vec<usize>> = std::collections::HashSet::new();
-    fn grow(
-        p: &Nurikabe,
-        s: &[u8],
-        whites: &Regions,
-        id: usize,
-        size: usize,
-        touches_other: &dyn Fn(usize) -> bool,
-        cells: Vec<usize>,
-        shapes: &mut Vec<(Vec<usize>, Vec<usize>)>,
-        seen: &mut std::collections::HashSet<Vec<usize>>,
-    ) -> bool {
-        let mut key = cells.clone();
-        key.sort();
-        if seen.contains(&key) {
-            return true;
-        }
-        seen.insert(key.clone());
-        if cells.len() == size {
-            if !shapes.iter().any(|(k, _)| *k == key) {
-                shapes.push((key, cells));
-            }
-            return shapes.len() <= MAX_SHAPES;
-        }
-        for &c in &cells {
-            for &m in p.neighbors(c) {
-                if cells.contains(&m) || s[m] != UNKNOWN || touches_other(m) {
-                    continue;
-                }
-                let mut next = cells.clone();
-                next.push(m);
-                for &x in p.neighbors(m) {
-                    if let Some(stray) = whites.of[x] {
-                        if stray != id {
-                            for &y in &whites.list[stray].cells {
-                                push_once(&mut next, y);
-                            }
-                        }
-                    }
-                }
-                if next.len() > size {
-                    continue;
-                }
-                if !grow(p, s, whites, id, size, touches_other, next, shapes, seen) {
-                    return false;
-                }
-            }
-        }
-        true
-    }
-    grow(p, s, whites, id, size, &touches_other, whites.list[id].cells.clone(), &mut shapes, &mut seen).then(|| shapes.into_iter().map(|(_, c)| c).collect())
+    let open = (0..p.grid.cell_count).map(|c| s[c] == UNKNOWN && !touches_other(c)).collect();
+    let mut growing = Growing { p, whites, id, size, open, steps: 0, shapes: vec![] };
+    let few = growing.grow(&whites.list[id].cells);
+    few.then_some(growing.shapes)
 }
 
 /// Facts: the cells the island needs, the shapes, those kept; the island; then per shape, the

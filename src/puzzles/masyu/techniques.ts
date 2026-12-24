@@ -126,7 +126,7 @@ const whitePearl = compiled(
 function whyNotThrough(why: number, entered: number, name: string): string {
   if (why === 0) return `線が${DIRECTION_NAMES[entered]}から入っている`;
   if (why === 1) return `${name}の片側が盤面の端な`;
-  if (why === 2) return `${name}の片側に × が付いている`;
+  if (why === 2) return `${name}の片側には線を引けない`;
   return `${name}に通ると、前後のどちらでも線が曲がれない`;
 }
 
@@ -187,7 +187,7 @@ const threeWhites = compiled(
       pointers: pointTo(lookFor, cellHighlights(run, "focus"), "枠で囲んだ白丸の並びを見てみましょう。"),
       reasons: labeled("A", cellHighlights(run, "reason")),
       guide: `${name}に並んだ白丸 A を、並びに沿って線が通れるか考えて、? がどうなるか考えてみましょう`,
-      message: `${name}に並んだ白丸 A に並びに沿って線を通すと、真ん中の白丸の前後がどちらもまっすぐになってしまいます。どの白丸にも${crossName}に線が通ります`,
+      message: `${name}に並んだ白丸 A に並びに沿って線を通すと、真ん中の白丸の前後がどちらもまっすぐになってしまいます。どの白丸も、線は${crossName}に通り抜けます`,
     };
   },
 );

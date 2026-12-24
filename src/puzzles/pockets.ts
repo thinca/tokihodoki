@@ -31,6 +31,7 @@ export function explainPocket(place: "cell" | "vertex") {
         reasons: at(room, "room"),
         guide: `${places}にこれから線が出入りできるのは ? の 2 か所だけです。${places}の中と外の両方に線を通すには、? がどうなるか考えてみましょう`,
         message: `${places}にこれから線が出入りできるのは ? の 2 か所だけ${ends.length > 0 ? "で、中に端のある線は、どれも両端が中にあります" : "です"}。${places}だけで輪っかを閉じると、外にある線の通る場所が取り残されてしまうので、? の両方に線が通ります`,
+        tellsValue: true,
       };
     }
     const count = ends.length;

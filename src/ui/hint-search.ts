@@ -120,7 +120,10 @@ export class HintSearch {
           running--;
           choice.add(index, "assessment" in answer ? answer.assessment : null);
           take(worker);
-        }, reject);
+        }, (error) => {
+          finished = true;
+          reject(error);
+        });
       };
       for (let worker = 0; worker < this.workers.length; worker++) take(worker);
     });

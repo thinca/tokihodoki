@@ -8,6 +8,7 @@ import {
   type Contradiction,
   type Deduction,
   type Highlight,
+  type Layer,
   type Problem,
   type PuzzleDefinition,
   type Technique,
@@ -26,7 +27,9 @@ export interface Hypothesis {
   contradiction: Contradiction;
   /** State right before the contradiction was found. */
   hypotheticalState: BoardState;
-  /** What can be concluded because the assumption failed. */
+  /** The other values the element could take, which fail as well when assumed: what is left is the conclusion. */
+  others?: number[];
+  /** What can be concluded because every other value failed. */
   conclusion: Change[];
 }
 
@@ -57,10 +60,11 @@ function conflictOf(state: BoardState, change: Change): boolean {
   return current !== 0 && current !== change.value;
 }
 
+/** What the deduction decides, `?` in its message, is told by the mark of the contradiction, as it is decided otherwise already. */
 function conflictContradiction(deduction: Deduction, conflict: Change): Contradiction {
   return {
-    message: `${deduction.message}が、すでに別の状態に決まっています。`,
-    highlights: [...deduction.reasons, ...highlightsOfChanges([conflict], "error")],
+    message: `${deduction.message.replaceAll("?", "!")}が、すでに別の状態に決まっています。`,
+    highlights: [...deduction.reasons, ...highlightsOfChanges([conflict], "error").map((h) => ({ ...h, label: "!" }))],
   };
 }
 
@@ -114,23 +118,37 @@ export interface Candidate<P extends Problem> {
 }
 
 function* candidates<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, lastMove: readonly Change[]): Generator<Candidate<P>> {
-  const moved = new Set(lastMove.map((ch) => `${elementKind(ch.layer)}:${ch.index}`));
+  const changed = new Set(lastMove.map(changeKey));
+  const beside = def.reasonsNameCells ? lastMove.filter((ch) => ch.layer === "edges").flatMap((ch) => problem.grid.edgeCells[ch.index]) : [];
+  const moved = new Set([...changed, ...beside.map((c) => elementKey("cell", c))]);
+  const reasonsFrom = ({ reasons }: Deduction, elements: Set<string>) => reasons.some((h) => elements.has(elementKey(h.kind, h.index)));
   for (const technique of sortedTechniques(def)) {
     const found: Candidate<P>[] = [];
     for (const deduction of technique.find(problem, state)) {
       if (!deduction.changes.some((ch) => state[ch.layer][ch.index] === 0)) continue;
-      found.push({ deduction, technique, followsLastMove: deduction.reasons.some((h) => moved.has(`${h.kind}:${h.index}`)) });
+      found.push({ deduction, technique, followsLastMove: reasonsFrom(deduction, moved) });
     }
     const following = found.filter((c) => c.followsLastMove);
-    if (technique.mergesAfterMove && following.length > 1) yield { ...following[0], deduction: merged(following.map((c) => c.deduction)) };
-    else yield* following;
+    // The words of one deduction tell others with it only where they follow from the same element.
+    const alike = technique.mergesAfterMove ? following.filter((c) => reasonsFrom(c.deduction, changed)) : [];
+    if (alike.length > 1) yield { ...alike[0], deduction: merged(alike.map((c) => c.deduction)) };
+    yield* alike.length > 1 ? following.filter((c) => !alike.includes(c)) : following;
     yield* found.filter((c) => !c.followsLastMove);
   }
 }
 
-/** Whether the two deductions reason the same way, as far as what they tell shows. */
-function readAlike(a: Deduction, b: Deduction): boolean {
-  return (a.alike ?? a.message) === (b.alike ?? b.message);
+/** Whether the two deductions tell the same reasoning about the same places. */
+function sameReasoning(a: Deduction, b: Deduction): boolean {
+  return (a.alike ?? a.message) === (b.alike ?? b.message) && placesTold(a) === placesTold(b);
+}
+
+/** The places the message names with their letters, or all it reasons from when it names none. */
+function placesTold({ reasons }: Deduction): string {
+  const lettered = reasons.filter((h) => h.label);
+  return (lettered.length > 0 ? lettered : reasons)
+    .map((h) => `${h.label ?? ""} ${elementKey(h.kind, h.index)}`)
+    .sort()
+    .join();
 }
 
 /** The deductions with those following `last` merged into one, for a technique merging them. */
@@ -390,13 +408,16 @@ export function hintInTurn<H extends ToldHint>(hints: H[], slack: number): H {
 
 /**
  * What trying out an assumption tells, enough to choose among assumptions: the value that fails
- * (`assumption`), within how many steps, what it concludes, and how many elements the techniques
- * decide once that is on the board (`gain`). The hint follows it again to tell its steps
- * (`followAssessment`).
+ * (`assumption`), the soonest of them where several do (the rest in `others`), after how many
+ * steps, the least `maxSteps` that shows it and the others fail (`within`), what it concludes, and
+ * how many elements the techniques decide once that is on the board (`gain`). The hint follows it
+ * again to tell its steps (`followAssessment`).
  */
 export interface Assessment {
   assumption: Change;
+  others?: number[];
   steps: number;
+  within: number;
   conclusion: Change[];
   nested: boolean;
   gain: number;
@@ -408,6 +429,8 @@ export interface Assessment {
  */
 export interface NativeSearch<P extends Problem> {
   candidates(problem: P, state: BoardState): AssumptionCandidate[];
+  /** The values an undecided element may take. */
+  values(problem: P, state: BoardState, layer: Layer, index: number): number[];
   tryAssumption(problem: P, state: BoardState, candidate: AssumptionCandidate, maxSteps: number, nested: boolean, maxDifficulty: number): Assessment | null;
   nestedStep(problem: P, state: BoardState): Assessment | null;
 }
@@ -427,14 +450,14 @@ export function assessAssumption<P extends Problem>(
 
 /** The hypothesis of the assessment, following its assumption again with its deductions told. */
 export function followAssessment<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, assessment: Assessment): Hypothesis {
-  const { assumption, steps, conclusion, nested } = assessment;
+  const { assumption, others, steps, conclusion, nested } = assessment;
   const assumed = cloneState(state);
   assumed[assumption.layer][assumption.index] = assumption.value;
   // One step more than counted, as the contradiction may be a deduction against an element decided
   // already, which is met on the way to the next step.
   const result = nested ? propagateNested(def, problem, assumed, steps + 1) : propagate(def, problem, assumed, { maxSteps: steps + 1 });
   if (!result.contradiction || result.steps.length !== steps) throw new Error("The assumption no longer leads to a contradiction, as the search and the hint disagree.");
-  return { assumption, steps: result.steps, contradiction: result.contradiction, hypotheticalState: result.state, conclusion };
+  return { assumption, ...(others ? { others } : {}), steps: result.steps, contradiction: result.contradiction, hypotheticalState: result.state, conclusion };
 }
 
 /** Deductions an assumption made inside another may follow before it has to lead somewhere. */
@@ -457,10 +480,16 @@ function nestedMaxDifficulty<P extends Problem>(def: PuzzleDefinition<P>): numbe
   return difficulties[Math.floor((difficulties.length - 1) / 2)];
 }
 
+/** That the values an element could take besides the one assumed fail too, up to the ので the text goes on with. */
+export function othersFail<P extends Problem>(def: PuzzleDefinition<P>, { layer }: Change, others: number[]): string {
+  return `ほかの候補の${others.map((v) => `「${def.describeValue(layer, v)}」`).join("")}も、${others.length > 1 ? "それぞれ" : ""}仮定すると同じように矛盾が見つかる`;
+}
+
 function stepOfNested<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, inner: Assessment): Deduction {
-  const { assumption, conclusion } = inner;
+  const { assumption, others, conclusion } = inner;
   const value = (ch: Change) => `「${def.describeValue(ch.layer, ch.value)}」`;
   const counted = inner.steps > 0 ? `${inner.steps} 手で` : "すぐに";
+  const found = others ? `${counted}矛盾が見つかり、${othersFail(def, assumption, others)}` : `${counted}矛盾が見つかる`;
   return {
     techniqueId: NESTED_TECHNIQUE_ID,
     reasons: [],
@@ -468,7 +497,7 @@ function stepOfNested<P extends Problem>(def: PuzzleDefinition<P>, problem: P, s
     assumed: assumption,
     refuted: refutationOf(def, problem, state, inner),
     guide: `? をさらに${value(assumption)}と仮定して、矛盾が見つかるか考えてみましょう`,
-    message: `? をさらに${value(assumption)}と仮定すると、${counted}矛盾が見つかるので、? は${value(conclusion[0])}に決まります`,
+    message: `? をさらに${value(assumption)}と仮定すると、${found}ので、? は${value(conclusion[0])}に決まります`,
   };
 }
 
@@ -539,7 +568,13 @@ export class HypothesisChoice {
    * taken at once as well.
    */
   get maxSteps(): number {
-    const shortest = this.shortest(this.tried);
+    // One told before those ahead of it may be left out of the choice, though not for its length.
+    const ahead = this.tried.slice(this.inOrder).map((told) => told && { ...told, steps: told.within });
+    return this.limitAfter([...this.tried.slice(0, this.inOrder), ...ahead]);
+  }
+
+  private limitAfter(tried: (Assessment | null)[]): number {
+    const shortest = this.shortest(tried);
     if (!shortest) return this.maxStepsAtMost;
     return Math.min(this.maxStepsAtMost, this.takenAtOnce() ? this.slack : shortest.steps + this.slack);
   }
@@ -587,10 +622,17 @@ export class HypothesisChoice {
     return this.inTurnAmong(this.settled ? this.tried.slice(0, this.inOrder) : this.tried);
   }
 
-  /** Records the hypothesis of the candidate at `index` in the order, or null if it gave none. */
+  /**
+   * Records the hypothesis of the candidate at `index` in the order, or null if it gave none. One
+   * tried before all ahead of it are told may be one those would have skipped, or be followed
+   * further than after them, and counts for none then.
+   */
   add(index: number, hypothesis: Assessment | null): void {
     this.tried[index] = hypothesis;
-    while (this.inOrder in this.tried) this.inOrder++;
+    for (; this.inOrder in this.tried; this.inOrder++) {
+      const told = this.tried[this.inOrder];
+      if (told && (this.skips(this.inOrder) || told.within > this.limitAfter(this.tried.slice(0, this.inOrder)))) this.tried[this.inOrder] = null;
+    }
   }
 
   private chosenAmong(tried: (Assessment | null)[]): Assessment | null {
@@ -645,8 +687,10 @@ function rederive<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state
   if (pending.some((ch) => conflictOf(state, ch))) return null;
   if (pending.length === 0) return { ...step, changes: pending };
   if (step.assumed) {
-    const { layer, index, value } = step.assumed;
-    const inner = assessAssumption(def, problem, state, { layer, index, values: [value, pending[0].value] }, NESTED_MAX_STEPS, false, nestedMaxDifficulty(def));
+    const { layer, index } = step.assumed;
+    // All the values rather than the two of the step, as the steps left out may have ruled out others.
+    const values = def.native.values(problem, state, layer, index);
+    const inner = assessAssumption(def, problem, state, { layer, index, values }, NESTED_MAX_STEPS, false, nestedMaxDifficulty(def));
     return inner && inner.conclusion[0].value === pending[0].value ? stepOfNested(def, problem, state, inner) : null;
   }
   const key = (ch: Change) => `${ch.layer}:${ch.index}:${ch.value}`;
@@ -654,13 +698,15 @@ function rederive<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state
   const sorted = sortedTechniques(def);
   const easier = own ? sorted.filter((t) => t.difficulty < own.difficulty) : [];
   for (const technique of [...easier, ...(own ? [own] : []), ...sorted.filter((t) => t !== own && !easier.includes(t))]) {
-    const found = new Set<string>();
+    const making: Deduction[] = [];
     for (const deduction of technique.find(problem, state)) {
       const keys = new Set(deduction.changes.map(key));
       if (pending.every((ch) => keys.has(key(ch)))) return { ...deduction, changes: pending };
-      for (const k of keys) found.add(k);
+      if (pending.some((ch) => keys.has(key(ch)))) making.push(deduction);
     }
-    if (technique === own && pending.every((ch) => found.has(key(ch)))) return { ...step, changes: pending };
+    if (technique !== own || !own.mergesAfterMove) continue;
+    const made = new Set(making.flatMap((d) => d.changes).map(key));
+    if (pending.every((ch) => made.has(key(ch)))) return { ...merged(making), changes: pending };
   }
   return own ? mostOf(pending, [...own.find(problem, state)]) : null;
 }
@@ -752,7 +798,7 @@ function withObviousSteps<P extends Problem>(def: PuzzleDefinition<P>, problem: 
     const last = kept.at(-1);
     // Found again on fewer steps before it, a step may tell all of what the next one puts, as a
     // bridge it put one of where it was found that now has to take two.
-    if (last && !again.assumed && last.techniqueId === again.techniqueId && readAlike(last, again)) kept[kept.length - 1] = { ...last, changes: [...last.changes, ...again.changes] };
+    if (last && !again.assumed && last.techniqueId === again.techniqueId && sameReasoning(last, again)) kept[kept.length - 1] = { ...last, changes: [...last.changes, ...again.changes] };
     else kept.push(again);
     broken = def.findContradiction(problem, board);
     follow(again.changes);
@@ -803,7 +849,7 @@ export function findHint<P extends Problem>(
   options: HypothesisOptions & { lastMove?: readonly Change[] } = {},
 ): Hint {
   const read = withEvidentMarks(def, problem, state);
-  const hint = hintWithoutAssumption(def, problem, read, options.lastMove);
+  const hint = hintWithoutAssumption(def, problem, read, options.lastMove, state);
   if (hint) return leavingEvidentMarks(def, problem, state, hint);
   const found = chooseAssumption(def, problem, read, options);
   return leavingEvidentMarks(def, problem, state, found?.hint ?? hintFromHypothesis(def, problem, read, found && followAssessment(def, problem, read, found.assessment)));
@@ -827,8 +873,8 @@ export function leavingEvidentMarks<P extends Problem>(def: PuzzleDefinition<P>,
   return { ...hint, hypothesis: { ...hint.hypothesis, steps, hypotheticalState: board } };
 }
 
-/** The hint when one can be given without assuming anything, or null. */
-export function hintWithoutAssumption<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, lastMove?: readonly Change[]): Hint | null {
+/** The hint when one can be given without assuming anything, or null; `drawn` is the board without the evident marks that `state` has. */
+export function hintWithoutAssumption<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, lastMove?: readonly Change[], drawn: BoardState = state): Hint | null {
   const contradiction = def.findContradiction(problem, state);
   if (contradiction) return { type: "contradiction", contradiction };
   if (def.check(problem, state).solved) return { type: "solved" };
@@ -840,21 +886,22 @@ export function hintWithoutAssumption<P extends Problem>(def: PuzzleDefinition<P
     type: "deduction",
     deduction: found.deduction,
     technique: found.technique as unknown as Technique<Problem>,
-    followsLastMove: found.followsLastMove && !foundWithoutLastMove(def, problem, state, lastMove ?? [], found.deduction),
+    followsLastMove: found.followsLastMove && !foundWithoutLastMove(def, problem, drawn, lastMove ?? [], withoutEvidentMarks(def, problem, drawn, found.deduction.changes)),
   };
 }
 
 /**
- * Whether the deduction's conclusion follows on the board with the last move taken back, by any
+ * Whether what a deduction tells follows on the board with the last move taken back, by any
  * techniques that leave alone what the move decided, so that the move did not make it possible.
  */
-function foundWithoutLastMove<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, lastMove: readonly Change[], deduction: Deduction): boolean {
-  const board = cloneState(state);
-  for (const ch of lastMove) board[ch.layer][ch.index] = 0;
+function foundWithoutLastMove<P extends Problem>(def: PuzzleDefinition<P>, problem: P, drawn: BoardState, lastMove: readonly Change[], told: readonly Change[]): boolean {
+  const before = cloneState(drawn);
+  for (const ch of lastMove) before[ch.layer][ch.index] = 0;
+  const board = cloneState(withEvidentMarks(def, problem, before));
   const moved = new Set(lastMove.map(changeKey));
   const techniques = sortedTechniques(def);
   for (;;) {
-    if (deduction.changes.every((ch) => board[ch.layer][ch.index] === ch.value)) return true;
+    if (told.every((ch) => board[ch.layer][ch.index] === ch.value)) return true;
     let progressed = false;
     for (const technique of techniques) {
       for (const found of [...technique.find(problem, board)]) {
@@ -896,24 +943,32 @@ function shownHypothesis<P extends Problem>(def: PuzzleDefinition<P>, problem: P
  * Tells each step with every cell its deduction decides, as a player filling in by one reason
  * fills in all it decides: dropping the steps the contradiction does not need leaves a step with
  * only what it then had left to decide. What a step adds is left out of the steps after it, so
- * that the steps are no more. The contradiction is found again on the board they leave, as the
- * cells added may change what it is: a block it tells to grow may already have grown.
+ * that the steps are no more, and these are found again on the board it leaves, as they may count
+ * what it adds. So is the contradiction, as the cells added may change what it is: a block it
+ * tells to grow may already have grown.
  */
 function withWholeDeductions<P extends Problem>(def: PuzzleDefinition<P>, problem: P, state: BoardState, hypothesis: Hypothesis): Hypothesis {
   const { assumption, steps } = hypothesis;
   const board = cloneState(state);
   board[assumption.layer][assumption.index] = assumption.value;
   const kept: Deduction[] = [];
-  for (const step of steps) {
+  let extended = false;
+  for (const told of steps) {
+    const step = extended ? rederive(def, problem, board, told) : told;
+    if (!step) return hypothesis;
     const pending = step.changes.filter((ch) => board[ch.layer][ch.index] !== ch.value);
     if (pending.length === 0) continue;
     const keys = new Set(pending.map(changeKey));
     const technique = step.assumed ? undefined : def.techniques.find((t) => t.id === step.techniqueId);
-    const whole = technique && [...technique.find(problem, board)].find((d) => readAlike(d, step) && pending.every((ch) => d.changes.some((own) => changeKey(own) === changeKey(ch))));
+    const makesAll = ({ changes }: Deduction) => pending.every((ch) => changes.some((own) => changeKey(own) === changeKey(ch) && own.value === ch.value));
+    const whole = technique && [...technique.find(problem, board)].find((d) => sameReasoning(d, step) && makesAll(d));
     const added = whole ? whole.changes.filter((ch) => board[ch.layer][ch.index] === 0 && !keys.has(changeKey(ch))) : [];
     const changes = [...pending, ...added];
     for (const ch of changes) board[ch.layer][ch.index] = ch.value;
     kept.push({ ...step, changes });
+    if (added.length === 0) continue;
+    if (def.findContradiction(problem, board)) break;
+    extended = true;
   }
   const contradiction = detectContradiction(def, problem, board);
   return contradiction ? { ...hypothesis, steps: kept, contradiction, hypotheticalState: board } : hypothesis;

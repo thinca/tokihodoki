@@ -3,7 +3,10 @@ import { FEW_WAYS, listed } from "../src/puzzles/common.ts";
 import { puzzles } from "../src/puzzles/registry.ts";
 import { explainDeduction } from "../src/core/hint-presenter.ts";
 import { needlessStep } from "../scripts/check-hints.ts";
-import { FOLLOWING_TIMEOUT, boards, hintViews, hintsOf, labelCountProblems, labelsIn, plainText, stackedLabels, wordingProblems } from "./hint-views.ts";
+import { FOLLOWING_TIMEOUT, boards, hintViews, hintsOf, labelCountProblems, labelsIn, plainText, stackedLabels, untoldSteps, wordingProblems } from "./hint-views.ts";
+
+/** The end of a message telling what `?` becomes in the words of its value. */
+const TELLS_VALUE = /(白マス|黒マス|線|×)(です|になります)。$|入りません。$|(?<!同じ)に決まります。$|線が通ります。$|(引く|進む|黒マスにする)しかありません。$/;
 
 describe.each(boards())("hints on $name", { timeout: FOLLOWING_TIMEOUT }, (board) => {
   const followed = [...hintsOf(board)];
@@ -50,13 +53,25 @@ describe.each(boards())("hints on $name", { timeout: FOLLOWING_TIMEOUT }, (board
     expect(problems).toEqual([]);
   });
 
+  it("tell each step of an assumption as its technique does on the board the step comes to", () => {
+    const problems = followed.flatMap(({ index, hint, state }) => (hint.type === "hypothesis" ? untoldSteps(board, state, hint.hypothesis).map((step) => `hint ${index}, ${step}`) : []));
+    expect(problems).toEqual([]);
+  });
+
+  it("tell what ? becomes once", () => {
+    const problems = followed.flatMap(({ index, hint }) => {
+      const [message, ...after] = hint.type === "deduction" ? explainDeduction(board.def, hint.deduction).paragraphs : [];
+      return after.length > 0 && TELLS_VALUE.test(message) ? [`hint ${index}: ${message}`] : [];
+    });
+    expect(problems).toEqual([]);
+  });
+
   it("word counts and places as docs/hint-guidelines.md asks", () => {
     const problems = views.flatMap(({ view }) => [view.title, ...view.paragraphs].flatMap((t) => wordingProblems(plainText(board.def, t), FEW_WAYS)));
     expect([...new Set(problems)]).toEqual([]);
   });
 
-  // Sudoku still tells a digit to go in 「A のどれか」 of two cells.
-  it.runIf(board.def.id === "heyawake" || board.def.id === "hashi")("word how many places a label names as many as it draws", () => {
+  it("word how many places a label names as many as it draws", () => {
     const problems = views.flatMap(({ view }) => [view.title, ...view.paragraphs].flatMap((t) => labelCountProblems(plainText(board.def, t), view.highlights)));
     expect([...new Set(problems)]).toEqual([]);
   });
@@ -79,7 +94,7 @@ describe.each(puzzles)("$name techniques", (def) => {
     const { problem, state } = technique.example!();
     for (const deduction of technique.find(problem, state)) {
       const [message, ...after] = explainDeduction(def, deduction).paragraphs;
-      if (after.length > 0) expect(message).not.toMatch(/(白マス|黒マス)(です|になります)。$|入りません。$|に決まります。$/);
+      if (after.length > 0) expect(message).not.toMatch(TELLS_VALUE);
     }
   });
 

@@ -4,8 +4,8 @@ import type { Assessment, NativeSearch } from "./engine.ts";
 
 /**
  * Loads the engine compiled to WebAssembly (wasm/, built by `npm run wasm`), which the puzzles
- * moved there find their deductions with. The page and the workers fetch it; Node is given its
- * bytes (`native-node.ts`).
+ * find their deductions with. The page and the workers fetch it; Node is given its bytes
+ * (`native-node.ts`).
  */
 export async function loadNative(bytes?: BufferSource): Promise<void> {
   if (bytes) initSync({ module: bytes });
@@ -37,6 +37,7 @@ export interface NativePuzzle {
 
 interface NativeAssessment {
   steps: number;
+  within: number;
   failed: number;
   conclusion: NativeChange;
   gain: number;
@@ -62,14 +63,17 @@ export function reasonsOf(raw: RawDeduction): Deduction["reasons"] {
   return raw.reasons.map(({ layer, index }) => ({ kind: layer === "edges" ? "edge" : "cell", index, role: "reason" }));
 }
 
-function assessment(found: NativeAssessment | undefined, layer: Layer, index: number, nested: boolean): Assessment | null {
+function assessment(found: NativeAssessment | undefined, { layer, index, values }: AssumptionCandidate, nested: boolean): Assessment | null {
   if (!found) return null;
-  return { steps: found.steps, assumption: { layer, index, value: found.failed }, conclusion: [change(found.conclusion)], nested, gain: found.gain };
+  const { steps, within, failed, conclusion, gain } = found;
+  const others = values.filter((v) => v !== failed && v !== conclusion.value);
+  return { steps, within, assumption: { layer, index, value: failed }, ...(others.length > 0 ? { others } : {}), conclusion: [change(conclusion)], nested, gain };
 }
 
-/** The search of a puzzle moved to the compiled engine, for `PuzzleDefinition.native`. */
+/** The search of a puzzle in the compiled engine, for `PuzzleDefinition.native`. */
 export function nativeSearch<P extends Problem>(engineOf: (problem: P) => NativePuzzle, values: (problem: P, state: BoardState, index: number, layer: Layer) => number[]): NativeSearch<P> {
   return {
+    values: (problem, state, layer, index) => values(problem, state, index, layer),
     candidates(problem, state) {
       const pairs = engineOf(problem).candidates(...boardOf(state));
       const result: AssumptionCandidate[] = [];
@@ -79,11 +83,13 @@ export function nativeSearch<P extends Problem>(engineOf: (problem: P) => Native
     tryAssumption(problem, state, candidate, maxSteps, nested, maxDifficulty) {
       const layer = LAYERS.indexOf(candidate.layer);
       const found = engineOf(problem).tryAssumption(...boardOf(state), layer, candidate.index, Uint8Array.from(candidate.values), maxSteps, nested, maxDifficulty);
-      return assessment(found, candidate.layer, candidate.index, nested);
+      return assessment(found, candidate, nested);
     },
     nestedStep(problem, state) {
       const found = engineOf(problem).nestedStep(...boardOf(state));
-      return found ? assessment(found, LAYERS[found.conclusion.layer], found.conclusion.index, false) : null;
+      if (!found) return null;
+      const { layer, index } = change(found.conclusion);
+      return assessment(found, { layer, index, values: values(problem, state, index, layer) }, false);
     },
   };
 }

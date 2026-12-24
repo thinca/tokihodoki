@@ -7,7 +7,8 @@ import { findPuzzleByPzprId } from "../puzzles/registry.ts";
 import type { HintRequest, HintResponse, SentHint } from "./hint-search.ts";
 
 // Not awaited at the top: messages coming while the module is still loading would find no handler.
-const loaded = loadNative();
+// A failure is left to the next request, which loads the engine again, as the network may be back.
+loadNative().catch(() => {});
 
 let decoded: { key: string; def: PuzzleDefinition<Problem>; problem: Problem } | null = null;
 
@@ -31,7 +32,7 @@ function respond(request: HintRequest): HintResponse {
   const told = (hint: Hint) => sent(leavingEvidentMarks(def, problem, request.state, hint));
   switch (request.type) {
     case "start": {
-      const hint = hintWithoutAssumption(def, problem, state, request.lastMove);
+      const hint = hintWithoutAssumption(def, problem, state, request.lastMove, request.state);
       return hint ? { id, hint: told(hint) } : { id, candidates: candidatesToAssume(def, problem, state, request.lastMove) };
     }
     case "try":
@@ -44,7 +45,7 @@ function respond(request: HintRequest): HintResponse {
 self.onmessage = async ({ data }: MessageEvent<HintRequest>) => {
   let response: HintResponse;
   try {
-    await loaded;
+    await loadNative();
     response = respond(data);
   } catch (e) {
     response = { id: data.id, error: String(e) };

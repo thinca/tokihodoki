@@ -3,6 +3,7 @@ import { findHint, solve } from "../src/core/engine.ts";
 import { parsePzprUrl } from "../src/core/pzpr-url.ts";
 import { findPuzzleByPzprId } from "../src/puzzles/registry.ts";
 import { samples } from "../src/samples.ts";
+import { FOLLOWING_TIMEOUT } from "./hint-views.ts";
 
 function load(url: string) {
   const parsed = parsePzprUrl(url)!;
@@ -11,7 +12,12 @@ function load(url: string) {
   return { def, problem, state: def.createState(problem) };
 }
 
-describe.each(samples)("$name", ({ url }) => {
+it("finds no answer to a nurikabe whose number leaves its island no cell", () => {
+  const { def, problem, state } = load("nurikabe/3/4/l30j");
+  expect(def.solveAnswer(problem, state, 10_000).status).toBe("contradiction");
+});
+
+describe.each(samples)("$name", { timeout: FOLLOWING_TIMEOUT }, ({ url }) => {
   it("is solved by sound deductions", () => {
     const { def, problem, state } = load(url);
     const result = solve(def, problem, state);

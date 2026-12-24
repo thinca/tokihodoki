@@ -1,4 +1,5 @@
-import { highlightsOfChanges, type Hint } from "./engine.ts";
+import { highlightsOfChanges, othersFail, type Hint } from "./engine.ts";
+import { withEvidentMarks } from "./evident-marks.ts";
 import { TECHNIQUE_KIND_LABELS, cloneState, type BoardState, type Change, type Contradiction, type ContradictionCase, type Deduction, type Highlight, type HintPointer, type Layer, type Problem, type PuzzleDefinition, type SlideStop, type Technique } from "./types.ts";
 
 /** A technique named in a hint, whose description the player may open there. */
@@ -114,22 +115,35 @@ export function stepViews(steps: Deduction[]): { played: number; reasonCase?: nu
 /**
  * What an assumption shows one at a time after its last step: the ways or cases its
  * contradiction is checked by, by their numbers, and for cases that are introduced, what
- * introduces them before and the contradiction they add up to after. A contradiction that fills
- * cells is told after a last step that fills cells too, not with it, as the fills of the two
- * over the same cells would read as one.
+ * introduces them before and the contradiction they add up to after. A contradiction is told
+ * after the last step, not with it, where both fill cells, as the fills of the two over the same
+ * cells would read as one, and where the letters of the two cannot name what they share.
  */
 function contradictionViews(contradiction: Contradiction, last: Deduction | undefined): (number | "intro" | "told")[] {
   const cases = casesOf(contradiction).map((_, i) => i);
-  if (cases.length === 0) return last && fills([...last.reasons, ...(last.fills ?? [])]) && fills(contradiction.highlights) ? ["told"] : [];
+  if (cases.length === 0) {
+    const shown = last ? [...last.reasons, ...(last.fills ?? [])] : [];
+    return (fills(shown) && fills(contradiction.highlights)) || lettersCross(contradiction.highlights, shown) ? ["told"] : [];
+  }
   return !contradiction.cases?.length && contradiction.reasonCasesIntro !== undefined ? ["intro", ...cases, "told"] : cases;
+}
+
+/** Whether a letter naming several places shares some of them with a letter of `shown` that names others as well, so that neither can tell them for the other. */
+function lettersCross(highlights: Highlight[], shown: Highlight[]): boolean {
+  const lettered = (all: Highlight[]) => [...new Set(all.flatMap((h) => (h.label && /^[A-Z]$/.test(h.label) ? [h.label] : [])))].map((label) => all.filter((h) => h.label === label));
+  const elementsOf = (places: Highlight[]) => places.flatMap((h) => [h.index, ...(h.rest ?? [])].map((index) => placeOf({ ...h, index })));
+  const others = lettered(shown).map(elementsOf);
+  return lettered(highlights).some((places) => {
+    const own = new Set(elementsOf(places));
+    return places.length > 1 && others.some((other) => other.some((element) => own.has(element)) && !other.every((element) => own.has(element)));
+  });
 }
 
 function fills(highlights: Highlight[]): boolean {
   return withoutFills(highlights).length < highlights.length;
 }
 
-/** The cases a reason is checked by with what introduces them as the first, to retell them alike, and back. */
-/** The cases after what introduces them and what they do, lettered together as they are read in that order. */
+/** The cases after what introduces them and what they do, to letter them together in the order they are read, and back. */
 function withIntro(cases: ContradictionCase[] | undefined, intro: string | undefined, lead: string | undefined): ContradictionCase[] | undefined {
   const told = [intro, lead].flatMap((message) => (message === undefined ? [] : [{ changes: [], message, highlights: [] }]));
   return told.length === 0 ? cases : [...told, ...(cases ?? [])];
@@ -206,9 +220,11 @@ function labelFirstError(highlights: Highlight[]): Highlight[] {
  * Letters the places of the contradiction from the first letter the step shown with it leaves free,
  * in its message as well. A place of a letter naming several that the step or the assumption names already is told by that
  * name beside the letter, and a letter naming the one place a letter of the step names is told by
- * that letter, as one place carries one label.
+ * that letter, as one place carries one label. The names a letter comes to are told as one beside
+ * other letters, as 「A・B と C」, but for places apart of which the message has one chosen, which
+ * join that list: 「A、B、C のどれか」.
  */
-function relabelApart(contradiction: Contradiction, shownWith: Highlight[]): Contradiction {
+function relabelApart(problem: Problem, contradiction: Contradiction, shownWith: Highlight[]): Contradiction {
   const named = new Map(shownWith.flatMap((h): [string, string][] => (h.label && (/^[A-Z]$/.test(h.label) || h.label === ASSUMPTION_LABEL) ? [[placeOf(h), h.label]] : [])));
   const namesOne = (label: string) => new Set(shownWith.filter((h) => h.label === label).map(placeOf)).size === 1;
   const taken = new Set(shownWith.flatMap((h) => (h.label ? [h.label] : [])));
@@ -218,7 +234,7 @@ function relabelApart(contradiction: Contradiction, shownWith: Highlight[]): Con
   for (const l of own) {
     const places = highlights.filter((h) => h.label === l);
     // The assumed place is a cell, which names no block lettered on it that holds more cells.
-    const names = [...new Set(places.flatMap((h) => named.get(placeOf(h)) ?? []))].filter((name) => name !== ASSUMPTION_LABEL || places.every((h) => !h.rest?.length));
+    const names = [...new Set(places.flatMap((h) => named.get(placeOf(h)) ?? []))].filter((name) => name !== ASSUMPTION_LABEL || places.every((h) => !h.rest?.length)).sort(byLetter);
     if (names.length === 0 || (places.length < 2 && !namesOne(names[0]))) continue;
     alsoNamed.set(l, names);
     highlights = highlights.map((h) => (h.label === l && named.has(placeOf(h)) ? { ...h, label: undefined } : h));
@@ -234,8 +250,18 @@ function relabelApart(contradiction: Contradiction, shownWith: Highlight[]): Con
     renamed.set(l, String.fromCharCode(code++));
   }
   const rename = (label: string) => renamed.get(label) ?? label;
-  const tell = (label: string) => [...(alsoNamed.get(label) ?? []), ...(left.has(label) ? [rename(label)] : [])].join(" と ");
-  const retold = (message: string) => message.replace(new RegExp(`(?<![A-Za-z])(${own.join("|")})(?![A-Za-z])`, "g"), tell);
+  const namesOf = (label: string) => [...(alsoNamed.get(label) ?? []), ...(left.has(label) || !alsoNamed.has(label) ? [rename(label)] : [])];
+  const tell = (label: string) => (own.length > 1 ? namesOf(label).join("・") : listedLabels(namesOf(label)));
+  const inOnePiece = (label: string) => {
+    const places = contradiction.highlights.filter((h) => h.label === label);
+    return places.every((h) => h.kind === "cell") && cellGroups(problem, places.flatMap((h) => [h.index, ...(h.rest ?? [])])).length === 1;
+  };
+  const retold = (message: string) =>
+    message.replace(LETTER_OR_CHOICE, (told, choice?: string) => {
+      const letters = choice?.match(LETTER) ?? [];
+      const names = letters.flatMap((l) => (namesOf(l).length < 2 || inOnePiece(l) ? [tell(l)] : namesOf(l)));
+      return names.length === letters.length ? told.replace(LETTER, tell) : `${listedLabels(names)} のど${names.length > 2 ? "れ" : "ちら"}`;
+    });
   return {
     ...contradiction,
     message: retold(contradiction.message),
@@ -243,6 +269,11 @@ function relabelApart(contradiction: Contradiction, shownWith: Highlight[]): Con
     reasonCases: contradiction.reasonCases?.map((c) => ({ ...c, message: retold(c.message) })),
     highlights: highlights.map((h) => (h.label ? { ...h, label: rename(h.label) } : h)),
   };
+}
+
+/** The assumed place first, then the letters as in the alphabet. */
+function byLetter(a: string, b: string): number {
+  return Number(b === ASSUMPTION_LABEL) - Number(a === ASSUMPTION_LABEL) || a.localeCompare(b);
 }
 
 /**
@@ -265,7 +296,10 @@ function letteredOffAssumed(highlights: Highlight[], shownWith: Highlight[]): Hi
   return moved;
 }
 
-const LETTER = /(?<![A-Za-z])[A-Z](?![A-Za-z])/g;
+const LETTER = /(?<![A-Za-z])[A-Z](?![A-Za-z0-9])/g;
+
+/** A letter, or letters the text has one chosen of. */
+const LETTER_OR_CHOICE = /(?<![A-Za-z])(?:([A-Z](?:(?:、| と )[A-Z])*) のど(?:れ|ちら)|[A-Z](?![A-Za-z]))/g;
 
 const LETTERS_LISTED = /(?<![A-Za-z])[A-Z](?:、[A-Z])*(?:、| と )[A-Z](?![A-Za-z])/g;
 
@@ -308,21 +342,23 @@ function placeOf(h: Highlight): string {
  * it and the contradiction they reach. Its places are shown as reasons of the step, lettered apart
  * from what the step shows, as `!` marks the contradiction the whole assumption ends in.
  */
-function tellRefuted(def: PuzzleDefinition<Problem>, step: Deduction, letter: string, shownWith: Highlight[]): { text: (string | TechniqueRef)[]; highlights: Highlight[] } | null {
+function tellRefuted(def: PuzzleDefinition<Problem>, problem: Problem, step: Deduction, letter: string, shownWith: Highlight[]): { text: (string | TechniqueRef)[]; highlights: Highlight[] } | null {
   if (!step.refuted || !step.assumed) return null;
   const { techniqueIds } = step.refuted;
-  const contradiction = relabelApart(step.refuted.contradiction, shownWith);
+  const contradiction = relabelApart(problem, step.refuted.contradiction, shownWith);
   const labelAt = new Map(shownWith.flatMap((h): [string, string][] => (h.label ? [[placeOf(h), h.label]] : [])));
   const taken = new Set([...shownWith, ...contradiction.highlights].flatMap((h) => (h.label ? [h.label] : [])));
   let code = "A".charCodeAt(0);
   while (taken.has(String.fromCharCode(code))) code++;
   const free = String.fromCharCode(code);
-  const marksItself = contradiction.highlights.some((h) => h.label === CONTRADICTION_LABEL);
+  const marksItself = contradiction.highlights.filter((h) => h.label === CONTRADICTION_LABEL);
+  const markedAlready = marksItself.length === 1 && !marksItself[0].rest?.length ? labelAt.get(placeOf(marksItself[0])) : undefined;
+  const itself = markedAlready !== undefined && shownWith.filter((h) => h.label === markedAlready).length === 1 ? markedAlready : free;
   const errors = contradiction.highlights.some((h) => h.label) ? [] : contradiction.highlights.filter((h) => h.role === "error");
   const marked = errors.find((h) => !labelAt.has(placeOf(h)));
   // A contradiction lying only where the step is already labeled is pointed at by that label.
-  const mark = marksItself || marked ? free : errors.map((h) => labelAt.get(placeOf(h))).find((l) => l === letter);
-  const message = replaceLabel(contradiction.message, CONTRADICTION_LABEL, () => free);
+  const mark = marksItself.length > 0 || marked ? free : errors.map((h) => labelAt.get(placeOf(h))).find((l) => l === letter);
+  const message = replaceLabel(contradiction.message, CONTRADICTION_LABEL, () => itself);
   const pointed = mark && message === contradiction.message ? `（盤面の ${mark}）` : "";
   const techniques = [...new Set(techniqueIds)].flatMap((id) => def.techniques.find((t) => t.id === id) ?? []);
   return {
@@ -330,7 +366,7 @@ function tellRefuted(def: PuzzleDefinition<Problem>, step: Deduction, letter: st
       ...(techniques.length > 0 ? [`矛盾までの ${techniqueIds.length} 手は、`, ...techniques.flatMap((t, i) => [...(i > 0 ? ["、"] : []), ...named(t)]), "で進めます。"] : []),
       `${letter} が${describe(def, step.assumed.layer, step.assumed.value)}のときの矛盾${pointed}: ${message}`,
     ],
-    highlights: contradiction.highlights.map((h) => ({ ...h, role: "reason" as const, ...(h === marked || h.label === CONTRADICTION_LABEL ? { label: free } : {}) })),
+    highlights: contradiction.highlights.map((h) => ({ ...h, role: "reason" as const, ...(h === marked ? { label: free } : h.label === CONTRADICTION_LABEL ? { label: itself === free ? free : undefined } : {}) })),
   };
 }
 
@@ -379,10 +415,25 @@ function labelAll(highlights: Highlight[], label: string): Highlight[] {
 /**
  * Frames what a deduction decides, labeling it `?`. A message that tells what is decided tells
  * it of a labeled reason by that label, which the place keeps alone, as a place carries one label.
+ * Where it tells of `?` as well, only what is decided whole and alike is told by its label: the
+ * other places of a room it names are the `?`.
  */
 function targetsOf(deduction: Deduction): Highlight[] {
-  const named = new Set(deduction.tellsValue ? deduction.reasons.filter((h) => h.label).map((h) => `${h.kind}:${h.index}`) : []);
-  return highlightsOfChanges(deduction.changes, "target").map((h) => (named.has(`${h.kind}:${h.index}`) ? h : { ...h, label: TARGET_LABEL }));
+  const targets = highlightsOfChanges(deduction.changes, "target");
+  const values = new Map(targets.map((h, i) => [placeOf(h), deduction.changes[i].value]));
+  const labeled = deduction.tellsValue ? deduction.reasons.filter((h) => h.label) : [];
+  const alike = (label: string | undefined) => {
+    const own = labeled.filter((h) => h.label === label).map((h) => values.get(placeOf(h)));
+    return own[0] !== undefined && own.every((value) => value === own[0]);
+  };
+  const tellsTarget = replaceLabel(deduction.message, TARGET_LABEL, () => "") !== deduction.message;
+  const named = new Set(labeled.filter((h) => !tellsTarget || alike(h.label)).map(placeOf));
+  return targets.map((h) => (named.has(placeOf(h)) ? h : { ...h, label: TARGET_LABEL }));
+}
+
+/** The step told without `?` where it makes changes only at places its reasons name. */
+function withoutTarget(step: Deduction): Deduction {
+  return step.messageOfReasons === undefined || targetsOf(step).some((h) => h.label === TARGET_LABEL) ? step : { ...step, message: step.messageOfReasons };
 }
 
 function asFocus(highlights: Highlight[]): Highlight[] {
@@ -415,10 +466,6 @@ function describe(def: PuzzleDefinition<Problem>, layer: Layer, value: number): 
   return `「${def.describeValue(layer, value)}」`;
 }
 
-/**
- * @param level 1-based hint level.
- * @param step For hypotheses at the last level, number of replayed deductions (defaults to all).
- */
 /**
  * What a deduction decides and why, with the labeled places the text refers to. When it decides
  * several values, naming them does not tell which goes where, so the text refers to the board,
@@ -510,6 +557,10 @@ function letterTargets(
   };
 }
 
+/**
+ * @param level 1-based hint level.
+ * @param step The view shown of a level going through several, from 0 (defaults to the last).
+ */
 export function presentHint(
   def: PuzzleDefinition<Problem>,
   problem: Problem,
@@ -649,9 +700,9 @@ export function presentHint(
     }
     case "hypothesis": {
       const { hypothesis } = hint;
-      const { assumption, steps, conclusion } = hypothesis;
+      const { assumption, others, steps, conclusion } = hypothesis;
       const assumed = labelAll(highlightsOfChanges([assumption], "assume"), ASSUMPTION_LABEL);
-      const reason = def.describeAssumption?.(problem, state, assumption, lastMove) ?? null;
+      const reason = def.describeAssumption?.(problem, withEvidentMarks(def, problem, state), assumption, lastMove) ?? null;
       if (level <= 1) {
         return {
           title: "仮定を置いてみましょう",
@@ -706,7 +757,8 @@ export function presentHint(
         return [`${number} 手目`, ...(technique ? ["（", ...named(technique), "）"] : [])];
       };
       // The letters go by the order the step is read in: what introduces its cases, the cases, then its message.
-      const lettering = (s: Deduction) => {
+      const lettering = (step: Deduction) => {
+        const s = withoutTarget(step);
         const concluded = afterCases(s);
         const named = nameAssumed({ message: concluded.message, highlights: [...s.reasons, ...letteredFills(s.fills)], reasonCases: withIntro(s.reasonCases, s.reasonCasesIntro, s.reasonCasesLead) }, assumed);
         const { message, targets, letters } = letterTargets(def, problem, s, named, concluded !== s);
@@ -746,12 +798,13 @@ export function presentHint(
       const last = afterSteps === undefined && played > 0 ? steps[played - 1] : undefined;
       const lettered = last ? lettering(last).lettered : undefined;
       let lastTargets = lettered?.targets ?? [];
-      const refuted = last && lettered ? tellRefuted(def, last, lettered.letters[0], [...lastTargets, ...assumed]) : null;
+      const refuted = last && lettered ? tellRefuted(def, problem, last, lettered.letters[0], [...lastTargets, ...assumed]) : null;
       const lastReasons = [...(lettered?.reasons ?? []), ...(refuted?.highlights ?? [])];
       const introduced = after[0] === "intro" ? hypothesis.contradiction.reasonCasesIntro : undefined;
       const leading = introduced !== undefined ? hypothesis.contradiction.reasonCasesLead : undefined;
       const concluded = introduced !== undefined ? afterCases(hypothesis.contradiction) : hypothesis.contradiction;
       const retold = relabelApart(
+        problem,
         nameAssumed({ ...concluded, reasonCases: withIntro(concluded.reasonCases, introduced, leading) }, assumed),
         [...lastReasons, ...lastTargets, ...assumed],
       );
@@ -761,14 +814,15 @@ export function presentHint(
       // A place the step decides that the contradiction names by a letter of its own is told by
       // that letter too, as one of what the step decides, as one place carries one label.
       if (lettered && reached && cases.length === 0 && !apart) {
-        for (const letter of lettered.letters) {
+        const { letters } = lettered;
+        const names = letters.flatMap((letter) => {
           const decided = lettersOnlyAt(contradiction.highlights, new Set(lastTargets.filter((h) => h.label === letter).map(placeOf)));
-          if (decided.length === 0) continue;
+          if (decided.length === 0) return [letter];
           const places = new Set(contradiction.highlights.filter((h) => h.label && decided.includes(h.label)).map(placeOf));
           lastTargets = lastTargets.map((h) => (places.has(placeOf(h)) ? { ...h, label: undefined } : h));
-          const names = [...(lastTargets.some((h) => h.label === letter) ? [letter] : []), ...decided];
-          lastMessage = replaceLabel(lastMessage, letter, () => names.join(lettered.letters.length > 2 ? "、" : " と "), true);
-        }
+          return [...(lastTargets.some((h) => h.label === letter) ? [letter] : []), ...decided];
+        });
+        lastMessage = letters.length > 1 ? lastMessage.replace(listedLabels(letters), listedLabels(names)) : replaceLabel(lastMessage, letters[0], () => listedLabels(names), true);
       }
       if (last) paragraphs.push([...techniqueLed(last, played), `: ${lastMessage}。`, ...(refuted?.text ?? [])]);
       const marked = marksError(contradiction.highlights);
@@ -777,7 +831,14 @@ export function presentHint(
       else if (led ? afterSteps === "told" : reached && (cases.length === 0 || shownCase)) paragraphs.push(`矛盾${marked && !shownCase ? `（盤面の ${CONTRADICTION_LABEL}）` : ""}: ${contradiction.message}`);
       // Ways of placing something are numbered, while cases that each tell their own value are not.
       if (shownCase) paragraphs.push(contradiction.cases?.length ? caseParagraph(contradiction.cases[caseIndex], caseIndex, cases.length, false) : `${contradiction.reasonCases![caseIndex].message}。`);
-      if (finished) paragraphs.push(`したがって、${ASSUMPTION_LABEL} は${describe(def, conclusion[0].layer, conclusion[0].value)}に決まります。`);
+      if (finished) {
+        const concluded = `${describe(def, conclusion[0].layer, conclusion[0].value)}に決まります。`;
+        paragraphs.push(
+          others
+            ? `したがって、${ASSUMPTION_LABEL} は${describe(def, assumption.layer, assumption.value)}ではありません。${othersFail(def, assumption, others)}ので、残る${concluded}`
+            : `したがって、${ASSUMPTION_LABEL} は${concluded}`,
+        );
+      }
       const contradictionHighlights = shownCase
         ? contradiction.cases?.length
           ? [...contradiction.highlights.map((h) => ({ ...h, role: "focus" as const })), ...labelFirstError(shownCase.highlights)]

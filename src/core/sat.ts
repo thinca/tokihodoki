@@ -69,10 +69,6 @@ export class SatSolver {
   private unsatisfiable = false;
   private count = 0;
 
-  get variableCount(): number {
-    return this.count;
-  }
-
   newVariable(): number {
     const v = this.count++;
     if (v >= this.assigns.length) this.grow(Math.max(16, 2 * this.assigns.length));

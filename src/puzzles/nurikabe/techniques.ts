@@ -2,7 +2,7 @@ import { Grid } from "../../core/grid.ts";
 import { compiledTechnique, type RawDeduction } from "../../core/native.ts";
 import type { Change, Deduction, Side, Technique, TechniqueExample, TechniqueSource } from "../../core/types.ts";
 import { NurikabeEngine } from "../../native/tokihodoki_engine.js";
-import { cellHighlights, labeled, pointTo } from "../common.ts";
+import { cellHighlights, labeled, listed, pointTo } from "../common.ts";
 import { BLACK, UNKNOWN, WHITE, engineOf, type NurikabeProblem } from "./model.ts";
 
 type NurikabeTechnique = Technique<NurikabeProblem>;
@@ -60,7 +60,7 @@ const one = compiled(
   }),
 );
 
-const letters = (n: number) => Array.from({ length: n }, (_, i) => String.fromCharCode(65 + i)).join(" と ");
+const letters = (n: number) => listed(Array.from({ length: n }, (_, i) => String.fromCharCode(65 + i)));
 
 const separate = compiled(
   {
@@ -76,7 +76,7 @@ const separate = compiled(
     pointers: pointTo(lookFor, cellHighlights([cell.index], "focus"), "枠で囲んだマスが、どのシマに接しているか見てみましょう。"),
     reasons: islands.flatMap((cells, i) => labeled(String.fromCharCode(65 + i), cellHighlights(cells, "reason"))),
     guide: `? を白マスにすると、${letters(islands.length)} のシマがどうなるか考えてみましょう`,
-    message: `? は ${letters(islands.length)} のシマの両方に接しているので、白マスにすると 2 つのシマがつながってしまいます`,
+    message: `? は ${letters(islands.length)} のシマの${islands.length === 2 ? "両方に" : "どれにも"}接しているので、白マスにすると ${islands.length} つのシマがつながってしまいます`,
   }),
 );
 
@@ -224,12 +224,15 @@ const lastCell = compiled(
     example: () => nurikabeExample(["2..", "...", "..."], ["bottom", "right"]),
     difficulty: 3,
   },
-  (_problem, { facts: [, cells, exits] }, lookFor) => ({
-    pointers: pointTo(lookFor, cellHighlights(cells, "focus"), "枠で囲んだシマが、あと 1 マスでどこに広がれるか見てみましょう。"),
-    reasons: [...labeled("A", cellHighlights(cells, "reason")), ...labeled("B", cellHighlights(exits, "reason"))],
-    guide: "A のシマはあと 1 マスで完成します。B のどちらに広がった場合も、? がどうなるか考えてみましょう",
-    message: "A のシマはあと 1 マスで完成します。B のどちらに広がっても、? は完成したシマに接してしまいます",
-  }),
+  (_problem, { facts: [, cells, exits] }, lookFor) => {
+    const any = exits.length === 2 ? "どちら" : "どれ";
+    return {
+      pointers: pointTo(lookFor, cellHighlights(cells, "focus"), "枠で囲んだシマが、あと 1 マスでどこに広がれるか見てみましょう。"),
+      reasons: [...labeled("A", cellHighlights(cells, "reason")), ...labeled("B", cellHighlights(exits, "reason"))],
+      guide: `A のシマはあと 1 マスで完成します。B の${any}に広がった場合も、? がどうなるか考えてみましょう`,
+      message: `A のシマはあと 1 マスで完成します。B の${any}に広がっても、? は完成したシマに接してしまいます`,
+    };
+  },
 );
 
 const onlyRoute = compiled(
@@ -266,8 +269,8 @@ const roomToGrow = compiled(
   (_problem, { facts: [[budget], cells, left] }, lookFor) => ({
     pointers: pointTo(lookFor, cellHighlights(cells, "focus"), "枠で囲んだシマが、あと何マス広がれるか数えてみましょう。"),
     reasons: [...labeled("A", cellHighlights(cells, "reason")), ...labeled("B", cellHighlights(left, "reason"))],
-    guide: `A のシマはあと ${budget} マス必要です。? を黒マスにしたとき、A が広がれる B のマスで足りるか数えてみましょう`,
-    message: `A のシマはあと ${budget} マス必要ですが、? を黒マスにすると、広がれるのは B の ${left.length} マスだけになってしまいます`,
+    guide: `A のシマはあと ${budget} マス必要です。? を黒マスにしたとき、${left.length > 0 ? "A が広がれる B のマスで足りるか数えて" : "A がまだ広がれるか考えて"}みましょう`,
+    message: `A のシマはあと ${budget} マス必要ですが、? を黒マスにすると、広がれる${left.length > 0 ? `のは B の ${left.length} マスだけになって` : "マスがなくなって"}しまいます`,
   }),
 );
 

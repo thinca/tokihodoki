@@ -56,6 +56,7 @@ const blackAround = compiled(
     reasons: labeled("A", cellHighlights([c], "reason")),
     guide: "黒マス A の隣の ? が黒マスになれるか考えてみましょう",
     message: "A は黒マスなので、隣の ? は黒マスにできず、線が通ります",
+    tellsValue: true,
   }),
 );
 
@@ -94,6 +95,7 @@ const twoWays = compiled(
     reasons: labeled("A", cellHighlights([c], "reason")),
     guide: "線が通る A から、線を出し入れできる向きを数えて、? がどうなるか考えてみましょう",
     message: degree === 1 ? "A から延びる線は、? へ進むしかありません" : "A には線が通りますが、線を出し入れできる向きは 2 つしかないので、? に線が通ります",
+    tellsValue: true,
   }),
 );
 
@@ -142,6 +144,7 @@ const arrowCount = compiled(
       reasons,
       guide: `A の ${label} の矢印の先に、隣り合わないように黒マスを ${clue.count} 個置ける場所を探して、? がどうなるか考えてみましょう`,
       message: `A の矢印の先に、隣り合わないように黒マスを ${clue.count} 個置くには、? を黒マスにするしかありません`,
+      tellsValue: true,
     };
   },
 );
