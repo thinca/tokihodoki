@@ -25,6 +25,8 @@ Gestures changing the elements the previous one changed, such as cycling a cell 
 
 Supported puzzles: Slitherlink (`slither`), Nurikabe (`nurikabe`), Sudoku (`sudoku`), Heyawake (`heyawake`), Light Up (美術館, `akari`), Shikaku (四角に切れ, `shikaku`), Hashikake (橋をかけろ, `hashikake`), Masyu (ましゅ, `mashu`), Yajilin (ヤジリン, `yajilin`), Numberlink (ナンバーリンク, `numlin`), Evolmino (シンカミノ, `evolmino`).
 
+Players can agree, in the dialog about the app, to send how they solved each puzzle, for improving the hints (`src/ui/record-form.ts`). Once solved, the URL that replays it, without times, goes to a Google form. Set `RECORD_FORM_URL` when building to a pre-filled link of the form, with its only field filled with anything; without it, the choice is not offered. The workflow takes it from the repository variable of the same name. The form must neither ask for a sign-in nor collect mail addresses. Nothing is sent with `debug=1`.
+
 "このヒントの改善を提案する" below a hint and the link in the dialog about the app open the page for a new issue on GitHub, filled with the URL of the board, the hint included, and the commit the page was built from (`src/ui/report.ts`), as a hint can be shown again only by the code that gave it. Nothing is sent before the player posts the issue. An error that nothing else tells of shows a notice with the same link and the error (`src/ui/error-notice.ts`).
 
 The play time is measured while the page is visible and the board is not solved. It is saved with the progress, and "最初から" resets it.

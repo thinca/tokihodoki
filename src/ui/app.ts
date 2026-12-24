@@ -14,9 +14,13 @@ import { BoardZoom, type Point } from "./board-zoom.ts";
 import { drawHighlights, extentOf } from "./highlights.ts";
 import { HintSearch } from "./hint-search.ts";
 import { PlayTimer, formatDuration, type SavedTime } from "./play-timer.ts";
+import { sendRecord, sendsRecords, setSendsRecords, type RecordForm } from "./record-form.ts";
 import { APP_VERSION, REPOSITORY_URL, bugReportUrl, hintReportUrl } from "./report.ts";
 import { STORAGE_PREFIX, forgetAllPuzzles, forgetPuzzle, markMoved, markOpened, savedKey, savedPuzzles, type SavedPuzzle } from "./saved-puzzles.ts";
 import { SvgBuilder, dragPath } from "./svg.ts";
+
+/** Null where the site collects no solving records. */
+declare const __RECORD_FORM__: RecordForm | null;
 
 interface Session {
   def: PuzzleDefinition<Problem>;
@@ -275,6 +279,8 @@ export class App {
   /** The hint shown and the last move when a finger last touched the board, for a pinch to bring back. */
   private beforeGesture: { hint: HintSession | null; hintApplied: boolean; notice: App["notice"]; lastMove: Change[] } | null = null;
   private replaying: ReplaySession | null = null;
+  /** The solving record sent last, or taken over from a replay, which may be of another player: not to be sent. */
+  private settledRecord: string | null = null;
   /** The session being advanced hint by hint for debugging, until it is stopped. */
   private advancing: Session | null = null;
   /** Pending update of the page history with the replay position, which reloading keeps. */
@@ -372,7 +378,17 @@ export class App {
     this.setupSampleSelect($("sample-select") as HTMLSelectElement);
   }
 
+  private setupSendRecords(): void {
+    $("send-records-section").hidden = !__RECORD_FORM__;
+    const input = $("send-records") as HTMLInputElement;
+    input.addEventListener("change", () => {
+      setSendsRecords(input.checked);
+      input.checked = sendsRecords();
+    });
+  }
+
   private setupAbout(): void {
+    this.setupSendRecords();
     $("supported-puzzles").textContent = puzzles.map((p) => p.name).join("、");
     $("puzzle-sources").replaceChildren(...puzzleSources());
     ($("source-code") as HTMLAnchorElement).href = REPOSITORY_URL;
@@ -396,6 +412,7 @@ export class App {
   }
 
   private showAbout(): void {
+    ($("send-records") as HTMLInputElement).checked = sendsRecords();
     ($("report-bug") as HTMLAnchorElement).href = bugReportUrl(this.boardLink(), navigator.userAgent);
     const dialog = $("about") as HTMLDialogElement;
     dialog.showModal();
@@ -821,6 +838,7 @@ export class App {
     // Another player's moves may be later than the time played here, which the moves to come are given.
     for (const move of board.record.moves) move.time = Math.min(move.time, board.clock());
     session.history = board;
+    this.settledRecord = this.untimedRecordLink();
     this.closeReplay();
     this.onHistoryMoved();
   }
@@ -1190,6 +1208,22 @@ export class App {
     this.dropHint();
     this.hintApplied = false;
     this.notice = solved ? this.solvedNotice() : null;
+    if (solved) this.sendSolvingRecord();
+  }
+
+  /** Sends how the puzzle was solved, if the player agreed to, for improving the hints. */
+  private sendSolvingRecord(): void {
+    if (!__RECORD_FORM__ || !this.session!.solved || DEBUG || !sendsRecords()) return;
+    const link = this.untimedRecordLink();
+    // Undoing 最初から solves the puzzle once more, in the same way.
+    if (link === this.settledRecord) return;
+    this.settledRecord = link;
+    void sendRecord(__RECORD_FORM__, link);
+  }
+
+  private untimedRecordLink(): string {
+    const { def, problem, history } = this.session!;
+    return this.shareLink(encodeRecord(def, problem, history.record, "none"));
   }
 
   private undo(): void {
