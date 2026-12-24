@@ -578,7 +578,7 @@ export class App {
     }
     const def = findPuzzleByPzprId(url.pid);
     if (!def) {
-      alert(`「${url.pid}」には対応していません。対応しているパズルは、右上の「?」から確かめられます。`);
+      alert(`「${url.pid}」には対応していません。対応しているパズルは、右上の「?」から確認できます。`);
       return false;
     }
     let problem: Problem;
@@ -590,7 +590,7 @@ export class App {
     }
     const own = this.restoreProgress(url, def, problem);
     if (!own && hasOtherRules(def, url)) {
-      const told = `標準とは違うルールの${def.name}です。標準のルールだけを見るので、ヒントや答え合わせが正しくないことがあります。`;
+      const told = `標準とは違うルールの${def.name}です。標準のルールにしか対応していないため、ヒントや答え合わせが正しくないことがあります。`;
       if (!confirm(`${told}それでも開きますか？`)) return false;
     }
     const svg = new SvgBuilder(problem.grid.cols, problem.grid.rows);
@@ -1894,8 +1894,8 @@ export class App {
       el("p", { class: "replay-hints" }, hintSummary),
       el("p", { class: "replay-status" }, status),
       // Apart from the status, whose text changes, so that they stay in place.
-      el("p", { class: "replay-options" }, speed, el("label", { title: `手と手の間が ${REPLAY_MAX_PAUSE_MS / 1000} 秒より長いところを ${REPLAY_MAX_PAUSE_MS / 1000} 秒に縮めます` }, skip, " 長考をスキップ")),
-      ...(replaying.code !== null ? [el("p", {}, button("この盤面から解く", "再生している盤面を自分の盤面にして解き進めます", () => this.solveFromReplay()))] : []),
+      el("p", { class: "replay-options" }, speed, el("label", { title: `次の手までの間隔が ${REPLAY_MAX_PAUSE_MS / 1000} 秒より長いときは、${REPLAY_MAX_PAUSE_MS / 1000} 秒に短縮します` }, skip, " 長考をスキップ")),
+      ...(replaying.code !== null ? [el("p", {}, button("この盤面から解く", "再生中の盤面から続きを解きます", () => this.solveFromReplay()))] : []),
     );
     return { root, play, playing, first, back, slider, forward, end, status };
   }
@@ -2100,7 +2100,7 @@ export class App {
     const title = (typeof view.title === "string" ? [view.title] : view.title).map((part) => (typeof part === "string" ? part : (this.session!.def.techniques.find((t) => t.id === part.technique)?.name ?? ""))).join("");
     const where = `ヒント ${level} / ${levels}${steps ? `（${steps.caption ?? `${steps.current} / ${steps.total}`}）` : ""}`;
     const href = hintReportUrl(this.session!.def.name, this.boardLink()!, { level: where, title });
-    return el("p", { class: "hint-report" }, el("a", { href, target: "_blank", rel: "noopener", title: "GitHub の投稿画面を、この盤面とヒントの URL を入れて開きます" }, "このヒントの改善を提案する"));
+    return el("p", { class: "hint-report" }, el("a", { href, target: "_blank", rel: "noopener", title: "この盤面とヒントの URL が入力された状態で、GitHub の投稿画面を開きます" }, "このヒントの改善を提案する"));
   }
 
   /** The text, with the descriptions opened of the techniques it names following it. */

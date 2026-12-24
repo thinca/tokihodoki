@@ -50,7 +50,7 @@ const zero = compiled(
     name: "0 の部屋",
     kind: "pattern",
     lookFor: "0 が書かれた部屋を探してみましょう。",
-    description: "解き始めの入り口です。0 の部屋には黒マスが入りません。部屋のマスはすべて白マスです。黒マスが数字の数だけそろった部屋の、ほかのマスが白マスになるのと同じ考え方です。",
+    description: "最初に探したい定石です。0 の部屋には黒マスが入りません。部屋のマスはすべて白マスです。黒マスが数字の数だけそろった部屋の、ほかのマスが白マスになるのと同じ考え方です。",
     example: () => heyawakeExample(["aab", "aab", "ccc"], { a: 0 }, ["bottom", "right"]),
     source: NIKOLI_HEYAWAKE,
     difficulty: 1,

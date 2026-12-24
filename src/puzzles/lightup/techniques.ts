@@ -34,7 +34,7 @@ const zero = compiled(
     name: "0 のまわり",
     kind: "pattern",
     lookFor: "0 が書かれた黒マスを探してみましょう。",
-    description: "解き始めの入り口です。0 の黒マスの上下左右には電球を置けません。すべて ・ を付けましょう。",
+    description: "最初に探したい定石です。0 の黒マスの上下左右には電球を置けません。すべて ・ を付けましょう。",
     example: () => lightUpExample(["...", ".0.", "..."], ["top", "bottom", "left", "right"]),
     difficulty: 1,
   },

@@ -47,7 +47,7 @@ const one = compiled(
     name: "1 のまわり",
     kind: "pattern",
     lookFor: "1 が書かれたマスを探してみましょう。",
-    description: "解き始めの入り口です。1 のシマはそのマスだけで完成しています。上下左右のマスはすべて黒マスになります。",
+    description: "最初に探したい定石です。1 のシマはそのマスだけで完成しています。上下左右のマスはすべて黒マスになります。",
     example: () => nurikabeExample(["...", ".1.", "..."], ["top", "bottom", "left", "right"]),
     source: NIKOLI_NURIKABE,
     difficulty: 1,
