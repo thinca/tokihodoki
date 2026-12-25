@@ -552,6 +552,39 @@ fn stranded_wall(p: &Nurikabe, s: &State) -> Vec<Raw> {
         .collect()
 }
 
+/// Facts: none; the black cells of the smaller side the cells cut off from the rest. Cells that cut
+/// off the same ones come in one.
+fn wall_link(p: &Nurikabe, s: &State) -> Vec<Raw> {
+    let s = &s.cells;
+    let parted = |cut: Option<usize>| -> Vec<Vec<usize>> {
+        let mut sides: Vec<Vec<usize>> = p
+            .groups(|c| s[c] != WHITE && Some(c) != cut)
+            .into_iter()
+            .map(|group| group.into_iter().filter(|&c| s[c] == BLACK).collect::<Vec<usize>>())
+            .filter(|blacks| !blacks.is_empty())
+            .collect();
+        sides.sort_by_key(Vec::len);
+        sides
+    };
+    if parted(None).len() != 1 {
+        return vec![];
+    }
+    let mut found: Vec<(Vec<usize>, Vec<usize>)> = Vec::new();
+    for c in (0..p.grid.cell_count).filter(|&c| s[c] == UNKNOWN) {
+        let sides = parted(Some(c));
+        if sides.len() < 2 {
+            continue;
+        }
+        let mut side = sides.into_iter().next().unwrap();
+        side.sort_unstable();
+        match found.iter_mut().find(|(known, _)| *known == side) {
+            Some((_, cells)) => cells.push(c),
+            None => found.push((side, vec![c])),
+        }
+    }
+    found.into_iter().map(|(side, cells)| raw(set_all(&cells, BLACK), vec![vec![], ints(&side)])).collect()
+}
+
 /// Facts: whether the white cells are all there, the sum, the white cells; the area.
 fn area_count(p: &Nurikabe, s: &State) -> Vec<Raw> {
     let s = &s.cells;
@@ -815,7 +848,7 @@ fn island_shapes_technique(p: &Nurikabe, s: &State) -> Vec<Raw> {
 }
 
 /// In the order of `nurikabeTechniques` sorted by difficulty.
-pub const TECHNIQUE_IDS: [&str; 17] = [
+pub const TECHNIQUE_IDS: [&str; 18] = [
     "nurikabe.one",
     "nurikabe.diagonal-clues",
     "nurikabe.skipped-clues",
@@ -828,6 +861,7 @@ pub const TECHNIQUE_IDS: [&str; 17] = [
     "nurikabe.unreachable",
     "nurikabe.room-to-grow",
     "nurikabe.stranded-wall",
+    "nurikabe.wall-link",
     "nurikabe.area-count",
     "nurikabe.only-route",
     "nurikabe.area-depth",
@@ -835,7 +869,7 @@ pub const TECHNIQUE_IDS: [&str; 17] = [
     "nurikabe.island-shapes",
 ];
 
-const TECHNIQUES: [Technique<Nurikabe>; 17] = [
+const TECHNIQUES: [Technique<Nurikabe>; 18] = [
     Technique { difficulty: 1, merges: false, find: one },
     Technique { difficulty: 1, merges: false, find: diagonal_clues },
     Technique { difficulty: 1, merges: false, find: skipped_clues },
@@ -848,6 +882,7 @@ const TECHNIQUES: [Technique<Nurikabe>; 17] = [
     Technique { difficulty: 5, merges: false, find: unreachable },
     Technique { difficulty: 5, merges: false, find: room_to_grow },
     Technique { difficulty: 5, merges: false, find: stranded_wall },
+    Technique { difficulty: 5, merges: false, find: wall_link },
     Technique { difficulty: 5, merges: false, find: area_count },
     Technique { difficulty: 6, merges: false, find: only_route },
     Technique { difficulty: 6, merges: false, find: area_depth },

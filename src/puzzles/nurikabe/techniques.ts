@@ -353,6 +353,28 @@ const strandedWall = compiled(
   }),
 );
 
+const wallLink = compiled(
+  {
+    id: "nurikabe.wall-link",
+    name: "黒マスをつなぐ道",
+    kind: "rule",
+    lookFor: "離れている黒マスどうしをつなぐ道のうち、狭くなっているところを探してみましょう。",
+    description:
+      "黒マスはすべてつながります。離れている黒マスどうしをつなぐ道がどれも同じマスを通るなら、" +
+      "そのマスを白マスにすると黒マスが分断されてしまうので、黒マスです。すぐ隣の出口はいくつもあっても、その先で道が 1 つに絞られていることがあります。",
+    difficulty: 5,
+  },
+  (_problem, { facts: [, cells], changes }, lookFor) => ({
+    pointers: pointTo(lookFor, cellHighlights(cells, "focus"), "枠で囲んだ黒マスから、ほかの黒マスへつながる道をたどってみましょう。"),
+    reasons: labeled("A", cellHighlights(cells, "reason")),
+    guide: "A の黒マスからほかの黒マスへつながる道のうち、? を通らないものがあるか考えてみましょう",
+    message:
+      changes.length === 1
+        ? "A の黒マスとほかの黒マスをつなぐ道は、どれも ? を通ります。? を白マスにすると、黒マスが分断されてしまいます"
+        : "A の黒マスとほかの黒マスをつなぐ道は、どれも ? をすべて通ります。? を 1 マスでも白マスにすると、黒マスが分断されてしまいます",
+  }),
+);
+
 const islandShapesTechnique = compiled(
   {
     id: "nurikabe.island-shapes",
@@ -404,6 +426,7 @@ export const nurikabeTechniques: NurikabeTechnique[] = [
   unreachable,
   roomToGrow,
   strandedWall,
+  wallLink,
   areaCount,
   onlyRoute,
   areaDepth,

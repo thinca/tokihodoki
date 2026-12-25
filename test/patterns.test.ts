@@ -80,6 +80,27 @@ describe("nurikabe last cell", () => {
   });
 });
 
+describe("nurikabe wall link", () => {
+  const grid = new Grid(5, 3);
+  const problem = { grid, clues: new Array<number>(15).fill(-1) };
+  function linking(blacks: number[], whites: number[]) {
+    const state = nurikabe.createState(problem);
+    for (const c of blacks) state.cells[c] = 1;
+    for (const c of whites) state.cells[c] = 2;
+    return [...nurikabe.techniques.find((t) => t.id === "nurikabe.wall-link")!.find(problem, state)];
+  }
+
+  it("shades the cells every way between black cells takes, though more than one way leaves the cells", () => {
+    const found = linking([grid.cell(0, 0), grid.cell(0, 4), grid.cell(1, 4)], [grid.cell(0, 2), grid.cell(2, 2)]);
+    expect(found.map((d) => d.changes)).toEqual([[1, 2, 3].map((c) => grid.cell(1, c)).map((index) => ({ layer: "cells", index, value: 1 }))]);
+    expect(found[0].reasons.map((h) => h.index)).toEqual([grid.cell(0, 0)]);
+  });
+
+  it("leaves the cells alone where another way is open", () => {
+    expect(linking([grid.cell(0, 0), grid.cell(0, 4)], [grid.cell(0, 2)])).toEqual([]);
+  });
+});
+
 describe("nurikabe island shapes", () => {
   it("are left uncounted where a large island may take too many, so that the search goes on without them", () => {
     const { def, problem, state } = loadBoard("", "nurikabe/10/7/l1g1k-23q1g1p1l3y1g3g#1XPo4WvKT7Cvo7Hun6b");
