@@ -202,6 +202,8 @@ impl Slither {
             if unknowns == 1 {
                 changes.extend(set_all(&open, LINE));
             }
+        } else if lines == 0 && unknowns == 1 {
+            changes.extend(set_all(&open, CROSS));
         }
         changes
     }
@@ -474,15 +476,18 @@ fn corner_entry_for(p: &Slither, s: &State, clue: i32) -> Vec<Raw> {
             if s[a] != UNKNOWN || s[b] != UNKNOWN {
                 continue;
             }
-            let (lines, unknowns) = count(s, &p.outside(vertex, [a, b]));
-            if lines != 1 || unknowns != 0 {
+            let outside = p.outside(vertex, [a, b]);
+            let (lines, unknowns) = count(s, &outside);
+            // A 3 has a line at each corner, so that the one coming in goes on along it anyway.
+            if lines != 1 || (unknowns != 0 && clue != 3) {
                 continue;
             }
-            let targets = with(s, &far[i], UNKNOWN);
-            if targets.is_empty() {
+            let mut changes = set_all(&with(s, &far[i], UNKNOWN), if clue == 3 { LINE } else { CROSS });
+            changes.extend(set_all(&with(s, &outside, UNKNOWN), CROSS));
+            if changes.is_empty() {
                 continue;
             }
-            found.push(raw(set_all(&targets, if clue == 3 { LINE } else { CROSS }), vec![vec![c as i32, vertex as i32]]));
+            found.push(raw(changes, vec![vec![c as i32, vertex as i32]]));
         }
     }
     found
@@ -493,6 +498,28 @@ fn corner_entry_1(p: &Slither, s: &State) -> Vec<Raw> {
 }
 fn corner_entry_3(p: &Slither, s: &State) -> Vec<Raw> {
     corner_entry_for(p, s, 3)
+}
+
+/// Facts: the cell, the point of the corner its last line comes to.
+fn last_line_corner(p: &Slither, s: &State) -> Vec<Raw> {
+    let s = &s.edges;
+    let mut found = Vec::new();
+    for c in 0..p.grid.cell_count {
+        let (lines, unknowns) = count(s, &p.grid.cell_edges[c]);
+        if unknowns != 2 || lines as i32 + 1 != p.clues[c] {
+            continue;
+        }
+        for corner in p.corners(c) {
+            if corner.1.iter().any(|&e| s[e] != UNKNOWN) {
+                continue;
+            }
+            let changes = p.corner_consequences(s, corner, Relation::Diff);
+            if !changes.is_empty() {
+                found.push(raw(changes, vec![vec![c as i32, corner.0 as i32]]));
+            }
+        }
+    }
+    found
 }
 
 fn relation_code(r: Relation) -> i32 {
@@ -810,7 +837,7 @@ fn pocket(p: &Slither, s: &State) -> Vec<Raw> {
 }
 
 /// In the order of `slitherTechniques` sorted by difficulty.
-pub const TECHNIQUE_IDS: [&str; 23] = [
+pub const TECHNIQUE_IDS: [&str; 24] = [
     "slither.zero",
     "slither.shape-03",
     "slither.shape-diagonal-03",
@@ -827,6 +854,7 @@ pub const TECHNIQUE_IDS: [&str; 23] = [
     "slither.corner-3",
     "slither.corner-entry-1",
     "slither.corner-entry-3",
+    "slither.last-line-corner",
     "slither.two-corners",
     "slither.adjacent-33",
     "slither.diagonal-33",
@@ -836,7 +864,7 @@ pub const TECHNIQUE_IDS: [&str; 23] = [
     "slither.inside-outside",
 ];
 
-const TECHNIQUES: [Technique<Slither>; 23] = [
+const TECHNIQUES: [Technique<Slither>; 24] = [
     Technique { difficulty: 1, merges: false, find: zero },
     Technique { difficulty: 2, merges: false, find: shape_03 },
     Technique { difficulty: 2, merges: false, find: shape_diagonal_03 },
@@ -853,6 +881,7 @@ const TECHNIQUES: [Technique<Slither>; 23] = [
     Technique { difficulty: 4, merges: false, find: corner_3 },
     Technique { difficulty: 4, merges: false, find: corner_entry_1 },
     Technique { difficulty: 4, merges: false, find: corner_entry_3 },
+    Technique { difficulty: 4, merges: false, find: last_line_corner },
     Technique { difficulty: 5, merges: false, find: two_corners },
     Technique { difficulty: 5, merges: false, find: adjacent_threes },
     Technique { difficulty: 5, merges: false, find: diagonal_threes },

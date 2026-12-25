@@ -255,8 +255,8 @@ const avoidSmallLoop = compiled(
 );
 
 /**
- * When exactly one line reaches a corner of a cell from outside and nothing else can, the line
- * must go on along exactly one of the two edges of the cell at that corner.
+ * A line reaching a corner of a cell from outside goes on along exactly one of the two edges of
+ * the cell there: at a 1 when no other way is left, at a 3 always, as some line of it is there.
  */
 function cornerEntryFor(clue: 1 | 3): SlitherTechnique {
   return compiled(
@@ -264,34 +264,83 @@ function cornerEntryFor(clue: 1 | 3): SlitherTechnique {
       id: `slither.corner-entry-${clue}`,
       name: `角から入る線と ${clue}`,
       kind: "pattern",
-      lookFor: `${clue} の角に、外から線が 1 本だけ入ってきているところを探してみましょう。`,
+      lookFor: `${clue} の角に、外から線が 1 本${clue === 3 ? "" : "だけ"}入ってきているところを探してみましょう。`,
       description:
-        "マスの角に外から線が 1 本だけ来ていて、ほかの方向がすべて × なら、線はそのマスの角の 2 辺のどちらか 1 本へ進みます。" +
-        (clue === 3
-          ? "3 では残りの 2 本が角の反対側の 2 辺になるので、そこが線になります。"
-          : "1 ではその 1 本で数字を満たすので、角の反対側の 2 辺は × になります。"),
+        clue === 3
+          ? "3 は 4 辺のうち 3 本が線なので、どの角でも 2 辺のうち 1 本以上が線です。" +
+            "角に外から線が 1 本来ると、1 つの点を通る線は 2 本までなので、角の 2 辺で線になるのは 1 本だけです。" +
+            "残りの 2 本は角の反対側の 2 辺になり、角から外へ出るもう一方の辺は × になります。"
+          : "マスの角に外から線が 1 本だけ来ていて、ほかの方向がすべて × なら、線はそのマスの角の 2 辺のどちらか 1 本へ進みます。" +
+            "1 ではその 1 本で数字を満たすので、角の反対側の 2 辺は × になります。",
       example: () =>
         slitherExample(["...", `.${clue}.`, "..."], ALL_SIDES, (grid, state) => {
           state.edges[grid.hEdge(1, 0)] = LINE;
-          state.edges[grid.vEdge(0, 1)] = CROSS;
+          if (clue === 1) state.edges[grid.vEdge(0, 1)] = CROSS;
         }),
       difficulty: 4,
     },
-    ({ grid }, { facts: [[c, vertex]] }, lookFor) => {
-      const [a, b] = cornersOf(grid, c).find((corner) => corner.vertex === vertex)!.edges;
-      const outside = grid.vertexEdges[vertex].filter((e) => e !== a && e !== b);
+    ({ grid }, { facts: [[c, vertex]], changes }, lookFor, state) => {
+      const outside = outsideOf(grid, c, vertex);
+      const rest = changes.some((ch) => ch.value === LINE) ? "3 本引くにはあと 2 本が必要なので、" : "";
+      const given = `A の 3 では、角 B の 2 辺のうち 1 本以上が線になります。1 つの点を通る線は 2 本までなので、外から来た線と合わせて、線になるのは 1 本だけです。${rest}`;
       return {
         pointers: pointTo(lookFor, [cellHighlight(c), vertexHighlight(vertex)], `枠で囲んだ ${clue} の角に、外から入ってくる線を見てみましょう。`),
-        reasons: [...labeled("A", [cellHighlight(c)]), ...labeled("B", [vertexHighlight(vertex)]), ...edgeHighlights(outside, "reason")],
-        guide: `角 B から入ってきた線が、A の ${clue} の角の 2 辺をどう使うかから、反対側の 2 辺 ? がどうなるか考えてみましょう`,
-        message:
+        reasons: [...labeled("A", [cellHighlight(c)]), ...labeled("B", [vertexHighlight(vertex)]), ...edgeHighlights(outside.filter((e) => state.edges[e] !== UNKNOWN), "reason")],
+        guide:
           clue === 3
-            ? "角 B から入った線は A の 3 の角の 2 辺のどちらか 1 本だけを使うので、残りの 2 本は反対側の 2 辺 ? に引くしかありません"
-            : "角 B から入った線が A の 1 の角の 2 辺のどちらかを使うので、反対側の 2 辺 ? には線を引けません",
-        tellsValue: clue === 3,
+            ? "角 B に来た線が、A の 3 の角の 2 辺をどう使うかから、? がどうなるか考えてみましょう"
+            : "角 B から入ってきた線が、A の 1 の角の 2 辺をどう使うかから、反対側の 2 辺 ? がどうなるか考えてみましょう",
+        ...(clue === 3
+          ? tellPattern(changes, given, "反対側の 2 辺", "B から外へ出るもう一方の辺")
+          : { message: "角 B から入った線が A の 1 の角の 2 辺のどちらかを使うので、反対側の 2 辺 ? には線を引けません" }),
       };
     },
   );
+}
+
+const lastLineCorner = compiled(
+  {
+    id: "slither.last-line-corner",
+    name: "角に残った 1 本",
+    kind: "pattern",
+    lookFor: "引く線があと 1 本で、まだ決まっていない 2 辺が角でつながっている数字を探してみましょう。",
+    description:
+      "数字のマスに引く線があと 1 本で、残った 2 辺が角でつながっているなら、その角にはマスの辺から線がちょうど 1 本来ます。" +
+      "線は行き止まりにも枝分かれにもならないので、角から外へ出る線もちょうど 1 本です。" +
+      "外へ出られる辺が 1 つだけならそこが線になり、すでに外から線が来ているなら、もう一方の外へ出る辺は × になります。",
+    example: () =>
+      slitherExample(["...", ".1.", "..."], ALL_SIDES, (grid, state) => {
+        const [top, , left] = grid.cellEdges[grid.cell(1, 1)];
+        for (const e of [top, left, grid.hEdge(2, 2)]) state.edges[e] = CROSS;
+      }),
+    difficulty: 4,
+  },
+  ({ grid, clues }, { facts: [[c, vertex]], changes }, lookFor, state) => ({
+    pointers: pointTo(lookFor, [cellHighlight(c)], `枠で囲んだ ${clues[c]} の、まだ決まっていない 2 辺を見てみましょう。`),
+    reasons: [
+      ...labeled("A", [cellHighlight(c)]),
+      ...labeled("B", [vertexHighlight(vertex)]),
+      ...edgeHighlights([...grid.cellEdges[c], ...outsideOf(grid, c, vertex)].filter((e) => state.edges[e] !== UNKNOWN), "reason"),
+    ],
+    guide: `A の ${clues[c]} に引く線はあと 1 本です。角 B の 2 辺のどちらに引いても、B から外へ出る ? がどうなるか考えてみましょう`,
+    message:
+      `A の ${clues[c]} に引く線はあと 1 本で、角 B の 2 辺のどちらかに入ります。` +
+      (changes[0].value === LINE ? "どちらに引いても、その線が B から先へ進める辺は ? だけです" : "どちらに引いても、外から B に来ている線とつながるので、? には線を引けません"),
+  }),
+);
+
+/** The edges at a corner of a cell that are not the cell's own. */
+function outsideOf(grid: Grid, cell: number, vertex: number): number[] {
+  return grid.vertexEdges[vertex].filter((e) => !grid.edgeCells[e].includes(cell));
+}
+
+/**
+ * Whether what is decided is the one way left out of a point where a cell takes no line or two,
+ * with both edges of the cell still open.
+ */
+function decidesOnlyWayOut(grid: Grid, state: BoardState, vertex: number, changes: Change[]): boolean {
+  const { lines, unknowns } = countEdges(state, grid.vertexEdges[vertex]);
+  return lines === 0 && unknowns === 3 && changes.length === 1 && changes[0].value === CROSS;
 }
 
 interface Corner {
@@ -324,11 +373,12 @@ const twoCorners = compiled(
     "2 のマスの角では、2 辺が「両方とも線か両方とも ×」か「どちらか 1 本だけが線」のどちらかです。" +
     "ある角が「両方とも線か両方とも ×」なら、となりの角は「どちらか 1 本だけ」に、対角の角は同じく「両方とも線か両方とも ×」になります。" +
     "ある角が「どちらか 1 本だけ」なら、対角の角も「どちらか 1 本だけ」です。「どちらか 1 本だけ」の角では、交点から外へ出る線もちょうど 1 本になります。" +
+    "「両方とも線か両方とも ×」の角では、外へ出る線が 1 本だけになることはないので、外へ出られる辺が 1 つしか残っていなければ、そこは × になります。" +
     "盤面の隅の 2 では、隅から伸びる外周の 2 辺が線になります。",
   example: () => slitherExample(["2.", ".."], ["bottom", "right"]),
   difficulty: 5,
   },
-  ({ grid }, { facts: [[c, known, target, relation], reasons] }, lookFor) => {
+  ({ grid }, { facts: [[c, known, target, relation], reasons], changes }, lookFor, state) => {
     const beside = grid.vertexEdges[known].some((e) => grid.edgeVertices[e].includes(target));
     const other = `${beside ? "となり" : "対角"}の角 C`;
     return {
@@ -343,7 +393,8 @@ const twoCorners = compiled(
       message:
         relation === DIFF
           ? `A の 2 の角 B の線の通り方から、${other} では 2 の辺のうち 1 本だけが線になります。そこから C を通る線 ? がわかります`
-          : `A の 2 の角 B の線の通り方から、${other} では 2 の辺が両方とも線か両方とも × になります。そこから C を通る線 ? がわかります`,
+          : `A の 2 の角 B の線の通り方から、${other} では 2 の辺が両方とも線か両方とも × になります。` +
+            (decidesOnlyWayOut(grid, state, target, changes) ? "どちらの場合も、C から外へ出る線が 1 本だけになることはないので、1 つだけ残った辺 ? には線を引けません" : "そこから C を通る線 ? がわかります"),
     };
   },
 );
@@ -444,6 +495,8 @@ function tellEndCorner(clue: number, relation: number, changes: Change[], corner
   return { message: "そこから ? がわかります" };
 }
 
+const tellOnlyWayOut = (corner: string) => ({ message: `どちらの場合も、${corner} から外へ出る線が 1 本だけになることはないので、1 つだけ残った辺 ? には線を引けません` });
+
 const diagonalCorners = compiled(
   {
   id: "slither.diagonal-corners",
@@ -465,10 +518,11 @@ const diagonalCorners = compiled(
     }),
   difficulty: 6,
   },
-  (_problem, { facts: [[from, to, known, relation, clue], cells, reasons], changes }, lookFor) => {
+  ({ grid }, { facts: [[from, to, known, relation, clue], cells, reasons], changes }, lookFor, state) => {
+    const onlyWayOut = relation !== DIFF && decidesOnlyWayOut(grid, state, to, changes);
     const pointers = pointTo(lookFor, cells.map((c) => cellHighlight(c, "focus")), "枠で囲んだナナメに並んだ数字の、端の角を見てみましょう。");
     if (from === to) {
-      const end = tellEndCorner(clue, relation, changes, "B");
+      const end = onlyWayOut ? tellOnlyWayOut("B") : tellEndCorner(clue, relation, changes, "B");
       return {
         pointers,
         reasons: [...labeled("A", [cellHighlight(cells[0])]), ...labeled("B", [vertexHighlight(from)]), ...edgeHighlights(reasons, "reason"), ...labeled("C", [cellHighlight(cells[1])])],
@@ -480,7 +534,7 @@ const diagonalCorners = compiled(
           end.message,
       };
     }
-    const end = tellEndCorner(clue, relation, changes);
+    const end = onlyWayOut ? tellOnlyWayOut("C") : tellEndCorner(clue, relation, changes);
     return {
       pointers,
       reasons: [
@@ -553,6 +607,7 @@ export const slitherTechniques: SlitherTechnique[] = [
   cornerFor(3),
   cornerEntryFor(1),
   cornerEntryFor(3),
+  lastLineCorner,
   twoCorners,
   adjacentThrees,
   diagonalThrees,

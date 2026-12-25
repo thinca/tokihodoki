@@ -5,7 +5,7 @@ import { Grid } from "../src/core/grid.ts";
 import type { BoardState, Change, Problem, Technique } from "../src/core/types.ts";
 import { nurikabe } from "../src/puzzles/nurikabe/index.ts";
 import { slither } from "../src/puzzles/slither/index.ts";
-import { LINE } from "../src/puzzles/slither/model.ts";
+import { CROSS, LINE } from "../src/puzzles/slither/model.ts";
 import { createSudokuProblem } from "../src/puzzles/sudoku/model.ts";
 import { sudoku } from "../src/puzzles/sudoku/index.ts";
 import { loadBoard } from "./hint-views.ts";
@@ -23,6 +23,41 @@ describe("slither two corners", () => {
     const changes = changesOf(slither.techniques, "slither.two-corners", problem, slither.createState(problem));
     expect(changes).toContainEqual({ layer: "edges", index: grid.hEdge(0, 1), value: LINE });
     expect(changes).toContainEqual({ layer: "edges", index: grid.vEdge(1, 0), value: LINE });
+  });
+});
+
+describe("slither corners with a way out left open", () => {
+  const grid = new Grid(3, 3);
+  const cell = grid.cell(1, 1);
+  const [top, , left, right] = grid.cellEdges[cell];
+  const [topLeftOut, topLeftUp] = [grid.hEdge(1, 0), grid.vEdge(0, 1)];
+  const [bottomRightOut, bottomRightDown] = [grid.hEdge(2, 2), grid.vEdge(2, 2)];
+
+  function decided(id: string, clue: number, lines: number[], crosses: number[]): Change[] {
+    const problem = { grid, clues: grid.cellNeighbors.map((_, c) => (c === cell ? clue : -1)) };
+    const state = slither.createState(problem);
+    for (const e of lines) state.edges[e] = LINE;
+    for (const e of crosses) state.edges[e] = CROSS;
+    return changesOf(slither.techniques, id, problem, state);
+  }
+  const edge = (index: number, value: number) => ({ layer: "edges", index, value });
+
+  it("tells that a line coming to a 3 goes on along it, whatever else is open there", () => {
+    const [, bottom] = grid.cellEdges[cell];
+    expect(decided("slither.corner-entry-3", 3, [topLeftOut], [])).toEqual([edge(bottom, LINE), edge(right, LINE), edge(topLeftUp, CROSS)]);
+    expect(decided("slither.corner-entry-1", 1, [topLeftOut], [])).toEqual([]);
+  });
+
+  it("crosses the one way out left where a 2 takes no line or two", () => {
+    expect(decided("slither.two-corners", 2, [], [bottomRightOut, bottomRightDown, topLeftOut])).toContainEqual(edge(topLeftUp, CROSS));
+    expect(decided("slither.two-corners", 2, [], [bottomRightOut, topLeftOut])).toEqual([]);
+  });
+
+  it("leads the last line of a clue out of the corner left to it", () => {
+    expect(decided("slither.last-line-corner", 1, [], [top, left, bottomRightOut])).toEqual([edge(bottomRightDown, LINE)]);
+    expect(decided("slither.last-line-corner", 3, [top, left, bottomRightOut], [])).toEqual([edge(bottomRightDown, CROSS)]);
+    expect(decided("slither.last-line-corner", 1, [], [top, left])).toEqual([]);
+    expect(decided("slither.last-line-corner", 2, [], [top, left, bottomRightOut])).toEqual([]);
   });
 });
 
