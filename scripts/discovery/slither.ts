@@ -1,13 +1,15 @@
 import type { ConstraintModel, LocalConstraint } from "./engine.ts";
-import type { LoopRule } from "./small-reasons.ts";
 import type { SlitherProblem } from "../../src/puzzles/slither/model.ts";
+
+/** The two points each edge joins. */
+type Ends = readonly (readonly [number, number])[];
 
 /**
  * スリザーリンク for the analysis: an element per edge, without (0) or with (1) a line; a
  * constraint per clue on its four edges and per point, which none or two lines meet, and over the
  * whole board that the lines form one loop.
  */
-export function slitherModel(problem: SlitherProblem): ConstraintModel & { loop: LoopRule } {
+export function slitherModel(problem: SlitherProblem): ConstraintModel {
   const { grid, clues } = problem;
   const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
   const at = ({ r, c }: { r: number; c: number }) => `(${r},${c})`;
@@ -37,7 +39,6 @@ export function slitherModel(problem: SlitherProblem): ConstraintModel & { loop:
     values: [0, 1],
     constraints,
     globals: [{ kind: "loop", broken: (masks) => closedApart(ends, masks) }],
-    loop: { ends },
     elementName: (e) => {
       const { r, c, horizontal } = grid.edgePosition(e);
       return `${horizontal ? "-" : "|"}(${r},${c})`;
@@ -46,14 +47,14 @@ export function slitherModel(problem: SlitherProblem): ConstraintModel & { loop:
 }
 
 /** Whether the lines surely drawn close a loop with a line left out of it. */
-function closedApart(ends: LoopRule["ends"], masks: Uint8Array): boolean {
+function closedApart(ends: Ends, masks: Uint8Array): boolean {
   const lines = [...masks.keys()].filter((e) => masks[e] === 2);
   const loop = loopAmong(ends, lines);
   return loop !== null && loop.length < lines.length;
 }
 
 /** The edges of a loop that the lines close, or null when they close none. */
-export function loopAmong(ends: LoopRule["ends"], lines: readonly number[]): number[] | null {
+export function loopAmong(ends: Ends, lines: readonly number[]): number[] | null {
   const around = new Map<number, { edge: number; to: number }[]>();
   const wayTo = (from: number, to: number): number[] | null => {
     const back = new Map<number, { edge: number; to: number } | null>([[from, null]]);

@@ -26,8 +26,8 @@ import { draw, stuckBoards, type Part } from "./small-reasons.ts";
 function listForms(file: string, top: number): void {
   const forms = new Map<string, { parts: Part[]; cost: number; puzzles: Set<string>; boards: Set<string> }>();
   for (const line of readFileSync(file, "utf8").split("\n").filter(Boolean)) {
-    const { url, board, cost, loop, form } = JSON.parse(line);
-    if (loop) continue;
+    const { url, board, cost, kinds, form } = JSON.parse(line);
+    if (kinds.includes("one loop")) continue;
     const found = forms.get(form) ?? { parts: JSON.parse(form), cost, puzzles: new Set(), boards: new Set() };
     found.puzzles.add(url);
     found.boards.add(`${url}#${board}`);
@@ -104,14 +104,14 @@ function assumptionsWith(problem: SlitherProblem, families: string[]): { count: 
     }
     return false;
   };
-  const boards = stuckBoards(problem, (start) => {
+  const boards = stuckBoards(slither, problem, (start) => {
     let state = start;
     for (;;) {
       state = cloneState(propagate(slither, problem, state).state);
       if (!step(state)) return state;
     }
   });
-  return { count: boards.length, decided };
+  return { count: [...boards].length, decided };
 }
 
 const { values, positionals } = parseArgs({

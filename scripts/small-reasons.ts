@@ -1,23 +1,25 @@
 /**
- * Looks at the boards of スリザーリンク puzzles where the hints assume something for reasons of few
- * rule instances (`scripts/discovery/small-reasons.ts`), to find techniques the hints lack.
+ * Looks at the boards of puzzles where the hints assume something for reasons of few rule
+ * instances (`scripts/discovery/small-reasons.ts`), to find techniques the hints lack.
  *
- *   node scripts/small-reasons.ts [--tries=4] [--reach=5] [--cost=8] [--no-loop] [--out=<file>] url... | @file...
+ *   node scripts/small-reasons.ts [--reach=3] [--seconds=50] [--part=1/4] [--out=<file>] url... | @file...
  *
- * Tells per board how many steps the hint takes after its assumption and the smallest reason
- * found for any undecided edge. `--out` writes the reasons up to `--cost`, a line of JSON each,
- * with their form: what they consist of regardless of place, rotation and reflection.
+ * Tells per board what the cheapest reasons found consist of, and at the end on how many boards
+ * each kind of reason is among the cheapest. `--out` writes those reasons, a line of JSON each,
+ * for スリザーリンク with their form: what they consist of regardless of place, rotation and
+ * reflection. It looks at no further puzzle after `--seconds`, and `--part` takes one of several
+ * parts of the puzzles, to run them at the same time.
  */
 import { appendFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import "../src/core/native-node.ts";
 import { findHypothesis, propagate } from "../src/core/engine.ts";
 import { parsePzprUrl } from "../src/core/pzpr-url.ts";
-import { cloneState, type BoardState } from "../src/core/types.ts";
-import { slither } from "../src/puzzles/slither/index.ts";
-import { LINE, UNKNOWN, type SlitherProblem } from "../src/puzzles/slither/model.ts";
-import { slitherModel } from "./discovery/slither.ts";
-import { costOf, smallReason, type Reason } from "./discovery/small-reasons.ts";
+import { cloneState, type BoardState, type Problem, type PuzzleDefinition } from "../src/core/types.ts";
+import { findPuzzleByPzprId } from "../src/puzzles/registry.ts";
+import type { SlitherProblem } from "../src/puzzles/slither/model.ts";
+import { reasonModelOf } from "./discovery/reason-models.ts";
+import { ONE, OPEN, costOf, findReason, seen, signature, type Reason, type ReasonModel } from "./discovery/small-reasons.ts";
 import { targetsOf } from "./grade-puzzles.ts";
 
 export interface StuckBoard {
@@ -26,22 +28,31 @@ export interface StuckBoard {
   steps: number;
 }
 
-/** The boards where the hints assume something, along the way they lead through the puzzle. */
-export function stuckBoards(problem: SlitherProblem, decide: (state: BoardState) => BoardState = (s) => propagate(slither, problem, s).state): StuckBoard[] {
-  const boards: StuckBoard[] = [];
-  let state = slither.createState(problem);
+/** The boards where the hints assume something, along the way they lead through the puzzle, until they find nothing to assume. */
+export function* stuckBoards<P extends Problem>(def: PuzzleDefinition<P>, problem: P, decide: (state: BoardState) => BoardState = (s) => propagate(def, problem, s).state): Generator<StuckBoard> {
+  let state = def.createState(problem);
   for (;;) {
     state = decide(state);
-    if (slither.check(problem, state).solved) return boards;
-    const hypothesis = findHypothesis(slither, problem, state, { timeLimitMs: 20000 });
-    if (!hypothesis) throw new Error("no assumption found");
-    boards.push({ state, steps: hypothesis.steps.length });
+    if (def.check(problem, state).solved) return;
+    const hypothesis = findHypothesis(def, problem, state, { timeLimitMs: 20000 });
+    if (!hypothesis) return;
+    yield { state, steps: hypothesis.steps.length };
     state = cloneState(state);
     for (const ch of hypothesis.conclusion) state[ch.layer][ch.index] = ch.value;
   }
 }
 
-export const masksOf = (state: BoardState) => Uint8Array.from(state.edges, (v) => (v === UNKNOWN ? 3 : v === LINE ? 2 : 1));
+/** Elements looked at closely, those with the cheapest reasons at a first look. */
+const CLOSELY = 6;
+
+/** The cheapest reasons found on the board, of as many rule instances each. */
+export function cheapestReasons(model: ReasonModel, masks: Uint8Array, answer: Uint8Array, reach: number, random: () => number): Reason[] {
+  const byCost = (a: Reason, b: Reason) => costOf(model, a.rules) - costOf(model, b.rules) || a.facts.length - b.facts.length;
+  const open = [...masks.keys()].filter((e) => masks[e] === OPEN && answer[e] !== OPEN && (model.shows?.(e, answer[e] === ONE) ?? true));
+  const first = open.flatMap((e) => findReason(model, masks, e, answer[e] === ONE, { tries: 1, maxReach: reach, enough: 4, random, allFacts: true }) ?? []).sort(byCost);
+  const close = first.slice(0, CLOSELY).map((r) => findReason(model, masks, r.target, r.one, { tries: 4, maxReach: reach, enough: 3, random }) ?? r).sort(byCost);
+  return close.filter((r) => costOf(model, r.rules) === costOf(model, close[0].rules));
+}
 
 /** A part of a form: a clue, a point, a line or a cross known, or the edge decided, in doubled coordinates. */
 export type Part = [y: number, x: number, what: string];
@@ -59,7 +70,7 @@ export function turned(parts: readonly Part[]): Part[][] {
 }
 
 /** An edge a point lacks at the border counts as known to be crossed, as it decides the same. */
-export function partsOf({ grid, clues }: SlitherProblem, masks: Uint8Array, reason: Reason): Part[] {
+function partsOf({ grid, clues }: SlitherProblem, masks: Uint8Array, reason: Reason): Part[] {
   const clued = clues.flatMap((clue, cell) => (clue >= 0 ? [cell] : []));
   const spot = (e: number): [number, number] => {
     const { r, c, horizontal } = grid.edgePosition(e);
@@ -67,7 +78,9 @@ export function partsOf({ grid, clues }: SlitherProblem, masks: Uint8Array, reas
   };
   const parts = new Map<string, Part>();
   const put = (y: number, x: number, what: string) => parts.set(`${y},${x}`, [y, x, what]);
-  for (const i of reason.constraints) {
+  const loop = clued.length + grid.vertexEdges.length;
+  for (const i of reason.rules) {
+    if (i === loop) continue;
     if (i < clued.length) {
       const { r, c } = grid.cellPosition(clued[i]);
       put(2 * r + 1, 2 * c + 1, String(clues[clued[i]]));
@@ -81,7 +94,7 @@ export function partsOf({ grid, clues }: SlitherProblem, masks: Uint8Array, reas
     }
   }
   for (const e of reason.facts) put(...spot(e), masks[e] === 2 ? "L" : "x");
-  put(...spot(reason.target), reason.value ? "!" : "?");
+  put(...spot(reason.target), reason.one ? "!" : "?");
   return [...parts.values()];
 }
 
@@ -100,29 +113,43 @@ export function draw(parts: readonly Part[]): string {
 if (import.meta.main) {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { tries: { type: "string", default: "4" }, reach: { type: "string", default: "5" }, cost: { type: "string", default: "8" }, "no-loop": { type: "boolean" }, out: { type: "string" } },
+    options: { reach: { type: "string", default: "3" }, seconds: { type: "string", default: "50" }, part: { type: "string", default: "1/1" }, out: { type: "string" } },
   });
+  const [part, parts] = values.part.split("/").map(Number);
   let seed = 1;
   const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
   if (values.out) writeFileSync(values.out, "");
-  for (const { name, url } of targetsOf(positionals)) {
-    const problem = slither.decode(parsePzprUrl(url)!);
-    const model = slitherModel(problem);
-    const answer = slither.solveAnswer(problem, slither.createState(problem), 10000).state!;
-    for (const [at, { state, steps }] of stuckBoards(problem).entries()) {
-      const started = performance.now();
-      const masks = masksOf(state);
-      const reasons = [...masks.keys()]
-        .filter((e) => masks[e] === 3)
-        .flatMap((e) => smallReason(model, masks, e, answer.edges[e] === LINE ? 1 : 0, { tries: Number(values.tries), maxReach: Number(values.reach), loop: !values["no-loop"], random }) ?? [])
-        .sort((a, b) => costOf(a) - costOf(b) || a.facts.length - b.facts.length);
-      const told = reasons[0] ? `${costOf(reasons[0])}${reasons[0].loop ? " with the loop" : ""}, ${reasons.filter((r) => costOf(r) === costOf(reasons[0])).length} edges` : "none";
-      console.log(`${name} #${at + 1}: ${steps} steps after the assumption; smallest reason ${told} (${masks.filter((m) => m === 3).length} undecided, ${Math.round(performance.now() - started)} ms)`);
+  const started = performance.now();
+  const boardsOf = new Map<string, number>();
+  const targets = targetsOf(positionals).filter((_, i) => i % parts === part - 1);
+  let looked = 0;
+  for (const { name, url } of targets) {
+    if (performance.now() - started > Number(values.seconds) * 1000) break;
+    looked++;
+    const parsed = parsePzprUrl(url)!;
+    const def = findPuzzleByPzprId(parsed.pid)!;
+    const problem = def.decode(parsed);
+    const model = reasonModelOf(def.id, problem);
+    if (!model) {
+      console.log(`${name}: ${def.name} is not stated in reason-models.ts`);
+      continue;
+    }
+    const answer = model.masks(def.solveAnswer(problem, def.createState(problem), 10000).state!);
+    let at = 0;
+    for (const { state, steps } of stuckBoards(def, problem)) {
+      at++;
+      const masks = seen(model, model.masks(state));
+      const reasons = cheapestReasons(model, masks, answer, Number(values.reach), random);
+      const kinds = new Set(reasons.map((r) => signature(model, r)));
+      for (const kind of kinds) boardsOf.set(kind, (boardsOf.get(kind) ?? 0) + 1);
+      console.log(`${name} #${at}: ${steps} steps after the assumption; ${reasons[0] ? `cheapest reasons ${costOf(model, reasons[0].rules)}: ${[...kinds].join(", ")}` : "no reason found"}`);
       if (!values.out) continue;
-      for (const reason of reasons.filter((r) => costOf(r) <= Number(values.cost))) {
-        const parts = partsOf(problem, masks, reason);
-        appendFileSync(values.out, `${JSON.stringify({ url, board: at, steps, cost: costOf(reason), loop: reason.loop, facts: reason.facts.length, target: reason.target, form: formOf(parts) })}\n`);
+      for (const reason of reasons) {
+        const told = { url, board: at, steps, cost: costOf(model, reason.rules), kinds: signature(model, reason), target: model.elementName(reason.target), one: reason.one, rules: reason.rules.map((r) => model.rules[r].name), facts: reason.facts.map((e) => `${masks[e] === ONE ? "" : "not "}${model.elementName(e)}`) };
+        appendFileSync(values.out, `${JSON.stringify(def.id === "slither" ? { ...told, form: formOf(partsOf(problem as SlitherProblem, masks, reason)) } : told)}\n`);
       }
     }
   }
+  console.log(`${looked} of ${targets.length} puzzles looked at`);
+  for (const [kind, n] of [...boardsOf].sort((a, b) => b[1] - a[1])) console.log(`${n} boards: ${kind}`);
 }
