@@ -3,6 +3,7 @@ import { decodeBoard, encodeBoard } from "../src/core/board-code.ts";
 import { findHint } from "../src/core/engine.ts";
 import { withEvidentMarks } from "../src/core/evident-marks.ts";
 import type { Change, InputAction } from "../src/core/types.ts";
+import { CROSS, LINE } from "../src/puzzles/center-lines.ts";
 import { yajilin } from "../src/puzzles/yajilin/index.ts";
 import { BLACK, decodeArrowNumbers, encodeArrowNumbers, type Clue } from "../src/puzzles/yajilin/model.ts";
 import { solveYajilin } from "../src/puzzles/yajilin/solver.ts";
@@ -251,4 +252,19 @@ describe("yajilin taps", () => {
     expect(tap(0.5, 0.5, "secondary", [line, cell(0, 2)])).toEqual([cell(0, 0)]);
     expect(tap(0.5, 0.5, "cycle", [line, cell(0, BLACK)])).toEqual([cell(0, 0)]);
   });
+});
+
+it("sends a line on the only way that does not run into a dead end", () => {
+  const { problem, state } = yajilinExample([row("^0 . ."), row(". . ^0"), row("^0 . .")], [], [[[0, 1], [1, 1]]]);
+  const [deduction] = yajilinTechniques.find((t) => t.id === "yajilin.passing-ways")!.find(problem, state);
+  const { grid } = problem;
+  const down = grid.edgeBetween(grid.cell(1, 1), grid.cell(2, 1));
+  const left = grid.edgeBetween(grid.cell(1, 1), grid.cell(1, 0));
+  expect(deduction.changes).toEqual([
+    { layer: "edges", index: down, value: LINE },
+    { layer: "edges", index: left, value: CROSS },
+  ]);
+  expect(deduction.message).toBe("A まで来た線の進み方は 2 通りですが、1 通りはルールに反するので、残る進み方は 1 通りだけです");
+  expect(deduction.waysNoun).toBe("進み方");
+  expect(deduction.cases!.map((c) => c.message)).toEqual(["線が通るはずのマスで、線が行き止まりになってしまいます"]);
 });

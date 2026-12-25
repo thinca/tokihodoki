@@ -1,6 +1,6 @@
 import { Grid, type Segment } from "../core/grid.ts";
 import { negative, positive, type Literal, type SatSolver } from "../core/sat.ts";
-import type { BoardState, Change } from "../core/types.ts";
+import type { BoardState, Change, ContradictionCase, Highlight } from "../core/types.ts";
 import { apartConflicts, apartCuts } from "./common.ts";
 
 /** The values of the links of puzzles whose lines join the centers of cells side by side. */
@@ -158,4 +158,22 @@ export function centerLoop(solver: SatSolver, grid: Grid, initial: BoardState) {
     /** The board of the links of a solution. */
     edges: (value: (v: number) => boolean) => links.map((v) => (v < 0 || !value(v) ? CROSS : LINE)),
   };
+}
+
+/** The ways of a line breaking a rule, as `Compared` of wasm/src/engine.rs tells them, on the board one after another. */
+export function brokenWays(ways: number[][], messages: string[], closedEarly: number): ContradictionCase[] {
+  return ways.map(([rule, count, ...rest]) => {
+    const marks = rest.slice(count);
+    return {
+      changes: marks.flatMap((index, i): Change[] => (i % 2 === 0 ? [{ layer: "edges", index, value: marks[i + 1] }] : [])),
+      message: messages[rule],
+      highlights: rest.slice(0, count).map((index): Highlight => ({ kind: rule === closedEarly ? "edge" : "cell", index, role: "error" })),
+    };
+  });
+}
+
+/** What is left once the ways of a line breaking a rule are dropped, after what counts them. */
+export function waysLeft(ways: number, broken: number, noun: string): string {
+  const kept = ways - broken;
+  return kept === 1 ? `${broken} 通りはルールに反するので、残る${noun}は 1 通りだけです` : `${broken} 通りはルールに反します。残る ${kept} 通りでは、${kept === 2 ? "どちら" : "どれ"}でも ? は同じになります`;
 }

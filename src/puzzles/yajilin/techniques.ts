@@ -2,7 +2,7 @@ import { Grid } from "../../core/grid.ts";
 import { compiledTechnique, type RawDeduction } from "../../core/native.ts";
 import { YajilinEngine } from "../../native/tokihodoki_engine.js";
 import type { BoardState, Deduction, Highlight, Side, Technique, TechniqueExample } from "../../core/types.ts";
-import { CROSS, LINE, UNKNOWN as OPEN, isLink } from "../center-lines.ts";
+import { CROSS, LINE, UNKNOWN as OPEN, brokenWays, isLink, waysLeft } from "../center-lines.ts";
 import { cellHighlights, labeled, pointTo } from "../common.ts";
 import { explainPocket, pocketTechnique } from "../pockets.ts";
 import { BLACK, UNKNOWN, WHITE, engineOf, type Clue, type YajilinProblem } from "./model.ts";
@@ -209,4 +209,44 @@ const arrowLink = compiled(
 
 const pocket = compiled(pocketTechnique("yajilin.pocket", 3), explainPocket("cell"));
 
-export const yajilinTechniques: YajilinTechnique[] = [blackAround, fullCell, twoWays, noRoom, arrowCount, noSmallLoop, blackBlocks, arrowLink, pocket];
+/** What a way through a cell makes happen, told in a case, in the order of the rules numbered by the compiled engine. */
+const WAY_MESSAGES = [
+  "黒マスが隣り合ってしまいます",
+  "矢印の先の黒マスが数字より多くなってしまいます",
+  "矢印の先に、数字の数だけ黒マスを置けなくなります",
+  "線が枝分かれしてしまいます",
+  "線が通るはずのマスで、線が行き止まりになってしまいます",
+  "線も通らず、黒マスにもできないマスができてしまいます",
+  "輪っかが閉じて、線の通るほかのマスが外れてしまいます",
+];
+
+/** The rule closing the loop too early, which tells the links of the loop rather than cells. */
+const CLOSED_EARLY = 6;
+
+const passingWays = compiled(
+  {
+    id: "yajilin.passing-ways",
+    name: "線の進み方を比べる",
+    kind: "rule",
+    lookFor: "線が通ると決まっていて、進み方が 2〜3 通りに絞られているマスを探して、進み方ごとに盤面がどうなるか比べてみましょう。",
+    description:
+      "線が通るマスでの線の進み方を挙げて、ルールに反するものを除きます。" +
+      "隣のマスが行き止まりになる進み方や、矢印の先に置ける黒マスが足りなくなる進み方は使えません。" +
+      "残る進み方のどれでも線が通るところには、線を引けます。",
+    difficulty: 4,
+  },
+  (_problem, { facts: [[c, degree, ways], ...broken] }, lookFor) => {
+    const noun = "進み方";
+    const counted = degree === 1 ? `A まで来た線の${noun}は ${ways} 通り` : `A には線が通り、その${noun}は ${ways} 通り`;
+    return {
+      pointers: pointTo(lookFor, cellHighlights([c], "focus"), "枠で囲んだマスで、線がどう進めるか考えてみましょう。"),
+      reasons: labeled("A", cellHighlights([c], "reason")),
+      cases: brokenWays(broken, WAY_MESSAGES, CLOSED_EARLY),
+      waysNoun: noun,
+      guide: `${counted}です。それぞれルールに反しないか確かめて、? がどうなるか考えてみましょう`,
+      message: `${counted}ですが、${waysLeft(ways, broken.length, noun)}`,
+    };
+  },
+);
+
+export const yajilinTechniques: YajilinTechnique[] = [blackAround, fullCell, twoWays, noRoom, arrowCount, noSmallLoop, blackBlocks, arrowLink, pocket, passingWays];

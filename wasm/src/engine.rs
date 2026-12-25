@@ -68,6 +68,49 @@ pub struct Raw {
     pub facts: Vec<Vec<i32>>,
 }
 
+/// The board with what the deductions decide.
+pub fn with_deductions(s: &State, found: Vec<Raw>) -> State {
+    let mut board = s.clone();
+    for ch in found.iter().flat_map(|d| &d.changes) {
+        board.set(ch.layer, ch.index as usize, ch.value);
+    }
+    board
+}
+
+pub struct Compared {
+    /// What the ways left all make the same.
+    pub common: Vec<Change>,
+    /// Per way breaking a rule: the rule, the number of places where, those places, then the marks
+    /// of the way as pairs of an index and a value.
+    pub broken: Vec<Vec<i32>>,
+}
+
+/// Puts each way on the board and drops those that break a rule; none where no way breaks one, or
+/// where every way does.
+pub fn compare_ways(s: &State, ways: &[Vec<Change>], broken_by: impl Fn(&State) -> Option<(i32, Vec<usize>)>) -> Option<Compared> {
+    let mut kept: Vec<&Vec<Change>> = Vec::new();
+    let mut broken = Vec::new();
+    for way in ways {
+        let mut board = s.clone();
+        for ch in way {
+            board.set(ch.layer, ch.index as usize, ch.value);
+        }
+        let Some((rule, at)) = broken_by(&board) else {
+            kept.push(way);
+            continue;
+        };
+        let mut case = vec![rule, at.len() as i32];
+        case.extend(at.iter().map(|&x| x as i32));
+        case.extend(way.iter().flat_map(|ch| [ch.index as i32, ch.value as i32]));
+        broken.push(case);
+    }
+    if broken.is_empty() {
+        return None;
+    }
+    let common = kept.first()?.iter().copied().filter(|ch| kept.iter().all(|way| way.contains(ch))).collect();
+    Some(Compared { common, broken })
+}
+
 pub struct Technique<P> {
     pub difficulty: u32,
     /// Whether the deductions following a move make one, as `mergesAfterMove`.

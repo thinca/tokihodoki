@@ -2,7 +2,7 @@
 //! decide and the numbers their explanations tell, and the rules the board breaks.
 
 use crate::center_lines::{ints, unique, CenterLines, CROSS, LINE, SIDES, UNKNOWN as OPEN};
-use crate::engine::{cell, edge, Candidate, Change, Puzzle, Raw, State, Technique, CELLS, EDGES};
+use crate::engine::{cell, compare_ways, edge, with_deductions, Candidate, Change, Puzzle, Raw, State, Technique, CELLS, EDGES};
 
 const UNKNOWN: u8 = 0;
 const BLACK: u8 = 1;
@@ -20,6 +20,9 @@ pub struct Yajilin {
     lines: CenterLines,
     clues: Vec<Option<Clue>>,
 }
+
+/// As `FEW_WAYS` of `src/puzzles/common.ts`.
+const MOST_WAYS: usize = 3;
 
 /// The rules a board may break at once, numbered as `findContradiction` tells them.
 const BLACKS_SIDE_BY_SIDE: i32 = 0;
@@ -330,8 +333,38 @@ fn pocket(p: &Yajilin, s: &State) -> Vec<Raw> {
     p.lines.pockets(&s.edges, |c| p.has_clue(c) || s.cells[c] == BLACK, |c| s.cells[c] == WHITE)
 }
 
+/// Facts: the cell the loop passes, the lines through it already, the ways on through it; then the
+/// ways breaking a rule, as `Compared` tells them.
+fn passing_ways(p: &Yajilin, s: &State) -> Vec<Raw> {
+    let paths = p.lines.paths(&s.edges);
+    let mut found = Vec::new();
+    for c in 0..p.lines.cell_count() {
+        if p.has_clue(c) || !p.on_loop(s, c) || paths.degree[c] >= 2 {
+            continue;
+        }
+        let open: Vec<usize> = p.open_sides(s, c).into_iter().filter_map(|side| p.lines.link_at(c, side)).filter(|&e| s.edges[e] == OPEN).collect();
+        let through = |taken: &[usize]| -> Vec<Change> { open.iter().map(|&e| edge(e, if taken.contains(&e) { LINE } else { CROSS })).collect() };
+        let ways: Vec<Vec<Change>> = if paths.degree[c] == 1 {
+            open.iter().map(|&e| through(&[e])).collect()
+        } else {
+            open.iter().enumerate().flat_map(|(i, &a)| open[i + 1..].iter().map(move |&b| [a, b])).map(|pair| through(&pair)).collect()
+        };
+        if ways.len() < 2 || ways.len() > MOST_WAYS {
+            continue;
+        }
+        let Some(compared) = compare_ways(s, &ways, |board| p.broken_by(&with_deductions(board, full_cell(p, board)))) else { continue };
+        if !compared.common.iter().any(|ch| ch.value == LINE) {
+            continue;
+        }
+        let mut facts = vec![vec![c as i32, paths.degree[c] as i32, ways.len() as i32]];
+        facts.extend(compared.broken);
+        found.push(Raw { changes: compared.common, reasons: vec![cell(c, 0)], facts });
+    }
+    found
+}
+
 /// In the order of `yajilinTechniques` sorted by difficulty.
-pub const TECHNIQUE_IDS: [&str; 9] = [
+pub const TECHNIQUE_IDS: [&str; 10] = [
     "yajilin.black-around",
     "yajilin.full-cell",
     "yajilin.two-ways",
@@ -341,9 +374,10 @@ pub const TECHNIQUE_IDS: [&str; 9] = [
     "yajilin.black-blocks",
     "yajilin.arrow-link",
     "yajilin.pocket",
+    "yajilin.passing-ways",
 ];
 
-const TECHNIQUES: [Technique<Yajilin>; 9] = [
+const TECHNIQUES: [Technique<Yajilin>; 10] = [
     Technique { difficulty: 1, merges: true, find: black_around },
     Technique { difficulty: 1, merges: true, find: full_cell },
     Technique { difficulty: 1, merges: true, find: two_ways },
@@ -353,6 +387,7 @@ const TECHNIQUES: [Technique<Yajilin>; 9] = [
     Technique { difficulty: 2, merges: false, find: black_blocks },
     Technique { difficulty: 3, merges: false, find: arrow_link },
     Technique { difficulty: 3, merges: false, find: pocket },
+    Technique { difficulty: 4, merges: false, find: passing_ways },
 ];
 
 impl Puzzle for Yajilin {

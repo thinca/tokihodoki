@@ -123,6 +123,8 @@ export interface Deduction {
    * that compares the ways something can go. The hint goes through them before the answer.
    */
   cases?: ContradictionCase[];
+  /** What the cases are the ways of, as 「進み方」, where nothing is placed and 「置き方」 does not name them. */
+  waysNoun?: string;
   /**
    * For cases that each take one place, labeled `仮`, as one value rather than a way to place,
    * what the hint says before going through them, so that they are not told as ways.
