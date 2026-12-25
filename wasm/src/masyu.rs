@@ -2,7 +2,7 @@
 //! the numbers their explanations tell, and the rules the board breaks.
 
 use crate::center_lines::{across, ints, unique, CenterLines, CROSS, DOWN, LEFT, LINE, OPPOSITE, RIGHT, SIDES, UNKNOWN, UP};
-use crate::engine::{cell, edge, Candidate, Change, Puzzle, Raw, State, Technique, EDGES};
+use crate::engine::{cell, compare_ways, edge, with_deductions, Candidate, Change, Puzzle, Raw, State, Technique, EDGES};
 
 const WHITE: i32 = 1;
 const BLACK: i32 = 2;
@@ -341,8 +341,50 @@ fn pocket(p: &Masyu, s: &State) -> Vec<Raw> {
     p.lines.pockets(&s.edges, |_| false, |c| p.pearls[c] != 0)
 }
 
+/// Facts: the pearl and the ways through it; then the ways breaking a rule, as `Compared` tells
+/// them.
+fn pearl_ways(p: &Masyu, s: &State) -> Vec<Raw> {
+    let edges = &s.edges;
+    let mut found = Vec::new();
+    for c in 0..p.lines.cell_count() {
+        let taken: Vec<Vec<usize>> = match p.pearls[c] {
+            WHITE => AXES
+                .iter()
+                .filter(|(side, _)| p.white_axis_possible(edges, c, *side))
+                .map(|(_, sides)| sides.iter().filter_map(|&side| p.lines.link_at(c, side)).collect())
+                .collect(),
+            BLACK => [[UP, LEFT], [UP, RIGHT], [DOWN, LEFT], [DOWN, RIGHT]]
+                .iter()
+                .filter(|legs| legs.iter().all(|&side| p.black_leg_possible(edges, c, side)))
+                .map(|legs| legs.iter().flat_map(|&side| p.leg_of(c, side)).collect())
+                .collect(),
+            _ => continue,
+        };
+        let own = p.lines.undecided(edges, c, &SIDES);
+        let ways: Vec<Vec<Change>> = taken
+            .iter()
+            .map(|links| {
+                let mut way = edges_to(links.iter().copied().filter(|&e| edges[e] == UNKNOWN), LINE);
+                way.extend(edges_to(own.iter().copied().filter(|e| !links.contains(e)), CROSS));
+                way
+            })
+            .collect();
+        if ways.len() < 2 {
+            continue;
+        }
+        let Some(compared) = compare_ways(s, &ways, |board| p.broken_by(&with_deductions(board, full_cell(p, board)).edges)) else { continue };
+        if !compared.common.iter().any(|ch| ch.value == LINE) {
+            continue;
+        }
+        let mut facts = vec![vec![c as i32, ways.len() as i32]];
+        facts.extend(compared.broken);
+        found.push(Raw { changes: compared.common, reasons: cells_of(&[c]), facts });
+    }
+    found
+}
+
 /// In the order of `masyuTechniques` sorted by difficulty.
-pub const TECHNIQUE_IDS: [&str; 9] = [
+pub const TECHNIQUE_IDS: [&str; 10] = [
     "masyu.full-cell",
     "masyu.dead-end",
     "masyu.white",
@@ -352,9 +394,10 @@ pub const TECHNIQUE_IDS: [&str; 9] = [
     "masyu.three-whites",
     "masyu.two-blacks",
     "masyu.pocket",
+    "masyu.pearl-ways",
 ];
 
-const TECHNIQUES: [Technique<Masyu>; 9] = [
+const TECHNIQUES: [Technique<Masyu>; 10] = [
     Technique { difficulty: 1, merges: true, find: full_cell },
     Technique { difficulty: 1, merges: true, find: dead_end },
     Technique { difficulty: 1, merges: false, find: white },
@@ -364,6 +407,7 @@ const TECHNIQUES: [Technique<Masyu>; 9] = [
     Technique { difficulty: 2, merges: false, find: three_whites },
     Technique { difficulty: 2, merges: false, find: two_blacks },
     Technique { difficulty: 3, merges: false, find: pocket },
+    Technique { difficulty: 4, merges: false, find: pearl_ways },
 ];
 
 impl Puzzle for Masyu {

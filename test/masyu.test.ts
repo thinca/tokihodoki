@@ -130,3 +130,16 @@ describe("masyu techniques", () => {
     expect(deduce("masyu.two-blacks", ["......", "..**..", "......"])).toEqual(["1,0-1,1 line", "1,1-1,2 line", "1,3-1,4 line", "1,4-1,5 line", "1,2-1,3 cross"].sort());
   });
 });
+
+it("draws what the ways through a pearl that break no rule share, showing the ways that do", () => {
+  const rows = [".....", "..o..", "..*..", ".o.o.", "....."];
+  expect(deduce("masyu.pearl-ways", rows)).toEqual(expect.arrayContaining(["0,2-1,2 line", "1,2-2,2 line", "2,2-3,2 cross"]));
+  const { problem, state } = masyuExample(rows, [], []);
+  const deduction = [...masyuTechniques.find((t) => t.id === "masyu.pearl-ways")!.find(problem, state)].find((d) => d.message.includes("黒丸"))!;
+  expect(deduction.message).toBe("A の黒丸を通る線の通り方は 4 通りですが、2 通りはルールに反します。残る 2 通りでは、どちらでも ? は同じになります");
+  expect(deduction.cases).toHaveLength(2);
+  for (const { changes, highlights } of deduction.cases!) {
+    expect(changes.filter((ch) => ch.value === LINE)).toHaveLength(4);
+    expect(highlights.every((h) => h.role === "error")).toBe(true);
+  }
+});

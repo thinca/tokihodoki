@@ -2,6 +2,7 @@ import { Grid } from "../../core/grid.ts";
 import { compiledTechnique, type RawDeduction } from "../../core/native.ts";
 import { MasyuEngine } from "../../native/tokihodoki_engine.js";
 import type { BoardState, Deduction, Highlight, Side, Technique, TechniqueExample } from "../../core/types.ts";
+import { brokenWays, waysLeft } from "../center-lines.ts";
 import { cellHighlights, labeled, pointTo } from "../common.ts";
 import { explainPocket, pocketTechnique } from "../pockets.ts";
 import { BLACK, CROSS, DIRECTION_NAMES, LINE, UNKNOWN, WHITE, engineOf, isLink, type MasyuProblem } from "./model.ts";
@@ -214,4 +215,42 @@ const twoBlacks = compiled(
 
 const pocket = compiled(pocketTechnique("masyu.pocket", 3), explainPocket("cell"));
 
-export const masyuTechniques: MasyuTechnique[] = [fullCell, deadEnd, whitePearl, noSmallLoop, whiteTurn, blackPearl, threeWhites, twoBlacks, pocket];
+/** What a way through a pearl makes happen, told in a case, in the order of the rules numbered by the compiled engine. */
+const WAY_MESSAGES = [
+  "線が枝分かれしてしまいます",
+  "線が行き止まりになってしまいます",
+  "線が通れない丸ができてしまいます",
+  "白丸をまっすぐ通って前後のどちらかで曲がることが、できなくなります",
+  "黒丸で曲がって 2 マスずつまっすぐ進むことが、できなくなります",
+  "輪っかが閉じて、ほかの線や丸が外れてしまいます",
+];
+
+/** The rule closing the loop too early, which tells the links of the loop rather than cells. */
+const CLOSED_EARLY = 5;
+
+const pearlWays = compiled(
+  {
+    id: "masyu.pearl-ways",
+    name: "丸の通り方を比べる",
+    kind: "rule",
+    lookFor: "ほかの丸や線の近くにある丸を探して、線の通り方ごとに盤面がどうなるか比べてみましょう。",
+    description:
+      "丸を通る線の通り方を挙げて、ルールに反するものを除きます。白丸は上下と左右の 2 通り、黒丸は曲がる向きで多くても 4 通りです。" +
+      "近くの丸を通れなくしたり、線を行き止まりにしたりする通り方は使えません。残る通り方のどれでも線が通るところには、線を引けます。",
+    difficulty: 4,
+  },
+  (problem, { facts: [[c, ways], ...broken] }, lookFor) => {
+    const noun = "通り方";
+    const counted = `A の${problem.pearls[c] === WHITE ? "白丸" : "黒丸"}を通る線の${noun}は ${ways} 通り`;
+    return {
+      pointers: pointTo(lookFor, cellHighlights([c], "focus"), "枠で囲んだ丸で、線がどう通れるか考えてみましょう。"),
+      reasons: labeled("A", cellHighlights([c], "reason")),
+      cases: brokenWays(broken, WAY_MESSAGES, CLOSED_EARLY),
+      waysNoun: noun,
+      guide: `${counted}です。それぞれルールに反しないか確かめて、? がどうなるか考えてみましょう`,
+      message: `${counted}ですが、${waysLeft(ways, broken.length, noun)}`,
+    };
+  },
+);
+
+export const masyuTechniques: MasyuTechnique[] = [fullCell, deadEnd, whitePearl, noSmallLoop, whiteTurn, blackPearl, threeWhites, twoBlacks, pocket, pearlWays];

@@ -46,7 +46,8 @@ describe.each(boards.filter(({ def }) => def.techniques.some((t) => t.onlyToward
   const told = (def: PuzzleDefinition<Problem>) => {
     const hints = [...hintsOf({ ...board, def, state: def.createState(board.problem) })].map(({ hint }) => hint);
     expect(hints.at(-1)!.type).toBe("solved");
-    return { hints: hints.length, assumptions: hints.filter((hint) => hint.type === "hypothesis").length };
+    const crosses = hints.filter((hint) => hint.type === "deduction" && hint.deduction.changes.every((ch) => ch.value === 2)).length;
+    return { hints: hints.length, crosses, assumptions: hints.filter((hint) => hint.type === "hypothesis").length };
   };
 
   /** The samples of the others need every cross such a technique puts. */
@@ -55,8 +56,8 @@ describe.each(boards.filter(({ def }) => def.techniques.some((t) => t.onlyToward
   it("are left out where no line needs them, without assuming more", { timeout: FOLLOWING_TIMEOUT }, () => {
     const all = told({ ...def, techniques: def.techniques.map((t) => ({ ...t, onlyTowardKeyChange: false })) });
     const needed = told(def);
-    if (needless(board.def)) expect(needed.hints).toBeLessThan(all.hints);
-    else expect(needed.hints).toBeLessThanOrEqual(all.hints);
+    if (needless(board.def)) expect(needed.crosses).toBeLessThan(all.crosses);
+    expect(needed.hints).toBeLessThanOrEqual(all.hints);
     expect(needed.assumptions).toBeLessThanOrEqual(all.assumptions);
   });
 });
