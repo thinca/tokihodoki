@@ -20,7 +20,7 @@ function without<P extends Problem>(def: PuzzleDefinition<P>, ...ids: string[]):
 }
 
 /** The techniques that decide what the boards of the tests of assumptions below were assumed on. */
-const BEYOND_COUNTING = ["hashi.blocking", "hashi.used-up", "hashi.pair-count", "hashi.bridge-total"];
+const BEYOND_COUNTING = ["hashi.blocking", "hashi.used-up", "hashi.past-ones", "hashi.pair-count", "hashi.bridge-total"];
 
 it("tells every link of an island that counting gives bridges to in one hint", () => {
   const def = findPuzzleByPzprId("hashikake")!;
@@ -683,4 +683,20 @@ it("gives a bridge to the only link joining islands to the rest before bridges j
     "枠で囲んだ島の集まりから、ほかの島へ橋を伸ばせる方向を探してみましょう。",
   ]);
   expect(found[0].reasons.filter((h) => h.label === "A").map((h) => h.index)).toEqual([0, 2, 14, 16]);
+});
+
+it("gives a bridge to the only link that joins islands to the rest without going through a 1", () => {
+  const def = findPuzzleByPzprId("hashikake")!;
+  const technique = def.techniques.find((t) => t.id === "hashi.past-ones")!;
+  const { problem, link } = boardOf(["2.3", "...", "2.1", "...", "2.2"]);
+  const found = [...technique.find(problem, def.createState(problem))];
+  expect(found.map((d) => d.changes)).toContainEqual([{ layer: "edges", index: firstOf(link([0, 0], [0, 2])), value: BRIDGE }]);
+  const top = found.find((d) => d.changes[0].index === firstOf(link([0, 0], [0, 2])))!;
+  expect(top.message).toBe(
+    "? を通らずに A の島からほかの島へ向かう道は、どれも B の 1 の島に行き着きます。1 の島には橋が 1 本しかかからず、その先へはつなげないので、A の島をほかの島とつなげられるのは ? だけです",
+  );
+  expect(top.reasons.filter((h) => h.label === "A").map((h) => h.index)).toEqual([2]);
+  expect(top.reasons.filter((h) => h.label === "B").map((h) => h.index)).toEqual([8]);
+  const open = boardOf(["2.3", "...", "2.2", "...", "2.2"]);
+  expect([...technique.find(open.problem, def.createState(open.problem))]).toEqual([]);
 });

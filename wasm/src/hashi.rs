@@ -460,6 +460,46 @@ fn only_exit(p: &Hashi, s: &State) -> Vec<Raw> {
     found
 }
 
+/// facts: [[link], the islands of the smaller side it joins to the rest, the islands of 1 that the
+/// other ways between the two sides all pass].
+fn past_ones(p: &Hashi, s: &State) -> Vec<Raw> {
+    let e = &s.edges;
+    let one = |i: usize| p.clues[i] == 1;
+    let ends = |l: usize| (p.links[l].from, p.links[l].to);
+    let mut found = Vec::new();
+    for l in (0..p.links.len()).filter(|&l| e[first(l)] == UNKNOWN && p.most(e, l) > 0) {
+        let (from, to) = ends(l);
+        if one(from) || one(to) {
+            continue;
+        }
+        let kept = |x: usize| x != l && p.most(e, x) > 0;
+        let side = p.groups(|x| kept(x) && !one(ends(x).0) && !one(ends(x).1));
+        let whole = p.groups(kept);
+        if side[from] == side[to] || whole[from] != whole[to] {
+            continue;
+        }
+        let (near, far) = (members(&side, &[side[from]]), members(&side, &[side[to]]));
+        let islands = if far.len() < near.len() { far } else { near };
+        let ones = p.groups(|x| kept(x) && one(ends(x).0) && one(ends(x).1));
+        let beside = |inside: bool| -> Vec<usize> {
+            (0..p.links.len())
+                .filter(|&x| kept(x))
+                .flat_map(|x| [ends(x), (ends(x).1, ends(x).0)])
+                .filter(|&(i, other)| one(i) && !one(other) && islands.contains(&other) == inside)
+                .map(|(i, _)| ones[i])
+                .collect()
+        };
+        let (inner, outer) = (beside(true), beside(false));
+        let passed: Vec<usize> = (0..p.clues.len()).filter(|&i| one(i) && inner.contains(&ones[i]) && outer.contains(&ones[i])).collect();
+        found.push(Raw {
+            changes: vec![edge(first(l), BRIDGE)],
+            reasons: p.decided(e, p.links_among(&islands)),
+            facts: vec![vec![l as i32], ints(&islands), ints(&passed)],
+        });
+    }
+    found
+}
+
 /// facts: [[links], the islands they would close off, the island they share or none]; the links
 /// of an island alone that each close it off with an island alone at their other end come in one,
 /// as a player looking at the island sees them alike on its sides.
@@ -833,24 +873,26 @@ fn bridge_total(p: &Hashi, s: &State) -> Vec<Raw> {
 }
 
 /// In the order of `hashiTechniques` sorted by difficulty.
-pub const TECHNIQUE_IDS: [&str; 8] = [
+pub const TECHNIQUE_IDS: [&str; 9] = [
     "hashi.island-count",
     "hashi.only-exit",
     "hashi.isolating",
     "hashi.blocking",
     "hashi.count-apart",
     "hashi.used-up",
+    "hashi.past-ones",
     "hashi.pair-count",
     "hashi.bridge-total",
 ];
 
-const TECHNIQUES: [Technique<Hashi>; 8] = [
+const TECHNIQUES: [Technique<Hashi>; 9] = [
     Technique { difficulty: 2, merges: false, find: island_count },
     Technique { difficulty: 3, merges: false, find: only_exit },
     Technique { difficulty: 4, merges: false, find: isolating },
     Technique { difficulty: 5, merges: false, find: blocking },
     Technique { difficulty: 5, merges: false, find: count_apart },
     Technique { difficulty: 5, merges: false, find: used_up },
+    Technique { difficulty: 5, merges: false, find: past_ones },
     Technique { difficulty: 6, merges: false, find: pair_count },
     Technique { difficulty: 7, merges: false, find: bridge_total },
 ];

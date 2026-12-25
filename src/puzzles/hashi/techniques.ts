@@ -514,4 +514,29 @@ const bridgeTotal = compiled(
   },
 );
 
-export const hashiTechniques: HashiTechnique[] = [islandCount, onlyExit, isolating, blocking, countApart, usedUp, pairCount, bridgeTotal];
+const pastOnes = compiled(
+  {
+    id: "hashi.past-ones",
+    name: "1 は通り抜けられない",
+    kind: "pattern",
+    lookFor: "島の集まりのうち、1 の島を通らずにほかの島へつながる道が 1 つしかないものを探してみましょう。",
+    description:
+      "すべての島は、橋でひとつながりにならなければいけません。" +
+      "1 の島には橋が 1 本しかかからないので、1 の島を通ってその先の島へつなぐことはできません。" +
+      "1 の島を除いて考えたとき、島の集まりとほかの島をつなぐところが 1 つしかなければ、そこに橋をかけるしかありません。",
+    example: () => hashiExample(["2.3", "...", "2.1", "...", "2.2"], []),
+    difficulty: 5,
+  },
+  (problem, raw, lookFor) => {
+    const [, members, ones] = raw.facts;
+    const what = members.length === 1 ? "A の島" : "A の島の集まり";
+    return {
+      pointers: pointTo(lookFor, islandHighlights(problem, members, "focus"), `枠で囲んだ${members.length === 1 ? "島" : "島の集まり"}から、1 の島を通らずにほかの島へつながる道を探してみましょう。`),
+      reasons: [...labeled("A", islandHighlights(problem, members, "reason")), ...labeled("B", islandHighlights(problem, ones, "reason")), ...reasonsOf(raw)],
+      guide: `B の 1 の島は通り抜けられません。${what}から、? を通らずにほかの島へつながる道があるか考えてみましょう`,
+      message: `? を通らずに ${what}からほかの島へ向かう道は、どれも B の 1 の島に行き着きます。1 の島には橋が 1 本しかかからず、その先へはつなげないので、${what}をほかの島とつなげられるのは ? だけです`,
+    };
+  },
+);
+
+export const hashiTechniques: HashiTechnique[] = [islandCount, onlyExit, isolating, blocking, countApart, usedUp, pastOnes, pairCount, bridgeTotal];
