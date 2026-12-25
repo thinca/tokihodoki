@@ -342,8 +342,49 @@ fn x_wing(p: &Sudoku, s: &State) -> Vec<Raw> {
     found
 }
 
+/// Facts: the digit, the two houses with two places for it each, the house a place of one shares
+/// with a place of the other; the places, those two in the middle; the cells it leaves; how the
+/// placement follows. Placements in one of the four places come last, as they read less plainly.
+fn linked_pairs(p: &Sudoku, s: &State) -> Vec<Raw> {
+    let s = &s.cells;
+    let cands = p.all_candidates(s);
+    let mut found = Vec::new();
+    for digit in 1..=p.size as u8 {
+        let pairs: Vec<(usize, [usize; 2])> = p
+            .houses
+            .iter()
+            .enumerate()
+            .filter_map(|(h, house)| {
+                let places: Vec<usize> = house.cells.iter().copied().filter(|&c| cands[c].contains(&digit)).collect();
+                Some((h, places.try_into().ok()?))
+            })
+            .collect();
+        for (i, &(ha, a)) in pairs.iter().enumerate() {
+            for &(hb, b) in &pairs[i + 1..] {
+                if a.iter().any(|c| b.contains(c)) {
+                    continue;
+                }
+                for (far, near, next, end) in [(a[0], a[1], b[0], b[1]), (a[0], a[1], b[1], b[0]), (a[1], a[0], b[0], b[1]), (a[1], a[0], b[1], b[0])] {
+                    let Some(&shared) = p.houses_of[near].iter().find(|h| p.houses_of[next].contains(h)) else { continue };
+                    let removed: Vec<usize> =
+                        p.peers[far].iter().copied().filter(|&c| c != near && c != next && p.peers[end].contains(&c) && cands[c].contains(&digit)).collect();
+                    if removed.is_empty() {
+                        continue;
+                    }
+                    let removal: Vec<(usize, Vec<u8>)> = removed.iter().map(|&c| (c, vec![digit])).collect();
+                    let Some(placement) = p.placement_after(s, &cands, &removal) else { continue };
+                    let facts = vec![vec![digit as i32, ha as i32, hb as i32, shared as i32], ints(&[far, near, next, end]), ints(&removed), placement.facts()];
+                    found.push(raw((placement.cell, placement.digit), facts));
+                }
+            }
+        }
+    }
+    found.sort_by_key(|d: &Raw| d.facts[1].contains(&(d.changes[0].index as i32)));
+    found
+}
+
 /// In the order of `sudokuTechniques` sorted by difficulty.
-pub const TECHNIQUE_IDS: [&str; 7] = [
+pub const TECHNIQUE_IDS: [&str; 8] = [
     "sudoku.full-house",
     "sudoku.hidden-single-box",
     "sudoku.hidden-single-line",
@@ -351,9 +392,10 @@ pub const TECHNIQUE_IDS: [&str; 7] = [
     "sudoku.locked-candidates",
     "sudoku.hidden-pair",
     "sudoku.x-wing",
+    "sudoku.linked-pairs",
 ];
 
-const TECHNIQUES: [Technique<Sudoku>; 7] = [
+const TECHNIQUES: [Technique<Sudoku>; 8] = [
     Technique { difficulty: 1, merges: false, find: full_house },
     Technique { difficulty: 1, merges: false, find: hidden_single_box },
     Technique { difficulty: 2, merges: false, find: hidden_single_line },
@@ -361,6 +403,7 @@ const TECHNIQUES: [Technique<Sudoku>; 7] = [
     Technique { difficulty: 4, merges: false, find: locked_candidates },
     Technique { difficulty: 5, merges: false, find: hidden_pair },
     Technique { difficulty: 6, merges: false, find: x_wing },
+    Technique { difficulty: 7, merges: false, find: linked_pairs },
 ];
 
 impl Puzzle for Sudoku {

@@ -41,4 +41,19 @@ describe("sudoku hints", () => {
     expect(deduction.changes[0].value).toBe(1);
     expect(deduction.pointers![0].message).toMatch(/^4 と 5 に注目.*この手で決まるのは 4 と 5 ではなく、別の数字です/);
   });
+
+  it("keep a digit out of the cells that see the far ends of two pairs of places linked in the middle", () => {
+    const technique = def.techniques.find((t) => t.id === "sudoku.linked-pairs")!;
+    const { problem, state } = technique.example!();
+    const [deduction] = technique.find(problem, state);
+    expect(deduction.changes.map((ch) => ch.value)).toEqual([2]);
+    expect(deduction.message).toBe(
+      "ヨコ列の 2 は A か B、タテ列の 2 は C か D に入ります。B と C は同じブロックにあり、両方が 2 になることはないので、A と D の少なくとも一方は 2 です。" +
+        "そのため、A とも D とも同じ列かブロックにある E には 2 が入りません。その結果、? を含むブロックで 2 を置けるのは ? だけになります",
+    );
+    expect(deduction.pointers![0].message).not.toContain("別の数字");
+    const at = (label: string) => deduction.reasons.filter((h) => h.label === label).map((h) => h.index);
+    const { peers } = problem as unknown as { peers: number[][] };
+    for (const cell of at("E")) expect(peers[cell]).toEqual(expect.arrayContaining([...at("A"), ...at("D")]));
+  });
 });

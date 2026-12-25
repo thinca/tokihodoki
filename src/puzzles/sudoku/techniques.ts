@@ -184,11 +184,11 @@ function exampleOf(size: number, givens: [number, number, number][]): () => { pr
   };
 }
 
-/** The cells a digit is kept out of: B, and `?` where the cell decided is among them, as one place carries one label. */
-function keptOut(cells: number[], decided: number): { reasons: Highlight[]; names: string } {
+/** The cells a digit is kept out of: the label, and `?` where the cell decided is among them, as one place carries one label. */
+function keptOut(cells: number[], decided: number, label = "B"): { reasons: Highlight[]; names: string } {
   const others = cells.filter((c) => c !== decided);
-  const names = listed([...(others.length > 0 ? ["B"] : []), ...(others.length < cells.length ? ["?"] : [])]);
-  return { reasons: labeled("B", cellHighlights(others, "reason")), names };
+  const names = listed([...(others.length > 0 ? [label] : []), ...(others.length < cells.length ? ["?"] : [])]);
+  return { reasons: labeled(label, cellHighlights(others, "reason")), names };
 }
 
 const lockedCandidates = compiled(
@@ -312,4 +312,51 @@ const xWing = compiled(
   },
 );
 
-export const sudokuTechniques: SudokuTechnique[] = [fullHouse, hiddenSingleBox, hiddenSingleLine, nakedSingle, lockedCandidates, hiddenPair, xWing];
+const linkedPairs = compiled(
+  {
+    id: "sudoku.linked-pairs",
+    name: "2 択のつながり",
+    kind: "pattern",
+    lookFor: "ある数字を置ける場所が 2 マスしかない列やブロックを 2 つ探して、その場所どうしの位置を比べてみましょう。",
+    description:
+      "ある数字を置ける場所が 2 マスしかない列やブロックが 2 つあり、一方の 1 マスともう一方の 1 マスが同じ列やブロックにあるとします。" +
+      "その 2 マスの両方にその数字が入ることはないので、残りの 2 マスの少なくとも一方にはその数字が入ります。" +
+      "そのため、残りの 2 マスのどちらとも同じ列やブロックにあるマスには、その数字は入りません。" +
+      "2 つの列やブロックの組み合わせによって「スカイスクレーパー」や「カイト」とも呼ばれます。",
+    example: exampleOf(6, [
+      [0, 1, 2],
+      [1, 4, 2],
+      [2, 0, 1],
+      [2, 5, 4],
+      [4, 0, 5],
+      [5, 2, 3],
+      [5, 5, 5],
+    ]),
+    difficulty: 7,
+  },
+  (problem, { facts: [[digit, first, second, shared], places, removed, placement], changes: [placed] }) => {
+    const [one, other] = [houseLabel(problem.houses[first]), houseLabel(problem.houses[second])];
+    const alike = one === other;
+    const labels = places.map((c, i) => (c === placed.index ? "?" : String.fromCharCode(65 + places.slice(0, i).filter((x) => x !== placed.index).length)));
+    const next = String.fromCharCode(65 + labels.filter((label) => label !== "?").length);
+    const [far, near, beside, end] = labels;
+    const { reasons, names } = keptOut(removed, placed.index, next);
+    const pairs = `${alike ? "一方の" : ""}${one}の ${digit} は ${far} か ${near}、${alike ? "もう一方の" : ""}${other}の ${digit} は ${beside} か ${end} に入ります。`;
+    return {
+      reasons: [...places.flatMap((c, i) => (labels[i] === "?" ? [] : labeled(labels[i], cellHighlights([c], "reason")))), ...reasons],
+      guide: `${pairs}${near} と ${beside} は同じ${houseLabel(problem.houses[shared])}にあります。${far} と ${end} のどちらにも ${digit} が入らないことがあるか、${names} に ${digit} が入る余地があるかを確かめ、そこから ? に入る数字を考えてみましょう`,
+      message:
+        `${pairs}${near} と ${beside} は同じ${houseLabel(problem.houses[shared])}にあり、両方が ${digit} になることはないので、${far} と ${end} の少なくとも一方は ${digit} です。` +
+        `そのため、${far} とも ${end} とも同じ列かブロックにある ${names} には ${digit} が入りません。${placementMessage(problem, placement, placed.value)}`,
+      pointers: digitPointers(
+        [digit],
+        placed.value,
+        `${digit} を置ける場所が 2 マスしかない列やブロックを 2 つ探して、その場所どうしの位置を比べます。`,
+        [...new Set([...problem.houses[first].cells, ...problem.houses[second].cells])],
+        `枠で囲んだ${alike ? ` 2 つの${one}` : `${one}と${other}`}で、${digit} を置ける場所を比べてみましょう。`,
+      ),
+    };
+  },
+);
+
+export const sudokuTechniques: SudokuTechnique[] = [fullHouse, hiddenSingleBox, hiddenSingleLine, nakedSingle, lockedCandidates, hiddenPair, xWing, linkedPairs];
