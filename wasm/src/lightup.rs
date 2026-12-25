@@ -387,8 +387,131 @@ fn number_placements(p: &LightUp, s: &State) -> Vec<Raw> {
     found
 }
 
+/// As `FEW_WAYS` of `src/puzzles/common.ts`.
+const MOST_WAYS: usize = 3;
+
+/// What a way to place lights leads to: the number whose marks are taken with it, if any, those
+/// marks, and the board with them.
+struct Outcome {
+    number: Option<usize>,
+    marks: Vec<(usize, u8)>,
+    board: Vec<u8>,
+}
+
+impl Outcome {
+    /// What the board shows of the cell, which takes no light where one shines on it.
+    fn value(&self, p: &LightUp, c: usize) -> u8 {
+        if self.board[c] == UNKNOWN && p.is_lit(&self.board, c) { NONE } else { self.board[c] }
+    }
+}
+
+/// The boards a way leads to: with its lights alone, and with the marks around one number that
+/// they fill, or leave just the places it needs.
+fn outcomes(p: &LightUp, s: &[u8], way: &[(usize, u8)]) -> Vec<Outcome> {
+    let mut board = s.to_vec();
+    for &(c, v) in way {
+        board[c] = v;
+    }
+    let state = State { cells: board.clone(), edges: vec![] };
+    let following = number_full(p, &state).into_iter().chain(number_needs_all(p, &state)).map(|d| {
+        let marks: Vec<(usize, u8)> = d.changes.iter().map(|ch| (ch.index as usize, ch.value)).filter(|&(c, v)| v == LIGHT || p.open(&board, c)).collect();
+        let mut after = board.clone();
+        for &(c, v) in &marks {
+            after[c] = v;
+        }
+        Outcome { number: Some(d.facts[0][0] as usize), marks, board: after }
+    });
+    let following: Vec<Outcome> = following.filter(|o| !o.marks.is_empty()).collect();
+    std::iter::once(Outcome { number: None, marks: vec![], board }).chain(following).collect()
+}
+
+/// Compares the ways, each with what one number near its lights makes of it. The changes are what
+/// a way of each left shares, and per way there follow: the rule it breaks or -1; where; the
+/// number taken with it, if any; its lights; its other marks as pairs of a cell and a value, those
+/// of that number.
+fn followed_ways(p: &LightUp, s: &[u8], ways: &[Vec<(usize, u8)>]) -> Option<(Vec<(usize, u8)>, Vec<Vec<i32>>, usize)> {
+    let all: Vec<Vec<Outcome>> = ways.iter().map(|way| outcomes(p, s, way)).collect();
+    let broken: Vec<Option<(usize, i32, Vec<usize>)>> =
+        all.iter().map(|list| list.iter().enumerate().find_map(|(i, o)| p.broken_by(&o.board).map(|(rule, at)| (i, rule, at)))).collect();
+    let kept: Vec<&Vec<Outcome>> = all.iter().zip(&broken).filter(|(_, b)| b.is_none()).map(|(list, _)| list).collect();
+    if kept.is_empty() {
+        return None;
+    }
+    let reaching = |c: usize, v: u8| -> Option<Vec<usize>> { kept.iter().map(|list| list.iter().position(|o| o.value(p, c) == v)).collect() };
+    let sharing = |taken: &[usize]| -> Vec<(usize, u8)> {
+        let after: Vec<&Outcome> = kept.iter().zip(taken).map(|(list, &i)| &list[i]).collect();
+        (0..p.count()).filter(|&c| p.open(s, c)).map(|c| (c, after[0].value(p, c))).filter(|&(c, v)| v != UNKNOWN && after.iter().all(|o| o.value(p, c) == v)).collect()
+    };
+    let mut choices: Vec<Vec<usize>> = Vec::new();
+    for taken in (0..p.count()).filter(|&c| p.open(s, c)).flat_map(|c| [(c, LIGHT), (c, NONE)]).filter_map(|(c, v)| reaching(c, v)) {
+        if !choices.contains(&taken) {
+            choices.push(taken);
+        }
+    }
+    let taken = choices.into_iter().min_by_key(|taken| (taken.iter().filter(|&&i| i > 0).count(), std::cmp::Reverse(sharing(taken).len())))?;
+    let shared = sharing(&taken);
+    let lights: Vec<usize> = shared.iter().filter(|&&(_, v)| v == LIGHT).map(|&(c, _)| c).collect();
+    let changes = shared.into_iter().filter(|(c, _)| !lights.iter().any(|l| p.sight[*l].contains(c))).collect();
+    let mut left = taken.into_iter();
+    let told = ways
+        .iter()
+        .zip(&all)
+        .zip(&broken)
+        .flat_map(|((way, list), broken)| {
+            let (i, rule, at) = broken.clone().unwrap_or_else(|| (left.next().unwrap(), -1, vec![]));
+            let outcome = &list[i];
+            let pairs = |marks: &[(usize, u8)]| marks.iter().flat_map(|&(c, v)| [c as i32, v as i32]).collect::<Vec<i32>>();
+            [[vec![rule], ints(&at)].concat(), outcome.number.map_or(vec![], |n| vec![n as i32]), pairs(way), pairs(&outcome.marks)]
+        })
+        .collect();
+    Some((changes, told, kept.len()))
+}
+
+/// Facts: the number, the ways, the ways kept; then those of `followed_ways`.
+fn number_ways(p: &LightUp, s: &State) -> Vec<Raw> {
+    let s = &s.cells;
+    let mut found = Vec::new();
+    for c in 0..p.count() {
+        let need = p.clues[c] - p.lights_around(s, c);
+        let places: Vec<usize> = p.around(c).filter(|&n| p.open(s, n)).collect();
+        if p.clues[c] <= 0 || need <= 0 || places.len() as i32 <= need {
+            continue;
+        }
+        let ways: Vec<Vec<(usize, u8)>> =
+            combinations(&places, need as usize).into_iter().map(|lights| places.iter().map(|&q| (q, if lights.contains(&q) { LIGHT } else { NONE })).collect()).collect();
+        if ways.len() > MOST_WAYS {
+            continue;
+        }
+        let Some((changes, told, kept)) = followed_ways(p, s, &ways) else { continue };
+        let mut facts = vec![vec![c as i32, ways.len() as i32, kept as i32]];
+        facts.extend(told);
+        found.push(raw(changes, &[c], facts));
+    }
+    found
+}
+
+/// Facts: the cell to light, the ways, the ways kept; then those of `followed_ways`.
+fn lighter_ways(p: &LightUp, s: &State) -> Vec<Raw> {
+    let s = &s.cells;
+    let mut found = Vec::new();
+    for c in 0..p.count() {
+        if p.is_wall(c) || p.is_lit(s, c) {
+            continue;
+        }
+        let ways: Vec<Vec<(usize, u8)>> = p.lighters(s, c).into_iter().map(|q| vec![(q, LIGHT)]).collect();
+        if ways.len() < 2 || ways.len() > MOST_WAYS {
+            continue;
+        }
+        let Some((changes, told, kept)) = followed_ways(p, s, &ways) else { continue };
+        let mut facts = vec![vec![c as i32, ways.len() as i32, kept as i32]];
+        facts.extend(told);
+        found.push(raw(changes, &[c], facts));
+    }
+    found
+}
+
 /// In the order of `lightUpTechniques` sorted by difficulty.
-pub const TECHNIQUE_IDS: [&str; 8] = [
+pub const TECHNIQUE_IDS: [&str; 10] = [
     "lightup.zero",
     "lightup.seen",
     "lightup.number-full",
@@ -397,9 +520,11 @@ pub const TECHNIQUE_IDS: [&str; 8] = [
     "lightup.number-diagonal",
     "lightup.leaves-dark",
     "lightup.number-placements",
+    "lightup.number-ways",
+    "lightup.lighter-ways",
 ];
 
-const TECHNIQUES: [Technique<LightUp>; 8] = [
+const TECHNIQUES: [Technique<LightUp>; 10] = [
     Technique { difficulty: 1, merges: false, find: zero },
     Technique { difficulty: 1, merges: true, find: seen },
     Technique { difficulty: 2, merges: false, find: number_full },
@@ -408,6 +533,8 @@ const TECHNIQUES: [Technique<LightUp>; 8] = [
     Technique { difficulty: 4, merges: false, find: number_diagonal },
     Technique { difficulty: 4, merges: false, find: leaves_dark },
     Technique { difficulty: 5, merges: false, find: number_placements },
+    Technique { difficulty: 6, merges: false, find: number_ways },
+    Technique { difficulty: 6, merges: false, find: lighter_ways },
 ];
 
 impl Puzzle for LightUp {

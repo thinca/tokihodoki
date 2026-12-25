@@ -1,8 +1,8 @@
 import { Grid } from "../../core/grid.ts";
 import { compiledTechnique, type RawDeduction } from "../../core/native.ts";
 import { LightUpEngine } from "../../native/tokihodoki_engine.js";
-import type { BoardState, Change, Deduction, Side, Technique, TechniqueExample } from "../../core/types.ts";
-import { cellHighlights, labeled, pointTo } from "../common.ts";
+import type { BoardState, Change, ContradictionCase, Deduction, Side, Technique, TechniqueExample } from "../../core/types.ts";
+import { cellHighlights, labeled, letter, pointTo } from "../common.ts";
 import { LIGHT, NONE, UNKNOWN, createLightUpProblem, engineOf, type LightUpProblem } from "./model.ts";
 
 type LightUpTechnique = Technique<LightUpProblem>;
@@ -225,4 +225,106 @@ const numberPlacements = compiled(
   },
 );
 
-export const lightUpTechniques: LightUpTechnique[] = [zero, seen, numberFull, numberNeedsAll, onlyLighter, numberDiagonal, leavesDark, numberPlacements];
+/** Whether the cell takes no light because one of the lights shines on it. */
+function shoneOn(problem: LightUpProblem, cells: Change[], cell: number): boolean {
+  return cells.some((ch) => ch.value === LIGHT && problem.sight[cell].includes(ch.index));
+}
+
+/** What a way left makes of `?`, and by what. */
+function sharedBy(problem: LightUpProblem, decided: Change[], way: Change[], changes: Change[]): string {
+  const placed = decided.filter((ch) => way.some((w) => w.index === ch.index));
+  if (decided.every((ch) => ch.value === LIGHT)) return placed.length === decided.length ? "? に電球を置く置き方です" : "? は電球になります";
+  if (decided.some((ch) => ch.value === LIGHT)) return "? は盤面に示したとおりになります";
+  if (placed.length === decided.length) return "? に電球を置かない置き方です";
+  const lit = decided.filter((ch) => shoneOn(problem, changes, ch.index));
+  if (lit.length === decided.length) return "? は電球の光が届くので、電球を置けません";
+  return lit.length + placed.filter((ch) => !lit.includes(ch)).length === decided.length ? "? は、電球を置かない置き方のマスか、電球の光が届くマスです" : "? には電球を置けません";
+}
+
+/** The ways to place lights compared, each with the marks around one number that follow from it. */
+function followedWays(problem: LightUpProblem, facts: number[][], decided: Change[]): ContradictionCase[] {
+  const pairs = (flat: number[]) => flat.flatMap((index, i): Change[] => (i % 2 === 0 ? [{ layer: "cells", index, value: flat[i + 1] }] : []));
+  const numbers: number[] = [];
+  const ways = Array.from({ length: facts.length / 4 }, (_, i) => facts.slice(4 * i, 4 * i + 4));
+  // The only way left is what the hint decides, so that it would tell the answer among the cases.
+  const only = ways.filter(([[rule]]) => rule < 0).length === 1;
+  return ways.filter(([[rule]]) => rule >= 0 || !only).map(([[rule, ...at], [number], way, marks]) => {
+    const following = pairs(marks);
+    const changes = [...pairs(way), ...following];
+    const told: string[] = [];
+    const highlights = cellHighlights(at, "error");
+    if (number !== undefined) {
+      if (!numbers.includes(number)) numbers.push(number);
+      const label = letter(1 + numbers.indexOf(number));
+      const clue = problem.clues[number];
+      highlights.push(...labeled(label, cellHighlights([number], "reason")));
+      told.push(
+        following[0].value === LIGHT
+          ? `${label} の ${clue} のまわりで電球を置けるのは残りの ${following.length} マスだけになるので、${following.length === 1 ? "そこに" : "すべてに"}電球を置きます`
+          : `${label} の ${clue} のまわりの電球が ${clue} 個になるので、残りのマスには電球を置けません`,
+      );
+    }
+    if (rule >= 0) told.push(`${told.length > 0 ? "すると、" : ""}${CASE_MESSAGES[BROKEN_RULES[rule]]}`);
+    else told.push(sharedBy(problem, decided, pairs(way), changes));
+    return { changes, message: told.join("。"), highlights };
+  });
+}
+
+/** What is left of the ways compared, after what counts them. */
+function waysLeft(ways: number, kept: number): string {
+  const both = kept === 2 ? "どちら" : "どれ";
+  if (kept === ways) return `通りあり、${both}でも ? は同じになります`;
+  if (kept === 1) return `通りですが、${ways - kept} 通りはルールに反するので、残るのは 1 通りだけです`;
+  return `通りですが、${ways - kept} 通りはルールに反します。残る ${kept} 通りでは、${both}でも ? は同じになります`;
+}
+
+const NEXT_NUMBER = "電球を置くと、近くの数字の残りのマスも決まることがあります。そこまで進めて比べるのがこの考え方です。";
+
+const numberWays = compiled(
+  {
+    id: "lightup.number-ways",
+    name: "数字のまわりの置き方と、その次の手",
+    kind: "rule",
+    lookFor: "まわりの電球の置き方が 2〜3 通りしかない数字を探して、置いたあとに近くの数字がどうなるかまで比べてみましょう。",
+    description:
+      `数字のまわりの電球の置き方が 2〜3 通りしかなければ、1 つずつ置いてみて、その先を比べます。${NEXT_NUMBER}` +
+      "ルールに反する置き方を除いて、残る置き方のどれでも同じになるマスは、そのとおりに決まります。",
+    difficulty: 6,
+  },
+  (problem, { facts: [[c, ways, kept], ...told], changes }, lookFor) => {
+    const counted = `A の ${problem.clues[c]} のまわりに電球を置く方法は ${ways} `;
+    return {
+      pointers: pointTo(lookFor, cellHighlights([c], "focus"), "枠で囲んだ数字のまわりに、電球を置く方法を考えてみましょう。"),
+      reasons: labeled("A", cellHighlights([c], "reason")),
+      cases: followedWays(problem, told, changes),
+      guide: `${counted}通りです。それぞれ置いたときに近くの数字のまわりがどうなるかも見て、? がどうなるか比べてみましょう`,
+      message: `${counted}${waysLeft(ways, kept)}`,
+    };
+  },
+);
+
+const lighterWays = compiled(
+  {
+    id: "lightup.lighter-ways",
+    name: "照らし方と、その次の手",
+    kind: "rule",
+    lookFor: "まだ照らされていないマスで、照らせる電球の置き場所が 2〜3 か所しかないところを探して、置いたあとに近くの数字がどうなるかまで比べてみましょう。",
+    description:
+      `あるマスを照らせる電球の置き場所が 2〜3 か所しかなければ、1 つずつ置いてみて、その先を比べます。${NEXT_NUMBER}` +
+      "ルールに反する置き方を除いて、残る置き方のどれでも同じになるマスは、そのとおりに決まります。",
+    difficulty: 6,
+  },
+  (problem, { facts: [[c, ways, kept], ...told], changes }, lookFor) => {
+    const itself = changes.some((ch) => ch.index === c);
+    const counted = `${itself ? "? " : "A のマス"}を照らす電球の置き方は ${ways} `;
+    return {
+      pointers: pointTo(lookFor, cellHighlights([c], "focus"), "枠で囲んだマスを照らせる場所を探してみましょう。"),
+      reasons: itself ? [] : labeled("A", cellHighlights([c], "reason")),
+      cases: followedWays(problem, told, changes),
+      guide: `${counted}通りです。それぞれ置いたときに近くの数字のまわりがどうなるかも見て、? がどうなるか比べてみましょう`,
+      message: `${counted}${waysLeft(ways, kept)}`,
+    };
+  },
+);
+
+export const lightUpTechniques: LightUpTechnique[] = [zero, seen, numberFull, numberNeedsAll, onlyLighter, numberDiagonal, leavesDark, numberPlacements, numberWays, lighterWays];
