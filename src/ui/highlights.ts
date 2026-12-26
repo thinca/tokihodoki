@@ -165,17 +165,69 @@ function drawErrors(svg: SvgBuilder, { grid, edgeSegment }: BoardGeometry, highl
   });
 }
 
-/** One frame around everything to look at, without telling which element plays which part. */
+/**
+ * Frames in the shape of the cells to look at, one for each part lying apart, without telling
+ * which part plays which role: the text calls the cells by their frame, so it must hold no
+ * others. Points and lines share one frame around everything instead, as they have no area to
+ * frame alone.
+ */
 function drawFocusFrame(svg: SvgBuilder, geometry: BoardGeometry, highlights: Highlight[]): void {
-  const extents = highlights.map((h) => extentOf(geometry, h));
-  const margin = 0.15;
-  const left = Math.min(...extents.map((e) => e[0])) - margin;
-  const top = Math.min(...extents.map((e) => e[1])) - margin;
-  const right = Math.max(...extents.map((e) => e[2])) + margin;
-  const bottom = Math.max(...extents.map((e) => e[3])) + margin;
+  const { grid } = geometry;
   svg.group("highlight-focus", () => {
+    if (highlights.every((h) => h.kind === "cell")) {
+      const groups = cellGroups(grid, highlights.map(({ kind, index, role }) => ({ kind, index, role })));
+      // Outside the cells a frame stands clear of what they hold, but those of cells touching at a corner would cross.
+      const margin = groups.length > 1 ? -0.06 : FRAME_MARGIN;
+      for (const cells of groups) {
+        for (const corners of boundary(grid, cells.map((h) => h.index), margin)) svg.polygon(corners, { class: "hl-focus-frame" });
+      }
+      return;
+    }
+    const extents = highlights.map((h) => extentOf(geometry, h));
+    const left = Math.min(...extents.map((e) => e[0])) - FRAME_MARGIN;
+    const top = Math.min(...extents.map((e) => e[1])) - FRAME_MARGIN;
+    const right = Math.max(...extents.map((e) => e[2])) + FRAME_MARGIN;
+    const bottom = Math.max(...extents.map((e) => e[3])) + FRAME_MARGIN;
     svg.rect(left, top, right - left, bottom - top, { class: "hl-focus-frame", rx: 6 });
   });
+}
+
+const FRAME_MARGIN = 0.15;
+
+/**
+ * The corners of each closed line around the cells, and around the holes in them, moved out of
+ * the cells by the margin. The lines run with the cells on their right, so a line turns right
+ * where cells touch only at a corner, to stay with the cell it follows.
+ */
+export function boundary(grid: Grid, cells: number[], margin: number): [number, number][][] {
+  const inside = new Set(cells);
+  const sides = new Map<string, [number, number]>();
+  const key = (x: number, y: number, dx: number, dy: number) => `${x},${y},${dx},${dy}`;
+  const has = (r: number, c: number) => r >= 0 && r < grid.rows && c >= 0 && c < grid.cols && inside.has(grid.cell(r, c));
+  for (const cell of cells) {
+    const { r, c } = grid.cellPosition(cell);
+    if (!has(r - 1, c)) sides.set(key(c, r, 1, 0), [c, r]);
+    if (!has(r, c + 1)) sides.set(key(c + 1, r, 0, 1), [c + 1, r]);
+    if (!has(r + 1, c)) sides.set(key(c + 1, r + 1, -1, 0), [c + 1, r + 1]);
+    if (!has(r, c - 1)) sides.set(key(c, r + 1, 0, -1), [c, r + 1]);
+  }
+  const lines: [number, number][][] = [];
+  while (sides.size > 0) {
+    const [start, [x0, y0]] = sides.entries().next().value!;
+    let [x, y] = [x0, y0];
+    let [dx, dy] = start.split(",").slice(2).map(Number);
+    const corners: [number, number][] = [];
+    while (sides.delete(key(x, y, dx, dy))) {
+      x += dx;
+      y += dy;
+      const turns = [[-dy, dx], [dx, dy], [dy, -dx]];
+      const [nx, ny] = turns.find(([tx, ty]) => sides.has(key(x, y, tx, ty)) || key(x, y, tx, ty) === start)!;
+      if (nx !== dx || ny !== dy) corners.push([x + margin * (dy + ny), y - margin * (dx + nx)]);
+      [dx, dy] = [nx, ny];
+    }
+    lines.push(corners);
+  }
+  return lines;
 }
 
 /** [left, top, right, bottom] in cell units. */

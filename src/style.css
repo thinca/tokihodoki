@@ -1489,6 +1489,7 @@ svg.hypothetical .bulb {
   fill: none;
   stroke: var(--hint);
   stroke-width: 3;
+  stroke-linejoin: round;
   stroke-dasharray: 8 5;
 }
 

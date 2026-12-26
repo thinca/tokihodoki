@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Grid } from "../src/core/grid.ts";
-import { cellGroups, drawHighlights, labelPlace, letteredGroups } from "../src/ui/highlights.ts";
+import { boundary, cellGroups, drawHighlights, labelPlace, letteredGroups } from "../src/ui/highlights.ts";
 import type { SvgBuilder } from "../src/ui/svg.ts";
 import type { Highlight } from "../src/core/types.ts";
 import { FOLLOWING_TIMEOUT, boards, hintViews } from "./hint-views.ts";
@@ -21,6 +21,38 @@ describe("a shape compared with a room", () => {
     const fill = (index: number, role: "shape" | "room" | "way"): Highlight => ({ kind: "cell", index, role });
     drawHighlights(svg, { grid, edgeSegment: (e) => grid.edgeSegment(e) }, [fill(0, "shape"), fill(3, "way"), fill(1, "room"), fill(4, "room")]);
     expect(drawn).toEqual(["hl-fill hl-room 0,1", "hl-fill hl-room 1,1", "hl-fill hl-way 1,0", "hl-fill hl-shape 0,0"]);
+  });
+});
+
+describe("the frame around the cells to look at", () => {
+  const framed = (grid: Grid, highlights: Highlight[]) => {
+    const frames: [number, number][][] = [];
+    const svg = { group: (_name: string, draw: () => void) => draw(), polygon: (points: [number, number][]) => frames.push(points) } as unknown as SvgBuilder;
+    drawHighlights(svg, { grid, edgeSegment: (e) => grid.edgeSegment(e) }, highlights);
+    const holds = (points: [number, number][], x: number, y: number) =>
+      points.reduce((odd, [x1, y1], i) => {
+        const [x2, y2] = points[(i + 1) % points.length];
+        return y1 > y !== y2 > y && x < x1 + ((y - y1) * (x2 - x1)) / (y2 - y1) ? !odd : odd;
+      }, false);
+    const held = Array.from({ length: grid.rows * grid.cols }, (_, i) => i).filter((i) => {
+      const { r, c } = grid.cellPosition(i);
+      return frames.filter((points) => holds(points, c + 0.5, r + 0.5)).length % 2 === 1;
+    });
+    return { frames: frames.length, held };
+  };
+
+  it.each([
+    ["two cells apart", [2, 12], 2],
+    ["two cells touching at a corner", [0, 6], 2],
+    ["a bent room", [0, 5, 10, 11], 1],
+    ["a ring, framed around its hole too", [0, 1, 2, 5, 7, 10, 11, 12], 2],
+    ["cells touching at a corner within a room", [1, 2, 5, 7, 10, 11, 12], 1],
+  ])("holds those cells and no others: %s", (_, cells, count) => {
+    expect(framed(new Grid(5, 4), cells.map((index) => ({ kind: "cell", index, role: "focus" })))).toEqual({ frames: count, held: cells });
+  });
+
+  it("keeps clear of the cells by its margin", () => {
+    expect(boundary(new Grid(3, 3), [4], 0.5)).toEqual([[[2.5, 0.5], [2.5, 2.5], [0.5, 2.5], [0.5, 0.5]]]);
   });
 });
 

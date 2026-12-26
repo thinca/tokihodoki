@@ -289,6 +289,8 @@ The reason a hint gives must be true as stated, not just lead to the right concl
 - Mark the board with frames and labels, not colors.
   The board already uses colors for its own states (shaded, decided, trial).
   A hint must not change colors elsewhere while it highlights.
+- Frame exactly the cells the text calls by the frame, in several frames where they lie apart.
+  Bad: 「枠で囲んだ 2 つの島」 with one rectangle around both, which takes in the islands between them.
 - Where a hint compares a shape with the room it would have to lie in, fill the two in colors of their own, used for nothing else, and say which is which.
   Cells counted with the shape that are only one way of several to join it are filled lighter than the shape.
   Frames around both run into each other, while two fills show at a glance that the shape goes nowhere in the room.
