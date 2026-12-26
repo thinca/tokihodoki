@@ -7,6 +7,7 @@ import type { Change, InputAction, InputContext, Problem, PuzzleDefinition } fro
 import { findHint } from "../src/core/engine.ts";
 import { hintLevels, hintSteps, presentHint } from "../src/core/hint-presenter.ts";
 import { hintsOf, labelCountProblems, loadBoard, plainText } from "./hint-views.ts";
+import { dragPath } from "../src/ui/svg.ts";
 import { searchedHere } from "./search-here.ts";
 
 /** The puzzle without crossing out a link that closes off islands, which comes before counting apart on some of these boards. */
@@ -369,6 +370,31 @@ it("crosses out only links without bridges on a right click", () => {
   expect(state.edges[firstOf(l)]).toBe(NONE);
   tap("primary");
   expect(drawn(state, l)).toBe(1);
+});
+
+it("draws only the bridges a drag passes, however far into an island it goes", () => {
+  const def = findPuzzleByPzprId("hashikake")!;
+  const drag = (size: number, clues: number[], corners: [number, number][], action: InputAction) => {
+    const problem = createHashiProblem(new Grid(size, size), clues);
+    const state = def.createState(problem);
+    const ctx = { problem, state, cursor: null, notes: false, setCursor: () => {}, apply: (changes: Change[]) => changes.forEach((ch) => (state[ch.layer][ch.index] = ch.value)) } as InputContext<HashiProblem>;
+    const [first, ...rest] = corners.map(([x, y]) => ({ x, y }));
+    def.input.pointerDown(ctx, { ...first, action });
+    for (const point of dragPath([first, ...rest])) def.input.pointerMove?.(ctx, { ...point, action });
+    def.input.pointerUp?.(ctx);
+    return problem.links.flatMap((link, l) => (drawn(state, l) ? [`${problem.islands[link.from]}-${problem.islands[link.to]}:${drawn(state, l)}`] : [])).sort();
+  };
+  const apart = [2, -1, 2, -1, -1, -1, 2, -1, 2];
+  const corners: [number, number][] = [[0.5, 0.5], [2.5, 0.5], [2.5, 2.5], [0.5, 2.5], [0.5, 0.5]];
+  for (const action of ["primary", "cycle"] as const) {
+    for (const from of corners.slice(0, 4)) {
+      for (const to of corners.slice(0, 4).filter(([x, y]) => (x === from[0]) !== (y === from[1]))) {
+        expect(drag(3, apart, [from, to, [to[0] + 0.3, to[1] + 0.3], [to[0] - 0.3, to[1] - 0.3]], action)).toHaveLength(1);
+      }
+    }
+    expect(drag(3, apart, corners.slice(0, 3), action)).toEqual(["0-2:1", "2-8:1"]);
+    expect(drag(2, [2, 2, 2, 2], [[0.5, 0.5], [1.5, 0.5], [1.5, 1.5], [0.5, 1.5], [0.5, 0.5]], action)).toEqual(["0-1:1", "0-2:1", "1-3:1", "2-3:1"]);
+  }
 });
 
 it("leaves a link a bridge crosses unmarked, as the board shows it closed", () => {

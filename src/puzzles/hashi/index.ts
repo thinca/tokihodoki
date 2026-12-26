@@ -203,8 +203,9 @@ function createHashiInput(): InputHandler<HashiProblem> {
       if (!drag) return;
       const { problem } = ctx;
       const cell = problem.grid.cellAt(pointer.x, pointer.y);
-      if (cell < 0 || cell === drag.start) return;
+      if (cell < 0 || (cell === drag.start && !drag.moved)) return;
       drag.moved = true;
+      if (cell === problem.islands[drag.island]) return;
       if (drag.island < 0) {
         if (problem.islandAt[cell] >= 0) drag.island = problem.islandAt[cell];
         return;
